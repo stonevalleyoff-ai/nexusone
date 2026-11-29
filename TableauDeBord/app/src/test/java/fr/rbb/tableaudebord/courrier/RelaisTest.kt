@@ -187,6 +187,22 @@ class RelaisTest {
         assertEquals(2, compter("Admin & Factures", nonLus = true))
     }
 
+    /** L'index ne doit télécharger ni le texte ni les pièces jointes : seulement enveloppe et structure. */
+    @Test
+    fun indexSansTelechargerLesContenus() {
+        repeat(3) { deposer("INBOX", mail("Facture $it", "Texte $it", pdf = "facture-$it.pdf")) }
+        val journal = java.io.ByteArrayOutputStream()
+        Imap(compte, mdp, java.io.PrintStream(journal, true)).use { imap ->
+            journal.reset()
+            val index = imap.indexer("INBOX", 0, imap.etat("INBOX").second, 500)
+            assertEquals(3, index.size)
+            assertTrue(index.all { it.pieces.single().nom!!.startsWith("facture-") })
+        }
+        val commandes = journal.toString().lines().filter { Regex("^A\\d+ ").containsMatchIn(it) }
+        assertTrue(commandes.joinToString("\n"), commandes.none { it.contains("BODY[") || it.contains("BODY.PEEK[") || it.contains("RFC822") && !it.contains("RFC822.SIZE") })
+        assertTrue(commandes.joinToString("\n"), commandes.count { it.contains("FETCH") } <= 2)
+    }
+
     @Test
     fun htmlEnTexte() {
         assertEquals("Bonjour Romain\nFacture : 54,20 €", Imap.htmlEnTexte("<html><head><style>p{}</style></head><body><p>Bonjour&nbsp;Romain</p><div>Facture : 54,20&nbsp;&euro;</div></body></html>"))

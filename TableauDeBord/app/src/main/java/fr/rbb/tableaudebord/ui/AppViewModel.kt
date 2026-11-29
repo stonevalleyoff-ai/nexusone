@@ -256,7 +256,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            val msg = runCatching { app.boites.cycle(getApplication(), api, depot) }.getOrElse { messageErreur(it as Exception) }
+            val msg = runCatching { app.boites.cycle(getApplication(), api, depot, rattrapage = false, attendre = false) }
+                .getOrElse { messageErreur(it as Exception) }
             _boite.value = infoBoite()
             msg?.let { _synchro.value = _synchro.value.copy(message = it) }
         }
@@ -385,7 +386,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val bilan = depot.synchroniser(api)
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
-            val releve = runCatching { app.boites.cycle(getApplication(), api, depot) }.getOrNull()
+            val releve = runCatching { app.boites.cycle(getApplication(), api, depot, rattrapage = false, attendre = false) }.getOrNull()
             if (releve != null) _boite.value = infoBoite()
             chargerAgenda()
             if (_docs.value.contenu.isEmpty()) chargerDossierCourant()
@@ -395,7 +396,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 bilan.illisibles.isNotEmpty() -> "Synthèse " + bilan.illisibles.keys.joinToString(" et ") { nomBoite(it) } +
                     " du jour illisible, l'ancienne est gardée (" + bilan.illisibles.values.first() + ")"
                 bilan.nouvelles.isNotEmpty() -> "Nouvelle synthèse : " + bilan.nouvelles.joinToString(" et ") { nomBoite(it) }
-                releve != null && !releve.endsWith("rien de nouveau") -> releve
+                releve != null && !releve.endsWith("rien de nouveau") && !releve.contains("rattrapage en cours") -> releve
                 else -> null
             }
             _synchro.value = EtatSynchro(enCours = false, message = msg, connecte = true)

@@ -56,9 +56,25 @@ class Relais(
 
     private val b = compte.boite
 
-    /** Ne lance qu'un cycle à la fois (relève du matin et bouton Actualiser). */
-    suspend fun cycle(stockage: StockageRelais, synthese: Synthese?): String = verrou.withLock {
-        val mdp = motDePasse() ?: return@withLock "Boîte ${compte.adresse} : mot de passe manquant."
+    /**
+     * Un cycle à la fois. [rattrapage] = false : consignes + nouveaux mails seulement (rapide, pour Actualiser).
+     * [attendre] = false : si un autre cycle tourne déjà (rattrapage en arrière-plan), on n'attend pas.
+     */
+    suspend fun cycle(
+        stockage: StockageRelais,
+        synthese: Synthese?,
+        rattrapage: Boolean = true,
+        attendre: Boolean = true,
+    ): String {
+        if (!attendre && verrou.isLocked) return "${nomBoite()} : rattrapage en cours en arrière-plan"
+        return verrou.withLock { cycleVerrouille(stockage, synthese, rattrapage) }
+    }
+
+    /** Le rattrapage reste-t-il à faire (ou à finir) ? */
+    val rattrapageAFaire: Boolean get() = memoire.lire("ratt_etat").let { it == null || it == "a_faire" || it == "en_cours" }
+
+    private suspend fun cycleVerrouille(stockage: StockageRelais, synthese: Synthese?, avecRattrapage: Boolean): String {
+        val mdp = motDePasse() ?: return "Boîte ${compte.adresse} : mot de passe manquant."
         _etat.value = EtatRelais(enCours = true, message = "Connexion à ${compte.adresse}…")
         val bilan = try {
             withContext(Dispatchers.IO) {
@@ -66,7 +82,7 @@ class Relais(
                     val parties = mutableListOf<String>()
                     synthese?.let { appliquer(imap, stockage, it)?.let(parties::add) }
                     releverNouveaux(imap, stockage)?.let(parties::add)
-                    rattraper(imap, stockage)?.let(parties::add)
+                    if (avecRattrapage) rattraper(imap, stockage)?.let(parties::add)
                     memoire.ecrire("derniere_releve", OffsetDateTime.now().toString())
                     parties.joinToString(" · ").ifEmpty { "rien de nouveau" }
                 }
@@ -78,7 +94,7 @@ class Relais(
         }
         val msg = "${nomBoite()} : $bilan"
         _etat.value = EtatRelais(enCours = false, message = msg)
-        msg
+        return msg
     }
 
     /** Test de connexion depuis l'écran de réglage : nombre de dossiers et de mails. */
@@ -229,6 +245,7 @@ class Relais(
             }
             var pos = memoire.lire("ratt_pos_$d")?.toLongOrNull() ?: 0L
             while (pos < fin && envoyes < MAX_INDEX_PAR_CYCLE) {
+                _etat.value = EtatRelais(enCours = true, message = "Rattrapage ${nomBoite()} : $nbIndexes mails indexés, dossier « ${d.substringAfterLast('/').substringAfterLast('.')} »…")
                 val tranche = imap.indexer(d, pos, fin, MAILS_PAR_INDEX)
                 if (tranche.isEmpty()) {
                     pos = fin
@@ -293,7 +310,7 @@ class Relais(
         const val BOITE_RECEPTION = "INBOX"
         const val MAILS_PAR_LOT = 25
         const val MAX_NOUVEAUX_PAR_CYCLE = 300
-        const val MAILS_PAR_INDEX = 1500
+        const val MAILS_PAR_INDEX = 500
         const val MAX_INDEX_PAR_CYCLE = 20_000
         const val MAX_PIECES_PAR_CYCLE = 60
     }

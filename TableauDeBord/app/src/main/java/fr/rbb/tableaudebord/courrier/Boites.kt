@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -106,10 +108,15 @@ class Boites(private val context: Context, private val coffre: Coffre) {
         return Relais(CompteMail(BOITE, adresse.trim(), Config.SERVEUR_LAPOSTE), { mdp }, MemoireTemporaire()).tester(mdp)
     }
 
-    /** Un cycle complet du relais (null si aucune boîte n'est configurée). */
-    suspend fun cycle(context: Context, api: GoogleApi, depot: Depot): String? {
+    /**
+     * Un cycle du relais (null si aucune boîte n'est configurée). Depuis l'appli : sans le rattrapage
+     * (lancé à part, en arrière-plan) et sans attendre si un rattrapage tourne déjà.
+     */
+    suspend fun cycle(context: Context, api: GoogleApi, depot: Depot, rattrapage: Boolean = true, attendre: Boolean = true): String? {
         val r = relais() ?: return null
-        return r.cycle(RelaisDrive(context, api), depot.syntheseDe(BOITE))
+        val msg = r.cycle(RelaisDrive(context, api), depot.syntheseDe(BOITE), rattrapage, attendre)
+        if (!rattrapage && r.rattrapageAFaire) lancerRattrapage(context)
+        return msg
     }
 
     private class MemoireTemporaire : MemoireRelais {
@@ -124,6 +131,16 @@ class Boites(private val context: Context, private val coffre: Coffre) {
         const val BOITE = "laposte"
         private const val CLE_MDP = "mdp_laposte"
         private const val TRAVAIL = "releve_du_matin"
+
+        /** Rattrapage de toute la boîte en arrière-plan (continue appli fermée ; une seule fois à la fois). */
+        fun lancerRattrapage(context: Context) {
+            val req = OneTimeWorkRequestBuilder<ReleveDuMatin>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(RATTRAPAGE, ExistingWorkPolicy.KEEP, req)
+        }
+
+        private const val RATTRAPAGE = "rattrapage"
 
         /** Relève chaque matin vers 6h05, avant le tri de 6h42 (Android peut décaler un peu). */
         fun planifier(context: Context) {

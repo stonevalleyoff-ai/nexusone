@@ -59,7 +59,12 @@ data class MailIndexe(
  * Accès IMAP en lecture, plus le déplacement d'un mail vers un dossier.
  * Rien n'est jamais marqué comme lu (lecture en BODY.PEEK) ni supprimé.
  */
-class Imap(private val compte: CompteMail, motDePasse: String) : Closeable {
+class Imap(
+    private val compte: CompteMail,
+    motDePasse: String,
+    /** Pour les tests : journal des échanges IMAP. */
+    trace: java.io.PrintStream? = null,
+) : Closeable {
 
     private val protocole = if (compte.ssl) "imaps" else "imap"
 
@@ -79,6 +84,13 @@ class Imap(private val compte: CompteMail, motDePasse: String) : Closeable {
             put("mail.mime.decodefilename", "true")
         },
     )
+
+    init {
+        if (trace != null) {
+            session.debug = true
+            session.debugOut = trace
+        }
+    }
 
     private val store: IMAPStore = (session.getStore(protocole) as IMAPStore).apply {
         connect(compte.serveur, compte.port, compte.adresse, motDePasse)
@@ -222,8 +234,10 @@ class Imap(private val compte: CompteMail, motDePasse: String) : Closeable {
      * et, si [texte] n'est pas null, le texte lisible (text/plain de préférence, sinon HTML nettoyé).
      */
     private fun parcourir(p: Part, chemin: String, pieces: MutableList<Piece>, texte: StringBuilder?) {
-        val contenu = p.content
-        if (contenu is Multipart) {
+        // On ne lit le contenu (téléchargement) que pour les conteneurs et, en relève complète, le texte :
+        // jamais pour une pièce jointe, ni rien du tout pour l'index (structure seule, déjà chargée).
+        if (p.isMimeType("multipart/*")) {
+            val contenu = runCatching { p.content }.getOrNull() as? Multipart ?: return
             val alternative = p.isMimeType("multipart/alternative")
             var texteTrouve = false
             for (i in 0 until contenu.count) {
@@ -237,8 +251,14 @@ class Imap(private val compte: CompteMail, motDePasse: String) : Closeable {
             }
             return
         }
-        if (p.isMimeType("message/rfc822") && contenu is Part) {
-            parcourir(contenu, chemin.ifEmpty { "1" }, pieces, texte)
+        if (p.isMimeType("message/rfc822")) {
+            // Mail transféré en pièce jointe : on l'ouvre seulement en relève complète.
+            val interne = if (texte != null) runCatching { p.content }.getOrNull() as? Part else null
+            if (interne != null) {
+                parcourir(interne, chemin.ifEmpty { "1" }, pieces, texte)
+            } else {
+                pieces += Piece(chemin.ifEmpty { "1" }, runCatching { p.fileName }.getOrNull() ?: "message.eml", "message/rfc822", p.size.toLong().coerceAtLeast(0))
+            }
             return
         }
         val nom = runCatching { p.fileName?.let { MimeUtility.decodeText(it) } }.getOrNull()
@@ -252,8 +272,8 @@ class Imap(private val compte: CompteMail, motDePasse: String) : Closeable {
         }
         if (texte == null || texte.length >= MAX_TEXTE) return
         when {
-            p.isMimeType("text/plain") -> texte.append((contenu as? String).orEmpty()).append('\n')
-            p.isMimeType("text/html") -> texte.append(htmlEnTexte((contenu as? String).orEmpty())).append('\n')
+            p.isMimeType("text/plain") -> texte.append((runCatching { p.content }.getOrNull() as? String).orEmpty()).append('\n')
+            p.isMimeType("text/html") -> texte.append(htmlEnTexte((runCatching { p.content }.getOrNull() as? String).orEmpty())).append('\n')
         }
     }
 
