@@ -37,6 +37,10 @@ data class DriveFichier(
     val estPdf: Boolean get() = mimeType == "application/pdf" || name.endsWith(".pdf", ignoreCase = true)
 }
 
+/** Réponse de Drive à une création : on ne lit que l'id (les autres champs dépendent de « fields »). */
+@Serializable
+private data class IdDrive(val id: String)
+
 @Serializable
 private data class DriveListe(
     val files: List<DriveFichier> = emptyList(),
@@ -160,7 +164,7 @@ class GoogleApi(private val jeton: () -> String?) {
         val req = requete("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name")
             .post(corps).build()
         val rep = String(executer(req), Charsets.UTF_8)
-        JsonTdb.decodeFromString(DriveFichier.serializer(), rep).id
+        JsonTdb.decodeFromString(IdDrive.serializer(), rep).id
     }
 
     /** Remplace le contenu d'un fichier créé par l'appli. */
@@ -180,7 +184,7 @@ class GoogleApi(private val jeton: () -> String?) {
             put("parents", buildJsonArray { add(parentId) })
         }.toString()
         val req = requete("https://www.googleapis.com/drive/v3/files?fields=id,name").post(meta.toRequestBody(typeJson)).build()
-        JsonTdb.decodeFromString(DriveFichier.serializer(), String(executer(req), Charsets.UTF_8)).id
+        JsonTdb.decodeFromString(IdDrive.serializer(), String(executer(req), Charsets.UTF_8)).id
     }
 
     /**
@@ -194,7 +198,7 @@ class GoogleApi(private val jeton: () -> String?) {
                 put("parents", buildJsonArray { add(dossierId) })
                 if (!description.isNullOrBlank()) put("description", description)
             }.toString()
-            val debut = requete("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id")
+            val debut = requete("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name")
                 .header("X-Upload-Content-Type", mime)
                 .header("X-Upload-Content-Length", fichier.length().toString())
                 .post(meta.toRequestBody(typeJson))
@@ -205,7 +209,7 @@ class GoogleApi(private val jeton: () -> String?) {
                 rep.header("Location") ?: throw ErreurApi(rep.code, "adresse d'envoi manquante")
             }
             val envoi = requete(adresse).put(fichier.asRequestBody(mime.toMediaType())).build()
-            JsonTdb.decodeFromString(DriveFichier.serializer(), String(executer(envoi), Charsets.UTF_8)).id
+            JsonTdb.decodeFromString(IdDrive.serializer(), String(executer(envoi), Charsets.UTF_8)).id
         }
 
     /** Supprime définitivement un fichier créé par l'appli (il ne passe pas par la corbeille). */
