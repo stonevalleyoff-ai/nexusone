@@ -73,13 +73,44 @@ class Relais(
     /** Le rattrapage reste-t-il à faire (ou à finir) ? */
     val rattrapageAFaire: Boolean get() = memoire.lire("ratt_etat").let { it == null || it == "a_faire" || it == "en_cours" }
 
+    /** Délai au-delà duquel le cycle s'arrête proprement (vérifié entre deux opérations). */
+    private class DelaiDepasse(val etape: String) : Exception("délai dépassé pendant : $etape")
+
+    @Volatile private var limite = Long.MAX_VALUE
+    @Volatile private var etapeCourante = ""
+
+    /** Étape en cours : affichée dans la ligne d'état et notée dans le journal (15 dernières lignes). */
+    private fun etape(texte: String) {
+        etapeCourante = texte
+        _etat.value = EtatRelais(enCours = true, message = "${nomBoite()} : $texte")
+        val heure = java.time.LocalTime.now().withNano(0).toString()
+        val journal = (memoire.lire("journal")?.split('\n').orEmpty() + "$heure  $texte").takeLast(15)
+        memoire.ecrire("journal", journal.joinToString("\n"))
+        verifierDelai()
+    }
+
+    private fun verifierDelai() {
+        if (System.currentTimeMillis() > limite) throw DelaiDepasse(etapeCourante)
+    }
+
+    private fun etapeJournal(texte: String) {
+        val heure = java.time.LocalTime.now().withNano(0).toString()
+        val journal = (memoire.lire("journal")?.split('\n').orEmpty() + "$heure  $texte").takeLast(15)
+        memoire.ecrire("journal", journal.joinToString("\n"))
+    }
+
+    /** Journal des dernières étapes (pour l'écran de réglage). */
+    val journal: List<String> get() = memoire.lire("journal")?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
     private suspend fun cycleVerrouille(stockage: StockageRelais, synthese: Synthese?, avecRattrapage: Boolean): String {
         val mdp = motDePasse() ?: return "Boîte ${compte.adresse} : mot de passe manquant."
-        _etat.value = EtatRelais(enCours = true, message = "Connexion à ${compte.adresse}…")
+        limite = System.currentTimeMillis() + if (avecRattrapage) 9 * 60_000L else 3 * 60_000L
+        etape("connexion à ${compte.adresse}…")
         val bilan = try {
             withContext(Dispatchers.IO) {
                 connecter(compte, mdp).use { imap ->
                     val parties = mutableListOf<String>()
+                    etape("connecté, consignes de Claude…")
                     synthese?.let { appliquer(imap, stockage, it)?.let(parties::add) }
                     releverNouveaux(imap, stockage)?.let(parties::add)
                     if (avecRattrapage) rattraper(imap, stockage)?.let(parties::add)
@@ -89,10 +120,15 @@ class Relais(
             }
         } catch (e: javax.mail.AuthenticationFailedException) {
             "identifiant ou mot de passe refusé (ou accès IMAP désactivé sur la boîte)"
+        } catch (e: DelaiDepasse) {
+            "relève arrêtée (trop longue) pendant : ${e.etape} — elle reprendra au prochain passage"
         } catch (e: Exception) {
-            "relève interrompue : " + (e.message ?: e.javaClass.simpleName)
+            "relève interrompue pendant « $etapeCourante » : " + (e.message ?: e.javaClass.simpleName)
+        } finally {
+            limite = Long.MAX_VALUE
         }
         val msg = "${nomBoite()} : $bilan"
+        runCatching { etapeJournal("fin : $bilan") }
         _etat.value = EtatRelais(enCours = false, message = msg)
         return msg
     }
@@ -140,7 +176,8 @@ class Relais(
         if (demandes.isNotEmpty()) {
             val mails = linkedMapOf<String, MailRelais>()
             val ids = mutableListOf<String>()
-            for (d in demandes) {
+            for ((i, d) in demandes.withIndex()) {
+                etape("pièces demandées par Claude ${i + 1}/${demandes.size}…")
                 val r = runCatching { imap.piece(d.dossier, d.uid, d.partie) }.getOrNull()
                 faites += cle(d.dossier, d.uid, d.partie)
                 if (r == null) continue
@@ -165,9 +202,10 @@ class Relais(
         // Rangement dans les dossiers de la boîte d'origine.
         val ranges = lireEnsemble("rang_faits")
         var n = 0
-        for (r in s.rangements) {
+        for ((i, r) in s.rangements.withIndex()) {
             val k = cle(r.dossier, r.uid, r.vers)
             if (k in ranges) continue
+            if (i % 20 == 0) etape("rangement des mails ${i + 1}/${s.rangements.size}…")
             runCatching { imap.deplacer(r.dossier, r.uid, r.vers) }.onSuccess { if (it) n++ }
             ranges += k // même en cas d'échec (mail disparu) : on ne réessaie pas indéfiniment
         }
@@ -183,8 +221,12 @@ class Relais(
 
     private suspend fun releverNouveaux(imap: Imap, stockage: StockageRelais): String? {
         val dossier = BOITE_RECEPTION
+        etape("recherche de nouveaux mails…")
         val (validite, maxUid) = imap.etat(dossier)
         val validiteConnue = memoire.lire("uv_$dossier")?.toLongOrNull()
+        // Point de départ invalide (ancienne version, serveur sans UIDNEXT) : on repart de maintenant.
+        if ((memoire.lire("uid_$dossier")?.toLongOrNull() ?: 0L) < 0L) memoire.ecrire("uid_$dossier", maxUid.toString())
+        if ((memoire.lire("ratt_base_$dossier")?.toLongOrNull() ?: 0L) < 0L) memoire.ecrire("ratt_base_$dossier", maxUid.toString())
         if (validiteConnue == null || validiteConnue != validite) {
             // Premier cycle (ou boîte réinitialisée) : on part de maintenant ; l'existant passe par le rattrapage.
             memoire.ecrire("uv_$dossier", validite.toString())
@@ -199,8 +241,10 @@ class Relais(
         var total = 0
         val lots = lireLots().toMutableMap()
         while (total < MAX_NOUVEAUX_PAR_CYCLE) {
+            etape("lecture des nouveaux mails (${total} déjà relevés)…")
             val lus = imap.lireNouveaux(dossier, apres, MAILS_PAR_LOT) { it.aEnvoyer() }
             if (lus.isEmpty()) break
+            etape("envoi vers Drive de ${lus.size} mail(s) et de leurs pièces jointes…")
             val ids = mutableListOf<String>()
             val mails = lus.map { (mail, contenus) ->
                 mail.versRelais(
@@ -240,12 +284,12 @@ class Relais(
         val lots = lireLots().toMutableMap()
         var envoyes = 0
         for (d in dossiers) {
-            val fin = memoire.lire("ratt_base_$d")?.toLongOrNull() ?: imap.etat(d).second.also {
+            val fin = memoire.lire("ratt_base_$d")?.toLongOrNull()?.takeIf { it >= 0 } ?: imap.etat(d).second.also {
                 memoire.ecrire("ratt_base_$d", it.toString())
             }
             var pos = memoire.lire("ratt_pos_$d")?.toLongOrNull() ?: 0L
             while (pos < fin && envoyes < MAX_INDEX_PAR_CYCLE) {
-                _etat.value = EtatRelais(enCours = true, message = "Rattrapage ${nomBoite()} : $nbIndexes mails indexés, dossier « ${d.substringAfterLast('/').substringAfterLast('.')} »…")
+                etape("rattrapage : $nbIndexes mails indexés, dossier « ${d.substringAfterLast('/').substringAfterLast('.')} »…")
                 val tranche = imap.indexer(d, pos, fin, MAILS_PAR_INDEX)
                 if (tranche.isEmpty()) {
                     pos = fin
@@ -259,7 +303,6 @@ class Relais(
                     memoire.ecrire("ratt_nb", (nbIndexes + tranche.size).toString())
                     envoyes += tranche.size
                     pos = tranche.maxOf { it.uid }
-                    _etat.value = EtatRelais(enCours = true, message = "Rattrapage ${nomBoite()} : $nbIndexes mails indexés…")
                 }
                 memoire.ecrire("ratt_pos_$d", pos.toString())
             }
@@ -309,7 +352,7 @@ class Relais(
     companion object {
         const val BOITE_RECEPTION = "INBOX"
         const val MAILS_PAR_LOT = 25
-        const val MAX_NOUVEAUX_PAR_CYCLE = 300
+        const val MAX_NOUVEAUX_PAR_CYCLE = 100
         const val MAILS_PAR_INDEX = 500
         const val MAX_INDEX_PAR_CYCLE = 20_000
         const val MAX_PIECES_PAR_CYCLE = 60

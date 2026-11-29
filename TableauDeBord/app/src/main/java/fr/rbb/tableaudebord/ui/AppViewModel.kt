@@ -79,6 +79,8 @@ data class InfoBoite(
     val derniereReleve: String?,
     val rattrapageFini: Boolean,
     val indexes: Int,
+    /** Dernières étapes de la relève, avec l'heure (pour comprendre un blocage). */
+    val journal: List<String> = emptyList(),
 )
 
 /** Un centre d'intérêt et s'il vient de Claude. */
@@ -220,6 +222,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Adresse configurée, dernière relève, état du rattrapage (pour l'écran de réglage). */
     val boite: StateFlow<InfoBoite> = _boite.asStateFlow()
 
+    init {
+        // Journal et état du rattrapage à jour en direct pendant une relève.
+        viewModelScope.launch { etatReleve.collect { _boite.value = infoBoite() } }
+    }
+
     private val _testBoite = MutableStateFlow<String?>(null)
     val testBoite: StateFlow<String?> = _testBoite.asStateFlow()
 
@@ -230,6 +237,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             derniereReleve = r?.derniereReleve,
             rattrapageFini = r?.rattrapageFini ?: false,
             indexes = r?.nbIndexes ?: 0,
+            journal = r?.journal.orEmpty(),
         )
     }
 

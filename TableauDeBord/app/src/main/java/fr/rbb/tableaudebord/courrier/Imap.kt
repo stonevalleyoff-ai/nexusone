@@ -109,7 +109,16 @@ class Imap(
 
     /** (UIDVALIDITY, plus grand UID actuel) d'un dossier. */
     fun etat(dossier: String): Pair<Long, Long> = ouvrir(dossier, Folder.READ_ONLY).useDossier { f ->
-        f.uidValidity to (f.uidNext - 1)
+        // Certains serveurs ne donnent pas UIDNEXT : on prend alors l'UID du dernier mail.
+        val parUidNext = f.uidNext - 1
+        val maxUid = if (parUidNext >= 0) {
+            parUidNext
+        } else if (f.messageCount > 0) {
+            f.getUID(f.getMessage(f.messageCount))
+        } else {
+            0L
+        }
+        f.uidValidity to maxUid
     }
 
     /**

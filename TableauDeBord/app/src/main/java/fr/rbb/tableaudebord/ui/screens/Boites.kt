@@ -112,6 +112,14 @@ fun DialogueBoite(
                         TextButton(onClick = releverMaintenant) { Text("Relever maintenant") }
                         TextButton(onClick = versExpediteurs) { Text("Expéditeurs ($nbExpediteurs)") }
                     }
+                    if (info.journal.isNotEmpty()) {
+                        Text("Journal de la relève", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            info.journal.takeLast(10).joinToString("\n"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     TextButton(onClick = retirer) { Text("Retirer la boîte", color = MaterialTheme.colorScheme.error) }
                 }
             }
