@@ -16,7 +16,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import fr.rbb.tableaudebord.data.VueTableau
 import fr.rbb.tableaudebord.model.JsonTdb
-import fr.rbb.tableaudebord.net.Article
 import fr.rbb.tableaudebord.net.DriveFichier
 import fr.rbb.tableaudebord.net.ErreurApi
 import fr.rbb.tableaudebord.net.EvenementAgenda
@@ -65,16 +64,6 @@ data class EtatDocuments(
     val envoi: String? = null,
 )
 
-/** Actualités du journal : « À la une » puis une rubrique par centre d'intérêt. */
-@Serializable
-data class EtatActus(
-    val aLaUne: List<Article> = emptyList(),
-    val parTheme: Map<String, List<Article>> = emptyMap(),
-    val majLe: Long = 0L,
-    val chargement: Boolean = false,
-    val erreur: String? = null,
-)
-
 data class InfoBoite(
     val adresse: String?,
     val derniereReleve: String?,
@@ -83,9 +72,6 @@ data class InfoBoite(
     /** Dernières étapes de la relève, avec l'heure (pour comprendre un blocage). */
     val journal: List<String> = emptyList(),
 )
-
-/** Un centre d'intérêt et s'il vient de Claude. */
-data class Theme(val nom: String, val deClaude: Boolean)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -115,68 +101,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** PDF ouvert dans la visionneuse intégrée. */
     private val _pdf = MutableStateFlow<Pair<File, String>?>(null)
     val pdf: StateFlow<Pair<File, String>?> = _pdf.asStateFlow()
-
-    // ---------- Journal : centres d'intérêt et actualités ----------
-
-    private val interets = app.interets
-    private val actualites = app.actualites
-    private val fichierActus = File(application.noBackupFilesDir, "actus.json")
-
-    val themes: StateFlow<List<Theme>> =
-        combine(interets.etat, depot.vue) { e, v -> interets.combiner(e, v.centresInteret).map { Theme(it.first, it.second) } }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    private val _actus = MutableStateFlow(EtatActus())
-    val actus: StateFlow<EtatActus> = _actus.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { JsonTdb.decodeFromString(EtatActus.serializer(), fichierActus.readText()) }.getOrNull()
-            }?.let { _actus.value = it.copy(chargement = false, erreur = null) }
-            // Nouveau sujet (ajouté par toi ou par Claude) : on ne charge que ce qui manque.
-            themes.collect { chargerActus(forcer = false) }
-        }
-    }
-
-    fun ajouterTheme(t: String) = interets.ajouter(t)
-    fun retirerTheme(t: String) = interets.retirer(t)
-
-    fun chargerActus(forcer: Boolean = true) {
-        val avant = _actus.value
-        if (avant.chargement) return
-        val noms = themes.value.map { it.nom }
-        val perime = System.currentTimeMillis() - avant.majLe > ACTUS_PERIMEES_MS
-        val aCharger = if (forcer || perime) noms else noms.filter { it !in avant.parTheme }
-        val uneACharger = forcer || perime || avant.aLaUne.isEmpty()
-        if (aCharger.isEmpty() && !uneACharger) return
-        _actus.value = avant.copy(chargement = true, erreur = null)
-        viewModelScope.launch {
-            var echecs = 0
-            val une = if (uneACharger) {
-                runCatching { actualites.aLaUne() }.onFailure { echecs++ }.getOrNull() ?: avant.aLaUne
-            } else {
-                avant.aLaUne
-            }
-            val nouveaux = aCharger.map { t ->
-                async { t to runCatching { actualites.surLeTheme(t) }.onFailure { echecs++ }.getOrNull() }
-            }.awaitAll()
-            val parTheme = (avant.parTheme + nouveaux.mapNotNull { (t, l) -> l?.let { t to it } })
-                .filterKeys { it in noms }
-            val fini = EtatActus(
-                aLaUne = une,
-                parTheme = parTheme,
-                majLe = if (echecs == 0) System.currentTimeMillis() else avant.majLe,
-                erreur = if (echecs > 0) "Actualités en partie indisponibles (connexion ?)" else null,
-            )
-            _actus.value = fini
-            withContext(Dispatchers.IO) {
-                runCatching { fichierActus.writeText(JsonTdb.encodeToString(EtatActus.serializer(), fini)) }
-            }
-            // Un sujet a pu être ajouté pendant le chargement.
-            if (echecs == 0) chargerActus(forcer = false)
-        }
-    }
 
     // ---------- Tris de Claude lancés par le bouton Actualiser ----------
 
@@ -320,7 +244,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun synchroniser(activity: Activity) {
         if (_synchro.value.enCours) return
-        chargerActus() // les actualités ne dépendent pas de la connexion Google
         _synchro.value = _synchro.value.copy(enCours = true, message = null)
         viewModelScope.launch {
             when (val r = auth.autoriser(activity)) {

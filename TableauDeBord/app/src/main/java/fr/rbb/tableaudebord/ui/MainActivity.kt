@@ -67,7 +67,6 @@ import fr.rbb.tableaudebord.net.DriveFichier
 import fr.rbb.tableaudebord.ui.screens.EcranAgenda
 import fr.rbb.tableaudebord.ui.screens.EcranDocuments
 import fr.rbb.tableaudebord.ui.screens.EcranFinance
-import fr.rbb.tableaudebord.ui.screens.EcranActualites
 import fr.rbb.tableaudebord.ui.screens.EcranAujourdhui
 import fr.rbb.tableaudebord.ui.screens.EcranPdf
 import fr.rbb.tableaudebord.ui.screens.EcranTaches
@@ -82,7 +81,6 @@ private enum class Onglet(val route: String, val titre: String, val icone: Image
 }
 
 /** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
-private const val ROUTE_ACTUS = "actus"
 private const val ROUTE_EXPEDITEURS = "expediteurs"
 
 class MainActivity : FragmentActivity() {
@@ -178,8 +176,6 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val docs by vm.docs.collectAsStateWithLifecycle()
     val questions by vm.questions.collectAsStateWithLifecycle()
     val pdf by vm.pdf.collectAsStateWithLifecycle()
-    val actus by vm.actus.collectAsStateWithLifecycle()
-    val themes by vm.themes.collectAsStateWithLifecycle()
     val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
     val vmFinance: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val tris by vm.tris.collectAsStateWithLifecycle()
@@ -261,8 +257,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 TopAppBar(
                     title = {
                         Text(
-                            if (routeCourante == ROUTE_ACTUS) "Actualités"
-                            else if (routeCourante == ROUTE_EXPEDITEURS) "Expéditeurs à prévenir"
+                            if (routeCourante == ROUTE_EXPEDITEURS) "Expéditeurs à prévenir"
                             else Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord",
                         )
                     },
@@ -338,13 +333,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     vue = vue,
                     agenda = agenda,
                     finance = fin?.bilan(fr.rbb.tableaudebord.data.DepotFinance.moisCourant()),
-                    actus = actus,
-                    themes = themes,
                     questions = questions,
                     retoursEnAttente = retoursEnAttente,
                     versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },
                     versFinance = { nav.navigate(Onglet.Finance.route) { launchSingleTop = true } },
-                    versActualites = { nav.navigate(ROUTE_ACTUS) { launchSingleTop = true } },
                     ouvrirDocument = { id, titre ->
                         val f = DriveFichier(id, titre, if (titre.endsWith(".pdf", true)) "application/pdf" else "")
                         vm.telecharger(f) { fichier ->
@@ -357,15 +349,6 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             composable(ROUTE_EXPEDITEURS) {
                 val faits by vm.expediteursFaits.collectAsStateWithLifecycle()
                 fr.rbb.tableaudebord.ui.screens.EcranExpediteurs(vue.expediteurs.map { it.first }, faits, vm::cocherExpediteur)
-            }
-            composable(ROUTE_ACTUS) {
-                EcranActualites(
-                    actus = actus,
-                    themes = themes,
-                    articlesClaude = vue.articlesClaude,
-                    ajouterTheme = vm::ajouterTheme,
-                    retirerTheme = vm::retirerTheme,
-                )
             }
             composable(Onglet.Taches.route) {
                 EcranTaches(vue.taches, marquer = vm::marquer, annuler = vm::annuler)

@@ -29,10 +29,6 @@ Tous les fichiers sont du JSON UTF-8. L'appli ignore les champs qu'elle ne conna
   ],
   "conseils": [
     {"id": "cl-c-20261129-141000", "titre": "Comparer l'assurance auto avant l'échéance", "texte": "…", "lie_a": "cl-20261129-140500"}
-  ],
-  "centres_interet": ["voiture électrique", "Annecy"],
-  "actualites": [
-    {"titre": "…", "resume": "…", "lien": "https://…", "source": "Le Monde", "theme": "voiture électrique"}
   ]
 }
 ```

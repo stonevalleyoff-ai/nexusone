@@ -1,6 +1,6 @@
 ---
 name: tableau-de-bord
-description: Lire et alimenter l'appli Android « Tableau de bord » de Romain (tâches, rendez-vous, échéances, conseils, documents, sujets d'actualité, expéditeurs à prévenir), dont les données vivent dans son Google Drive, dossier « Tableau de bord ». Utilise cette skill dès que Romain parle de son tableau de bord, de « l'appli », de ses tâches ou de ce qu'il a à faire, demande d'ajouter, rappeler, noter ou planifier quelque chose (« ajoute une tâche », « rappelle-moi de… », « mets un rendez-vous », « note ce conseil »), veut ranger un document dans ses papiers, suivre un sujet dans ses actualités, ou demande ce qui est en retard, prévu cette semaine, ou à qui signaler son changement d'adresse mail — même s'il ne prononce pas le mot « tableau de bord ».
+description: Lire et alimenter l'appli Android « Tableau de bord » de Romain (tâches, rendez-vous, échéances, conseils, documents, expéditeurs à prévenir), dont les données vivent dans son Google Drive, dossier « Tableau de bord ». Utilise cette skill dès que Romain parle de son tableau de bord, de « l'appli », de ses tâches ou de ce qu'il a à faire, demande d'ajouter, rappeler, noter ou planifier quelque chose (« ajoute une tâche », « rappelle-moi de… », « mets un rendez-vous », « note ce conseil »), veut ranger un document dans ses papiers, ou demande ce qui est en retard, prévu cette semaine, ou à qui signaler son changement d'adresse mail — même s'il ne prononce pas le mot « tableau de bord ».
 ---
 
 # Tableau de bord (appli de Romain)
@@ -32,7 +32,7 @@ Formats complets et exemples : `references/formats.md` (à lire avant d'écrire 
 2. Tâches ouvertes = toutes les tâches des trois fichiers, **moins** celles dont l'`id` est marqué `fait` ou `ignore` dans `retours.json` ; appliquer les reports (`reporte` → `nouvelle_echeance`) et tenir compte des `note`.
 3. Répondre court, trié : en retard, aujourd'hui, cette semaine, plus tard, sans date ; avec la source (Gmail, La Poste, Claude). Puis les rendez-vous/échéances à venir (`echeances`) et, si utile, les conseils récents.
 
-Autres lectures possibles : conseils (`conseils`), documents récents (`documents`), sujets d'actualité (`centres_interet`), **expéditeurs à prévenir** du changement d'adresse laposte.net (`expediteurs` de la synthèse La Poste : classes `priorite`, `a_changer`, `personne`, `inutile`).
+Autres lectures possibles : conseils (`conseils`), documents récents (`documents`), **expéditeurs à prévenir** du changement d'adresse laposte.net (`expediteurs` de la synthèse La Poste : classes `priorite`, `a_changer`, `personne`, `inutile`).
 
 ### 2. Ajouter, modifier ou retirer une tâche
 Toujours dans `synthese-claude` (voir « Écrire synthese-claude » plus bas). Une tâche :
@@ -52,10 +52,7 @@ Quand Romain veut garder un conseil ou une marche à suivre issue de la conversa
 ### 5. Ranger un document
 Fichier fourni dans la conversation ou déjà dans Drive : le lire pour savoir ce que c'est, puis le placer dans « Pièces jointes Gmail / AAAA-MM » (mois du document, sinon du jour ; créer le sous-dossier s'il manque) avec le titre « Organisme - objet.ext » (vérifier qu'un fichier du même nom n'existe pas déjà) : `create_file` (avec `disableConversionToGoogleType` = true) ou `copy_file` pour un fichier déjà dans Drive. L'ajouter à `documents` de `synthese-claude` : `{"titre","drive_id","type","date"}`. Si le document demande une action (facture à payer, échéance), créer aussi la tâche ou l'échéance. Ne pas utiliser le dossier « À trier » (réservé à l'appli).
 
-### 6. Suivre un sujet dans les actualités
-Ajouter le sujet à `centres_interet` de `synthese-claude` (1 à 4 mots utilisables comme recherche Google Actualités, ex. « voiture électrique »). L'appli le montre avec ✦ et charge les articles. Optionnel : 1 à 3 articles récents dans `actualites` (`{"titre","resume","lien","source","theme"}`), lien direct vers l'éditeur uniquement. Pour retirer un sujet : l'enlever de la liste (s'il vient d'un tri, Romain peut le masquer dans l'appli).
-
-### 7. Ce que la skill ne peut pas faire
+### 6. Ce que la skill ne peut pas faire
 - **Finance** : les comptes du mois sont dans une base chiffrée **sur le téléphone**, pas dans Drive. On peut seulement relire l'historique importé de l'Excel (`finance-import.json`, figé à fin novembre 2026) si Romain le demande ; pour le mois en cours, il faut l'appli.
 - Cocher une tâche des tris, poser une question au tri du matin, relever la boîte La Poste, lancer un tri : ça se fait **dans l'appli** (Tâches, « Demander à Claude », Actualiser).
 - Ne jamais modifier `retours.json`, les synthèses Gmail/La Poste, ni les dossiers « À trier » et « Relais mails ».

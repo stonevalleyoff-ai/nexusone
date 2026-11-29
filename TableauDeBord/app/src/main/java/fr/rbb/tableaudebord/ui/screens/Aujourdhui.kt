@@ -47,8 +47,6 @@ import fr.rbb.tableaudebord.model.Conseil
 import fr.rbb.tableaudebord.model.DocumentLie
 import fr.rbb.tableaudebord.net.EvenementAgenda
 import fr.rbb.tableaudebord.ui.AppViewModel
-import fr.rbb.tableaudebord.ui.EtatActus
-import fr.rbb.tableaudebord.ui.Theme
 import fr.rbb.tableaudebord.ui.dateHeureLisible
 import fr.rbb.tableaudebord.ui.heureLisible
 import fr.rbb.tableaudebord.ui.jourLisible
@@ -81,8 +79,6 @@ private sealed class Entree(val groupe: Groupe, val rang: Int, val tri: String, 
         Entree(Groupe.Aujourdhui, 3, d.date ?: "", "d" + (d.driveId ?: d.titre))
     class Finance(val b: BilanMois) : Entree(Groupe.Aujourdhui, 4, "", "finance")
     class Avis(val c: Conseil, val boite: String) : Entree(Groupe.Aujourdhui, 5, "", "c" + (c.id ?: c.titre))
-    class Actu(val titre: String, val source: String?, val lien: String?, val theme: String?) :
-        Entree(Groupe.Aujourdhui, 6, "", "a" + (lien ?: titre))
 }
 
 private fun groupeDuJour(jour: String?): Groupe? {
@@ -99,8 +95,6 @@ private fun construireFil(
     vue: VueTableau,
     agenda: List<EvenementAgenda>?,
     finance: BilanMois?,
-    actus: EtatActus,
-    themes: List<Theme>,
 ): List<Entree> {
     val fil = mutableListOf<Entree>()
 
@@ -148,13 +142,6 @@ private fun construireFil(
 
     vue.conseils.take(2).forEach { (c, b) -> fil += Entree.Avis(c, b) }
 
-    // 3 titres : la sélection de Claude d'abord, puis tes sujets, puis l'actualité générale.
-    val titres = mutableListOf<Entree.Actu>()
-    vue.articlesClaude.forEach { titres += Entree.Actu(it.titre, it.source, it.lien, it.theme) }
-    themes.forEach { t -> actus.parTheme[t.nom]?.firstOrNull()?.let { titres += Entree.Actu(it.titre, it.source, it.lien, t.nom) } }
-    actus.aLaUne.take(3).forEach { titres += Entree.Actu(it.titre, it.source, it.lien, null) }
-    fil += titres.distinctBy { it.cle }.take(3)
-
     return fil.sortedWith(compareBy<Entree>({ it.groupe.ordinal }, { it.rang }, { it.tri }))
 }
 
@@ -163,18 +150,15 @@ fun EcranAujourdhui(
     vue: VueTableau,
     agenda: List<EvenementAgenda>?,
     finance: BilanMois?,
-    actus: EtatActus,
-    themes: List<Theme>,
     questions: List<QuestionEntite>,
     retoursEnAttente: Boolean,
     versTaches: () -> Unit,
     versFinance: () -> Unit,
-    versActualites: () -> Unit,
     ouvrirDocument: (driveId: String, titre: String) -> Unit,
     poser: (boite: String?, texte: String) -> Unit,
 ) {
     val contexte = LocalContext.current
-    val fil = remember(vue, agenda, finance, actus, themes) { construireFil(vue, agenda, finance, actus, themes) }
+    val fil = remember(vue, agenda, finance) { construireFil(vue, agenda, finance) }
     var demander by remember { mutableStateOf(false) }
     val sansDate = fil.count { it.groupe == Groupe.SansDate }
 
@@ -216,13 +200,6 @@ fun EcranAujourdhui(
                     )
                     is Entree.Finance -> LigneFinance(e.b, versFinance)
                     is Entree.Avis -> LigneConseil(e)
-                    is Entree.Actu -> Ligne(
-                        icone = "📰",
-                        titre = e.titre,
-                        detail = listOfNotNull(e.theme?.replaceFirstChar { it.uppercase() }, e.source).joinToString(" · "),
-                        maxLignes = 2,
-                        onClick = { e.lien?.let { ouvrirLien(contexte, it) } },
-                    )
                 }
             }
             if (g == Groupe.SansDate && sansDate > 3) {
@@ -233,7 +210,6 @@ fun EcranAujourdhui(
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = versActualites) { Text("Toutes les actualités") }
                     OutlinedButton(onClick = { demander = true }) { Text("Demander à Claude") }
                 }
                 if (questions.isNotEmpty()) {
@@ -419,12 +395,4 @@ private fun DialogueQuestion(fermer: () -> Unit, poser: (String?, String) -> Uni
         confirmButton = { TextButton(enabled = texte.isNotBlank(), onClick = { poser(boite, texte) }) { Text("Envoyer") } },
         dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } },
     )
-}
-
-internal fun ouvrirLien(context: Context, lien: String) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lien)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: Exception) {
-        Toast.makeText(context, "Aucun navigateur pour ouvrir l'article", Toast.LENGTH_LONG).show()
-    }
 }

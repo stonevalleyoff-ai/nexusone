@@ -7,8 +7,6 @@ import fr.rbb.tableaudebord.data.Depot
 import fr.rbb.tableaudebord.net.TachesClaude
 import fr.rbb.tableaudebord.data.DepotFinance
 import fr.rbb.tableaudebord.data.FinanceBase
-import fr.rbb.tableaudebord.data.Interets
-import fr.rbb.tableaudebord.net.Actualites
 import fr.rbb.tableaudebord.data.TdbBase
 import fr.rbb.tableaudebord.net.GoogleApi
 import fr.rbb.tableaudebord.courrier.Boites
@@ -20,10 +18,8 @@ class TdbApp : Application() {
     val api: GoogleApi by lazy { GoogleApi { auth.jeton } }
     private val base: TdbBase by lazy { TdbBase.ouvrir(this) }
     val depot: Depot by lazy { Depot(this, base.dao()) }
-    val interets: Interets by lazy { Interets(this) }
     private val baseFinance: FinanceBase by lazy { FinanceBase.ouvrir(this) }
     val finance: DepotFinance by lazy { DepotFinance(baseFinance.dao()) }
-    val actualites: Actualites by lazy { Actualites() }
     val coffre: Coffre by lazy { Coffre(this) }
     val taches: TachesClaude by lazy { TachesClaude() }
     val boites: Boites by lazy { Boites(this, coffre) }
