@@ -106,10 +106,16 @@ class Depot(private val context: Context, private val dao: TdbDao) {
 
     // ---------- Synchronisation avec Drive ----------
 
-    data class BilanSynchro(val nouvelles: List<String>, val retoursEnvoyes: Boolean)
+    data class BilanSynchro(
+        val nouvelles: List<String>,
+        val retoursEnvoyes: Boolean,
+        /** Boîte → raison : fichier du jour illisible, l'ancienne synthèse est gardée. */
+        val illisibles: Map<String, String> = emptyMap(),
+    )
 
     suspend fun synchroniser(api: GoogleApi): BilanSynchro {
         val nouvelles = mutableListOf<String>()
+        val illisibles = linkedMapOf<String, String>()
         val actuelles = dao.synthesesMaintenant().associateBy { it.boite }
         for (boite in Config.BOITES) {
             val prefixe = Config.prefixeSynthese(boite)
@@ -122,8 +128,13 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             val cle = dernier.name + "#" + dernier.id
             if (actuelles[boite]?.nomFichier == cle) continue
             val json = api.telechargerTexte(dernier.id)
-            // On vérifie que le fichier se lit avant de remplacer l'ancien.
-            JsonTdb.decodeFromString(Synthese.serializer(), json)
+            // On vérifie que le fichier se lit avant de remplacer l'ancien ; sinon on garde l'ancien
+            // et on continue avec les autres boîtes.
+            val lecture = runCatching { JsonTdb.decodeFromString(Synthese.serializer(), json) }
+            if (lecture.isFailure) {
+                illisibles[boite] = (lecture.exceptionOrNull()?.message ?: "format inattendu").lineSequence().first().take(160)
+                continue
+            }
             dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
             nouvelles += boite
         }
@@ -135,7 +146,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             false
         }
         prefs.edit().putLong(CLE_DERNIERE_SYNCHRO, System.currentTimeMillis()).apply()
-        return BilanSynchro(nouvelles, envoyes)
+        return BilanSynchro(nouvelles, envoyes, illisibles)
     }
 
     /** Dernière synthèse lue pour une boîte. */

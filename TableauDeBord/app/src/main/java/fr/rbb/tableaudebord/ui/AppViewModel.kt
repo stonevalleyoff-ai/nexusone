@@ -392,6 +392,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             chargerATrier()
             majWidget()
             val msg = when {
+                bilan.illisibles.isNotEmpty() -> "Synthèse " + bilan.illisibles.keys.joinToString(" et ") { nomBoite(it) } +
+                    " du jour illisible, l'ancienne est gardée (" + bilan.illisibles.values.first() + ")"
                 bilan.nouvelles.isNotEmpty() -> "Nouvelle synthèse : " + bilan.nouvelles.joinToString(" et ") { nomBoite(it) }
                 releve != null && !releve.endsWith("rien de nouveau") -> releve
                 else -> null

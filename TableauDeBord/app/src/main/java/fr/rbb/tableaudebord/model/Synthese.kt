@@ -4,6 +4,38 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * Texte « souple » : accepte une chaîne, un nombre, une liste (éléments joints par des virgules)
+ * ou un objet. Claude écrit parfois une liste là où on attend un seul texte (ex. lie_a).
+ */
+object TexteSouple : KSerializer<String?> {
+    override val descriptor = PrimitiveSerialDescriptor("TexteSouple", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): String? {
+        val e = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeString()
+        return when (e) {
+            is JsonNull -> null
+            is JsonPrimitive -> e.contentOrNull
+            is JsonArray -> e.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString(", ").ifEmpty { null }
+            else -> e.toString()
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
 
 /** Fichier écrit chaque matin par Claude dans le dossier Drive « Tableau de bord ». */
 @Serializable
@@ -113,7 +145,7 @@ data class Conseil(
     val id: String? = null,
     val titre: String,
     val texte: String? = null,
-    @SerialName("lie_a") val lieA: String? = null,
+    @SerialName("lie_a") @Serializable(with = TexteSouple::class) val lieA: String? = null,
 )
 
 /** Fichier retours.json écrit par l'appli et lu par Claude au tri suivant. */
