@@ -21,7 +21,33 @@ data class Synthese(
     @SerialName("centres_interet") val centresInteret: List<String> = emptyList(),
     /** Fichiers déposés depuis l'appli que Claude a renommés et rangés : l'appli jette les originaux. */
     @SerialName("depots_traites") val depotsTraites: List<DepotTraite> = emptyList(),
+    // --- Relais IMAP (boîtes lues par l'appli, triées par Claude) ---
+    /** Ids Drive des lots du relais que Claude a traités : l'appli les supprime. */
+    @SerialName("relais_traites") val relaisTraites: List<String> = emptyList(),
+    /** Pièces jointes que Claude veut ranger (rattrapage) : l'appli va les chercher. */
+    @SerialName("pieces_demandees") val piecesDemandees: List<PieceDemandee> = emptyList(),
+    /** Dossier où ranger chaque mail dans la boîte d'origine : l'appli les déplace. */
+    val rangements: List<Rangement> = emptyList(),
+    /** Organismes qui écrivent à cette adresse (pour le changement d'adresse). */
+    val expediteurs: List<Expediteur> = emptyList(),
     val bilan: JsonObject? = null,
+)
+
+@Serializable
+data class PieceDemandee(val dossier: String, val uid: Long, val partie: String)
+
+@Serializable
+data class Rangement(val dossier: String, val uid: Long, val vers: String)
+
+@Serializable
+data class Expediteur(
+    val organisme: String,
+    val domaine: String? = null,
+    /** "priorite", "a_changer", "personne" ou "inutile". */
+    val classe: String? = null,
+    val categorie: String? = null,
+    val nb: Int? = null,
+    val dernier: String? = null,
 )
 
 @Serializable

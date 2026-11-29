@@ -122,6 +122,21 @@ Une fois par tâche : sur https://claude.ai/code/routines, ouvrir la tâche → 
 - Chaque lancement consomme le forfait Claude comme un tri normal.
 - Le tri La Poste tourne sur le PC : il faut qu'il soit allumé avec Claude ouvert.
 
+## Boîte laposte.net relayée par l'appli (IMAP)
+
+laposte.net n'a pas de redirection et le cloud de Claude ne peut pas se connecter en IMAP : c'est donc le téléphone qui relève la boîte.
+
+1. Menu **⋮ → Boîte La Poste…** : adresse et mot de passe (chiffré dans le coffre du téléphone), **Tester**, **Enregistrer**. L'accès IMAP doit être autorisé dans les paramètres de laposte.net.
+2. Chaque matin vers 6h05 (WorkManager, Android peut décaler un peu) et à chaque **Actualiser**, l'appli :
+   - applique les consignes de la dernière `synthese-laposte-*.json` : supprime définitivement les lots traités (`relais_traites`), envoie les pièces demandées (`pieces_demandees`), range les mails (`rangements`) ;
+   - relève les nouveaux mails de la boîte de réception (texte + pièces utiles) et les dépose dans Drive « Tableau de bord / Relais mails » (`laposte-mails-*.json`, `laposte-pj-*`) ;
+   - au premier passage, indexe toute la boîte (`laposte-index-*.json` : expéditeur, objet, date, dossier, noms des pièces ; sans texte), une seule fois.
+3. Le tri Gmail de 6h42 traite le relais (étape 4 ter de sa consigne) et écrit `synthese-laposte-AAAA-MM-JJ.json` (tâches, échéances, documents, `expediteurs` à prévenir, consignes pour l'appli).
+
+Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont supprimés de Drive après traitement : seules les pièces jointes rangées restent. Menu **⋮ → Expéditeurs à prévenir** : la liste des organismes qui écrivent encore à l'adresse laposte.net, à cocher au fur et à mesure du changement d'adresse.
+
+Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testReleaseUnitTest`.
+
 ## Déposer des fichiers pour Claude
 
 Onglet Documents → « Déposer des fichiers pour Claude », ou depuis n'importe quelle appli : Partager → Tableau de bord. Une précision facultative accompagne le dépôt (ex. « facture du garage, à payer avant le 15 »).
@@ -147,5 +162,5 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
 ## Limites de cette version
 
 - La synchronisation se fait à l'ouverture et avec le bouton Actualiser : pas de notification en arrière-plan.
-- Le tri laposte.net dépend de ton PC allumé avec l'appli Claude ouverte. Sinon, l'accueil signale une synthèse « pas à jour ».
+- La boîte laposte.net est relevée par le téléphone : sans réseau le matin, ses nouveaux mails attendent la relève suivante (ou Actualiser).
 - Les documents s'ouvrent en lecture : pas de modification ni de suppression dans Drive depuis l'appli.

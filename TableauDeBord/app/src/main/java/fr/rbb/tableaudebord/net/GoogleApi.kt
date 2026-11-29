@@ -208,6 +208,16 @@ class GoogleApi(private val jeton: () -> String?) {
             JsonTdb.decodeFromString(DriveFichier.serializer(), String(executer(envoi), Charsets.UTF_8)).id
         }
 
+    /** Supprime définitivement un fichier créé par l'appli (il ne passe pas par la corbeille). */
+    suspend fun supprimer(fichierId: String) = withContext(Dispatchers.IO) {
+        val req = requete("https://www.googleapis.com/drive/v3/files/$fichierId").delete().build()
+        http.newCall(req).execute().use { rep ->
+            if (rep.code == 401) throw JetonInvalide()
+            // 404 : déjà supprimé, ce qui nous va.
+            if (!rep.isSuccessful && rep.code != 404) throw ErreurApi(rep.code, rep.body?.string().orEmpty().take(300))
+        }
+    }
+
     /** Met à la corbeille un fichier créé par l'appli (récupérable 30 jours dans Drive). */
     suspend fun corbeille(fichierId: String) = withContext(Dispatchers.IO) {
         val corps = buildJsonObject { put("trashed", true) }.toString().toRequestBody(typeJson)

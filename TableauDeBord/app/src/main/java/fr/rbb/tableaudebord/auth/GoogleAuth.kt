@@ -34,7 +34,8 @@ class GoogleAuth {
             .setRequestedScopes(Config.SCOPES.map { Scope(it) })
             .build()
 
-    suspend fun autoriser(activity: Activity): Resultat = try {
+    /** Avec une Activity (écran de consentement possible) ou un simple Context (relève en arrière-plan). */
+    suspend fun autoriser(activity: android.content.Context): Resultat = try {
         val r = Identity.getAuthorizationClient(activity).authorize(requete()).await()
         val pi = r.pendingIntent
         val t = r.accessToken

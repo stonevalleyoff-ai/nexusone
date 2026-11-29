@@ -11,6 +11,7 @@ import fr.rbb.tableaudebord.data.Interets
 import fr.rbb.tableaudebord.net.Actualites
 import fr.rbb.tableaudebord.data.TdbBase
 import fr.rbb.tableaudebord.net.GoogleApi
+import fr.rbb.tableaudebord.courrier.Boites
 
 /** Point d'entrée : crée une seule fois la base chiffrée, l'accès Google et le dépôt. */
 class TdbApp : Application() {
@@ -25,4 +26,11 @@ class TdbApp : Application() {
     val actualites: Actualites by lazy { Actualites() }
     val coffre: Coffre by lazy { Coffre(this) }
     val taches: TachesClaude by lazy { TachesClaude() }
+    val boites: Boites by lazy { Boites(this, coffre) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Relève du matin des boîtes sans redirection (laposte.net), si une boîte est configurée.
+        if (boites.laposte != null) Boites.planifier(this)
+    }
 }

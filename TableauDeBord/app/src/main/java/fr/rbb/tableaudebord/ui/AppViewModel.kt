@@ -74,6 +74,13 @@ data class EtatActus(
     val erreur: String? = null,
 )
 
+data class InfoBoite(
+    val adresse: String?,
+    val derniereReleve: String?,
+    val rattrapageFini: Boolean,
+    val indexes: Int,
+)
+
 /** Un centre d'intérêt et s'il vient de Claude. */
 data class Theme(val nom: String, val deClaude: Boolean)
 
@@ -190,9 +197,80 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
+    /** Lancer les tris de Claude une fois la synchro (et la relève des boîtes) terminée. */
+    private var trisApresSynchro = false
+
     fun actualiser(activity: Activity) {
+        trisApresSynchro = true
         synchroniser(activity)
-        lancerTris()
+    }
+
+    private fun finSynchro() {
+        if (trisApresSynchro) {
+            trisApresSynchro = false
+            lancerTris()
+        }
+    }
+
+    // ---------- Boîtes relevées par l'appli (laposte.net) ----------
+
+    val etatReleve = app.boites.etat
+
+    private val _boite = MutableStateFlow(infoBoite())
+    /** Adresse configurée, dernière relève, état du rattrapage (pour l'écran de réglage). */
+    val boite: StateFlow<InfoBoite> = _boite.asStateFlow()
+
+    private val _testBoite = MutableStateFlow<String?>(null)
+    val testBoite: StateFlow<String?> = _testBoite.asStateFlow()
+
+    private fun infoBoite(): InfoBoite {
+        val r = app.boites.relais()
+        return InfoBoite(
+            adresse = app.boites.laposte?.adresse,
+            derniereReleve = r?.derniereReleve,
+            rattrapageFini = r?.rattrapageFini ?: false,
+            indexes = r?.nbIndexes ?: 0,
+        )
+    }
+
+    fun testerBoite(adresse: String, mdp: String) {
+        _testBoite.value = "Test en cours…"
+        viewModelScope.launch { _testBoite.value = app.boites.tester(adresse, mdp) }
+    }
+
+    fun enregistrerBoite(adresse: String, mdp: String) {
+        app.boites.enregistrer(adresse, mdp)
+        _boite.value = infoBoite()
+        _testBoite.value = null
+    }
+
+    fun retirerBoite() {
+        app.boites.retirer()
+        _boite.value = infoBoite()
+        _testBoite.value = null
+    }
+
+    fun releverMaintenant() {
+        if (auth.jeton == null) {
+            _synchro.value = _synchro.value.copy(message = "Connecte-toi d'abord à Google : touche Actualiser.")
+            return
+        }
+        viewModelScope.launch {
+            val msg = runCatching { app.boites.cycle(getApplication(), api, depot) }.getOrElse { messageErreur(it as Exception) }
+            _boite.value = infoBoite()
+            msg?.let { _synchro.value = _synchro.value.copy(message = it) }
+        }
+    }
+
+    private val prefsExpediteurs = application.getSharedPreferences("tdb_expediteurs", android.content.Context.MODE_PRIVATE)
+    private val _expediteursFaits = MutableStateFlow(prefsExpediteurs.getStringSet("faits", emptySet()).orEmpty())
+    /** Organismes dont tu as déjà changé l'adresse (cochés dans la liste). */
+    val expediteursFaits: StateFlow<Set<String>> = _expediteursFaits.asStateFlow()
+
+    fun cocherExpediteur(organisme: String, fait: Boolean) {
+        val e = if (fait) _expediteursFaits.value + organisme else _expediteursFaits.value - organisme
+        prefsExpediteurs.edit().putStringSet("faits", e).apply()
+        _expediteursFaits.value = e
     }
 
     private fun lancerTris() {
@@ -277,8 +355,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _consentement.value = r.pendingIntent
                     _synchro.value = _synchro.value.copy(enCours = false)
                 }
-                is GoogleAuth.Resultat.Erreur -> _synchro.value =
-                    EtatSynchro(message = "Connexion Google impossible : ${r.message}")
+                is GoogleAuth.Resultat.Erreur -> {
+                    _synchro.value = EtatSynchro(message = "Connexion Google impossible : ${r.message}")
+                    finSynchro()
+                }
             }
         }
     }
@@ -293,7 +373,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _synchro.value = _synchro.value.copy(enCours = true, message = null)
                 viewModelScope.launch { faireSynchro() }
             }
-            is GoogleAuth.Resultat.Erreur -> _synchro.value = EtatSynchro(message = r.message)
+            is GoogleAuth.Resultat.Erreur -> {
+                _synchro.value = EtatSynchro(message = r.message)
+                finSynchro()
+            }
             is GoogleAuth.Resultat.ConsentementRequis -> _consentement.value = r.pendingIntent
         }
     }
@@ -301,18 +384,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun faireSynchro() {
         try {
             val bilan = depot.synchroniser(api)
+            // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
+            val releve = runCatching { app.boites.cycle(getApplication(), api, depot) }.getOrNull()
+            if (releve != null) _boite.value = infoBoite()
             chargerAgenda()
             if (_docs.value.contenu.isEmpty()) chargerDossierCourant()
             chargerATrier()
             majWidget()
             val msg = when {
                 bilan.nouvelles.isNotEmpty() -> "Nouvelle synthèse : " + bilan.nouvelles.joinToString(" et ") { nomBoite(it) }
+                releve != null && !releve.endsWith("rien de nouveau") -> releve
                 else -> null
             }
             _synchro.value = EtatSynchro(enCours = false, message = msg, connecte = true)
         } catch (e: Exception) {
             _synchro.value = EtatSynchro(enCours = false, message = messageErreur(e))
         }
+        finSynchro()
     }
 
     private suspend fun chargerAgenda() {

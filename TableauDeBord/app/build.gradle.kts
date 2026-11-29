@@ -65,6 +65,7 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        resources.excludes += "/META-INF/{NOTICE.md,LICENSE.md,NOTICE,LICENSE,DEPENDENCIES}"
     }
 }
 
@@ -107,4 +108,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+
+    // Relève IMAP des boîtes sans redirection (laposte.net) et relève du matin en arrière-plan.
+    implementation(libs.android.mail)
+    implementation(libs.android.activation)
+    implementation(libs.androidx.work.runtime)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.greenmail)
 }

@@ -26,6 +26,12 @@ object Config {
     /** Pas de nouveau lancement d'un tri moins de 10 minutes après le précédent. */
     const val TRI_RELANCE_MIN_MS = 10 * 60_000L
 
+    /** Sous-dossier de « Tableau de bord » où l'appli relaie les boîtes lues par IMAP (lu par le tri Claude). */
+    const val DOSSIER_RELAIS = "Relais mails"
+
+    /** Serveur IMAP de laposte.net (connexion chiffrée, port 993). */
+    const val SERVEUR_LAPOSTE = "imap.laposte.net"
+
     /** Sous-dossier de « Tableau de bord » où l'appli dépose les fichiers que Claude renomme et range. */
     const val DOSSIER_A_TRIER = "À trier"
 

@@ -53,6 +53,8 @@ data class VueTableau(
     val passages: List<PassageClaude> = emptyList(),
     val articlesClaude: List<ArticleClaude> = emptyList(),
     val centresInteret: List<String> = emptyList(),
+    /** Organismes qui écrivent encore aux anciennes adresses (rattrapage La Poste). */
+    val expediteurs: List<Pair<fr.rbb.tableaudebord.model.Expediteur, String>> = emptyList(),
 ) {
     val aTraiter: List<TacheVue> get() = taches.filterNot { it.terminee }
 }
@@ -98,7 +100,8 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         val articles = lues.flatMap { it.second.actualites }.distinctBy { it.lien ?: it.titre }
         val interets = lues.flatMap { it.second.centresInteret }.map { it.trim() }.filter { it.isNotEmpty() }
             .distinctBy { it.lowercase() }
-        return VueTableau(taches, echeances, documents, conseils, passages, articles, interets)
+        val expediteurs = lues.flatMap { (boite, s) -> s.expediteurs.map { it to boite } }
+        return VueTableau(taches, echeances, documents, conseils, passages, articles, interets, expediteurs)
     }
 
     // ---------- Synchronisation avec Drive ----------
@@ -134,6 +137,10 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         prefs.edit().putLong(CLE_DERNIERE_SYNCHRO, System.currentTimeMillis()).apply()
         return BilanSynchro(nouvelles, envoyes)
     }
+
+    /** Dernière synthèse lue pour une boîte. */
+    suspend fun syntheseDe(boite: String): Synthese? = dao.synthesesMaintenant().firstOrNull { it.boite == boite }
+        ?.let { runCatching { JsonTdb.decodeFromString(Synthese.serializer(), it.json) }.getOrNull() }
 
     /** Fichier de synthèse actuellement chargé pour chaque boîte. */
     suspend fun fichiersSyntheses(): Map<String, String> = dao.synthesesMaintenant().associate { it.boite to it.nomFichier }

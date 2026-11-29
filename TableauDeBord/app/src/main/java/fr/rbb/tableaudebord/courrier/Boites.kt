@@ -1,0 +1,154 @@
+package fr.rbb.tableaudebord.courrier
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import fr.rbb.tableaudebord.Config
+import fr.rbb.tableaudebord.TdbApp
+import fr.rbb.tableaudebord.auth.GoogleAuth
+import fr.rbb.tableaudebord.data.Coffre
+import fr.rbb.tableaudebord.data.Depot
+import fr.rbb.tableaudebord.net.GoogleApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+
+/** Dépôt Drive du relais : dossier « Tableau de bord / Relais mails », créé par l'appli. */
+class RelaisDrive(private val context: Context, private val api: GoogleApi) : StockageRelais {
+
+    private val prefs = context.getSharedPreferences("tdb_relais_drive", Context.MODE_PRIVATE)
+
+    private suspend fun dossier(): String {
+        prefs.getString("dossier", null)?.let { return it }
+        val id = api.listerDrive(
+            "'${Config.DOSSIER_TABLEAU_DE_BORD}' in parents and name = '${Config.DOSSIER_RELAIS}' " +
+                "and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        ).firstOrNull()?.id ?: api.creerDossier(Config.DOSSIER_TABLEAU_DE_BORD, Config.DOSSIER_RELAIS)
+        prefs.edit().putString("dossier", id).apply()
+        return id
+    }
+
+    override suspend fun deposerJson(nom: String, contenu: String): String = api.creerJson(dossier(), nom, contenu)
+
+    override suspend fun deposerFichier(nom: String, mime: String, octets: ByteArray): String {
+        val tmp = File.createTempFile("relais", ".bin", context.cacheDir)
+        return try {
+            tmp.writeBytes(octets)
+            api.deposer(dossier(), nom, mime, tmp, null)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    override suspend fun supprimer(id: String) = api.supprimer(id)
+}
+
+/** Mémoire du relais d'une boîte, dans les préférences de l'appli. */
+class MemoirePrefs(context: Context, boite: String) : MemoireRelais {
+    private val prefs = context.getSharedPreferences("tdb_relais_$boite", Context.MODE_PRIVATE)
+    override fun lire(cle: String): String? = prefs.getString(cle, null)
+    override fun ecrire(cle: String, valeur: String?) {
+        prefs.edit().apply { if (valeur == null) remove(cle) else putString(cle, valeur) }.apply()
+    }
+    fun effacer() = prefs.edit().clear().apply()
+}
+
+/**
+ * Boîtes mail relevées par l'appli (pour l'instant laposte.net). L'adresse est dans les préférences,
+ * le mot de passe dans le coffre chiffré du téléphone.
+ */
+class Boites(private val context: Context, private val coffre: Coffre) {
+
+    private val prefs = context.getSharedPreferences("tdb_boites", Context.MODE_PRIVATE)
+    private val _etat = MutableStateFlow(EtatRelais())
+    val etat: StateFlow<EtatRelais> = _etat.asStateFlow()
+    private var relais: Relais? = null
+
+    val laposte: CompteMail?
+        get() = prefs.getString("laposte_adresse", null)?.let { CompteMail(BOITE, it, Config.SERVEUR_LAPOSTE) }
+
+    fun relais(): Relais? {
+        val c = laposte ?: return null
+        relais?.let { return it }
+        return Relais(c, { coffre.lire(CLE_MDP) }, MemoirePrefs(context, BOITE), _etat = _etat).also { relais = it }
+    }
+
+    fun enregistrer(adresse: String, motDePasse: String?) {
+        val avant = prefs.getString("laposte_adresse", null)
+        if (avant != null && !avant.equals(adresse.trim(), ignoreCase = true)) MemoirePrefs(context, BOITE).effacer()
+        prefs.edit().putString("laposte_adresse", adresse.trim()).apply()
+        if (!motDePasse.isNullOrEmpty()) coffre.ecrire(CLE_MDP, motDePasse)
+        relais = null
+        planifier(context)
+    }
+
+    fun retirer() {
+        prefs.edit().remove("laposte_adresse").apply()
+        coffre.ecrire(CLE_MDP, null)
+        MemoirePrefs(context, BOITE).effacer()
+        relais = null
+        WorkManager.getInstance(context).cancelUniqueWork(TRAVAIL)
+    }
+
+    /** Test avec le mot de passe saisi (ou celui enregistré). */
+    suspend fun tester(adresse: String, motDePasse: String?): String {
+        val mdp = motDePasse?.takeIf { it.isNotEmpty() } ?: coffre.lire(CLE_MDP) ?: return "Saisis le mot de passe."
+        return Relais(CompteMail(BOITE, adresse.trim(), Config.SERVEUR_LAPOSTE), { mdp }, MemoireTemporaire()).tester(mdp)
+    }
+
+    /** Un cycle complet du relais (null si aucune boîte n'est configurée). */
+    suspend fun cycle(context: Context, api: GoogleApi, depot: Depot): String? {
+        val r = relais() ?: return null
+        return r.cycle(RelaisDrive(context, api), depot.syntheseDe(BOITE))
+    }
+
+    private class MemoireTemporaire : MemoireRelais {
+        private val m = mutableMapOf<String, String>()
+        override fun lire(cle: String) = m[cle]
+        override fun ecrire(cle: String, valeur: String?) {
+            if (valeur == null) m.remove(cle) else m[cle] = valeur
+        }
+    }
+
+    companion object {
+        const val BOITE = "laposte"
+        private const val CLE_MDP = "mdp_laposte"
+        private const val TRAVAIL = "releve_du_matin"
+
+        /** Relève chaque matin vers 6h05, avant le tri de 6h42 (Android peut décaler un peu). */
+        fun planifier(context: Context) {
+            val maintenant = LocalDateTime.now()
+            var cible = maintenant.toLocalDate().atTime(LocalTime.of(6, 5))
+            if (!cible.isAfter(maintenant)) cible = cible.plusDays(1)
+            val delai = Duration.between(maintenant, cible).toMinutes()
+            val req = PeriodicWorkRequestBuilder<ReleveDuMatin>(24, TimeUnit.HOURS, 30, TimeUnit.MINUTES)
+                .setInitialDelay(delai, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(TRAVAIL, ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+    }
+}
+
+/** La relève du matin, en arrière-plan : consignes de Claude, nouveaux mails, rattrapage. */
+class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as TdbApp
+        if (app.boites.laposte == null) return Result.success()
+        // Jeton Google sans écran : possible tant que l'accord a déjà été donné dans l'appli.
+        if (app.auth.autoriser(app) !is GoogleAuth.Resultat.Ok) return Result.success()
+        runCatching { app.depot.synchroniser(app.api) } // dernière synthèse = dernières consignes
+        val bilan = runCatching { app.boites.cycle(app, app.api, app.depot) }
+        return if (bilan.isSuccess) Result.success() else Result.retry()
+    }
+}

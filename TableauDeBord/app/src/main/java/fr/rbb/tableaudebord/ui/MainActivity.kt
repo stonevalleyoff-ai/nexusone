@@ -83,6 +83,7 @@ private enum class Onglet(val route: String, val titre: String, val icone: Image
 
 /** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
 private const val ROUTE_ACTUS = "actus"
+private const val ROUTE_EXPEDITEURS = "expediteurs"
 
 class MainActivity : FragmentActivity() {
 
@@ -188,6 +189,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     if (reglagesTris) {
         DialogueTris(jetons, enregistrer = vm::enregistrerJeton, fermer = { reglagesTris = false })
     }
+    val infoBoite by vm.boite.collectAsStateWithLifecycle()
+    val testBoite by vm.testBoite.collectAsStateWithLifecycle()
+    val releve by vm.etatReleve.collectAsStateWithLifecycle()
+    var reglageBoite by remember { mutableStateOf(false) }
 
     // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
     LaunchedEffect(aDeposer.isNotEmpty()) {
@@ -236,6 +241,20 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val entree by nav.currentBackStackEntryAsState()
     val routeCourante = entree?.destination?.route
 
+    if (reglageBoite) {
+        fr.rbb.tableaudebord.ui.screens.DialogueBoite(
+            info = infoBoite,
+            test = testBoite,
+            nbExpediteurs = vue.expediteurs.size,
+            tester = vm::testerBoite,
+            enregistrer = vm::enregistrerBoite,
+            retirer = vm::retirerBoite,
+            releverMaintenant = vm::releverMaintenant,
+            versExpediteurs = { reglageBoite = false; nav.navigate(ROUTE_EXPEDITEURS) { launchSingleTop = true } },
+            fermer = { reglageBoite = false },
+        )
+    }
+
     Scaffold(
         topBar = {
             Column {
@@ -243,6 +262,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     title = {
                         Text(
                             if (routeCourante == ROUTE_ACTUS) "Actualités"
+                            else if (routeCourante == ROUTE_EXPEDITEURS) "Expéditeurs à prévenir"
                             else Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord",
                         )
                     },
@@ -257,12 +277,20 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     text = { Text("Tris de Claude…") },
                                     onClick = { menu = false; reglagesTris = true },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Boîte La Poste…") },
+                                    onClick = { menu = false; reglageBoite = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Expéditeurs à prévenir") },
+                                    onClick = { menu = false; nav.navigate(ROUTE_EXPEDITEURS) { launchSingleTop = true } },
+                                )
                             }
                         }
                     },
                 )
                 if (synchro.enCours) LinearProgressIndicator(Modifier.fillMaxWidth())
-                tris?.let { t ->
+                (if (releve.enCours) releve.message else tris)?.let { t ->
                     Text(
                         t,
                         style = MaterialTheme.typography.labelMedium,
@@ -325,6 +353,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     },
                     poser = vm::poserQuestion,
                 )
+            }
+            composable(ROUTE_EXPEDITEURS) {
+                val faits by vm.expediteursFaits.collectAsStateWithLifecycle()
+                fr.rbb.tableaudebord.ui.screens.EcranExpediteurs(vue.expediteurs.map { it.first }, faits, vm::cocherExpediteur)
             }
             composable(ROUTE_ACTUS) {
                 EcranActualites(
