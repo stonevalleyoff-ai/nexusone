@@ -3,10 +3,13 @@ package fr.rbb.tableaudebord
 /** Identifiants fixes de ton Drive et autorisations demandées à Google. */
 object Config {
     /** Dossier Drive « Tableau de bord » : synthèses écrites par Claude + retours.json. */
-    const val DOSSIER_TABLEAU_DE_BORD = "1VPyS80MAIqZa9JpLlSm5PZyxaHtxg7aL"
+    val DOSSIER_TABLEAU_DE_BORD: String get() = fr.rbb.tableaudebord.data.Dossiers.tdb
 
     /** Dossier Drive « Pièces jointes Gmail » : documents rangés par mois. */
-    const val DOSSIER_PIECES_JOINTES = "1hjpan16e1q9PohbBuPOf7Xj6Wy5X9YoR"
+    val DOSSIER_PIECES_JOINTES: String get() = fr.rbb.tableaudebord.data.Dossiers.pj
+
+    /** Appli de Romain (« romain ») ou d'une autre personne (« deux »). */
+    val PROFIL: String get() = BuildConfig.PROFIL
 
     /** Préfixes des synthèses quotidiennes, une par boîte : synthese-gmail-AAAA-MM-JJ.json. */
     val BOITES = listOf("gmail", "laposte", BOITE_CLAUDE)
@@ -26,7 +29,8 @@ object Config {
      */
     val TRIS = linkedMapOf(
         // Ce tri traite aussi la boîte laposte.net relayée par l'appli (l'ancien tri La Poste sur le PC est arrêté).
-        "gmail" to "trig_01K2wqqyQ1tFpe8EbN8BzKXS",
+        // Vide pour une autre personne : l'adresse de lancement de sa tâche se colle dans l'appli.
+        "gmail" to BuildConfig.TRI_GMAIL,
     )
 
     /** Pas de nouveau lancement d'un tri moins de 10 minutes après le précédent. */

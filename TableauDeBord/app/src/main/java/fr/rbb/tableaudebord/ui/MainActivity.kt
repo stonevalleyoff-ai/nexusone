@@ -183,8 +183,16 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var reglagesTris by remember { mutableStateOf(false) }
     if (reglagesTris) {
-        DialogueTris(jetons, enregistrer = vm::enregistrerJeton, fermer = { reglagesTris = false })
+        DialogueTris(
+            jetons,
+            enregistrer = vm::enregistrerJeton,
+            idTri = vm::idTri,
+            enregistrerAdresse = vm::enregistrerAdresseTri,
+            fermer = { reglagesTris = false },
+        )
     }
+    var consignes by remember { mutableStateOf(false) }
+    if (consignes) DialogueConsignes(vm, fermer = { consignes = false })
     val infoBoite by vm.boite.collectAsStateWithLifecycle()
     val testBoite by vm.testBoite.collectAsStateWithLifecycle()
     val releve by vm.etatReleve.collectAsStateWithLifecycle()
@@ -298,17 +306,23 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     onClick = { menu = false; reglagesTris = true },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Consignes pour Claude…") },
+                                    onClick = { menu = false; consignes = true },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Notifications…") },
                                     onClick = { menu = false; vm.rafraichirReglagesNotifs(); reglageNotifs = true },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Boîte La Poste…") },
-                                    onClick = { menu = false; reglageBoite = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Expéditeurs à prévenir") },
-                                    onClick = { menu = false; nav.navigate(ROUTE_EXPEDITEURS) { launchSingleTop = true } },
-                                )
+                                if (Config.PROFIL == "romain") {
+                                    DropdownMenuItem(
+                                        text = { Text("Boîte La Poste…") },
+                                        onClick = { menu = false; reglageBoite = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Expéditeurs à prévenir") },
+                                        onClick = { menu = false; nav.navigate(ROUTE_EXPEDITEURS) { launchSingleTop = true } },
+                                    )
+                                }
                             }
                         }
                     },
@@ -411,7 +425,13 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
 
 /** Jetons des tâches planifiées de Claude : le bouton Actualiser lance les tris qui en ont un. */
 @Composable
-private fun DialogueTris(jetons: Set<String>, enregistrer: (String, String?) -> Unit, fermer: () -> Unit) {
+private fun DialogueTris(
+    jetons: Set<String>,
+    enregistrer: (String, String?) -> Unit,
+    idTri: (String) -> String,
+    enregistrerAdresse: (String, String) -> Boolean,
+    fermer: () -> Unit,
+) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = fermer,
         title = { Text("Tris de Claude") },
@@ -437,6 +457,31 @@ private fun DialogueTris(jetons: Set<String>, enregistrer: (String, String?) -> 
                         "Tri ${AppViewModel.nomBoite(b)}" + if (b in jetons) " · jeton enregistré ✓" else "",
                         style = MaterialTheme.typography.titleSmall,
                     )
+                    if (Config.TRIS[b].isNullOrEmpty()) {
+                        // Version sans tâche connue d'avance : on colle l'adresse de lancement affichée avec le jeton.
+                        var adresse by remember { mutableStateOf("") }
+                        var id by remember { mutableStateOf(idTri(b)) }
+                        var refus by remember { mutableStateOf(false) }
+                        Text(
+                            if (id.isEmpty()) "Adresse de lancement : pas encore enregistrée" else "Tâche : $id ✓",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = adresse,
+                            onValueChange = { adresse = it; refus = false },
+                            singleLine = true,
+                            isError = refus,
+                            label = { Text("Adresse de lancement (…/trig_…/fire)") },
+                            supportingText = if (refus) ({ Text("Aucun identifiant trig_… dans ce texte.") }) else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        androidx.compose.material3.TextButton(
+                            enabled = adresse.isNotBlank(),
+                            onClick = {
+                                if (enregistrerAdresse(b, adresse)) { id = idTri(b); adresse = "" } else refus = true
+                            },
+                        ) { Text("Enregistrer l'adresse") }
+                    }
                     androidx.compose.material3.OutlinedTextField(
                         value = saisie,
                         onValueChange = { saisie = it },
@@ -458,6 +503,56 @@ private fun DialogueTris(jetons: Set<String>, enregistrer: (String, String?) -> 
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = fermer) { Text("Fermer") } },
+    )
+}
+
+/** Consigne à coller dans la tâche planifiée Claude du tri du matin, avec les dossiers Drive de cette appli. */
+@Composable
+private fun DialogueConsignes(vm: AppViewModel, fermer: () -> Unit) {
+    val contexte = LocalContext.current
+    var texte by remember { mutableStateOf<String?>(null) }
+    var echec by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        texte = vm.consigneTri()
+        echec = texte == null
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text("Consignes pour Claude") },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                Modifier.defilement(),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Sur claude.ai/code/routines (avec les connecteurs Gmail, Google Drive et Google Calendar) : " +
+                        "Nouvelle tâche, tous les jours à 6h42, puis colle ce texte comme consigne. " +
+                        "Ensuite menu ⋮ → Tris de Claude… pour le jeton et l'adresse de lancement.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                when {
+                    texte != null -> Text(
+                        texte!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp),
+                    )
+                    echec -> Text("Impossible de préparer les dossiers Drive. Vérifie la connexion Google puis réessaie.")
+                    else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                enabled = texte != null,
+                onClick = {
+                    val cb = contexte.getSystemService(android.content.ClipboardManager::class.java)
+                    cb.setPrimaryClip(android.content.ClipData.newPlainText("Consigne du tri", texte))
+                    android.widget.Toast.makeText(contexte, "Consigne copiée", android.widget.Toast.LENGTH_SHORT).show()
+                },
+            ) { Text("Copier") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = fermer) { Text("Fermer") } },
     )
 }
 

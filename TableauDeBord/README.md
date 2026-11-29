@@ -173,6 +173,25 @@ Les données sont dans une base chiffrée à part (`finance.db`, même clé que 
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
+## Deuxième appli : « Tableau de bord 2 »
+
+Le même code compile deux applis (variantes Gradle `romain` et `deux`) : `app-romain-release.apk`
+(`fr.rbb.tableaudebord`) et `app-deux-release.apk` (`fr.rbb.tableaudebord.deux`, nommée « Tableau de bord 2 »).
+Elles sont signées avec la même clé. La seconde utilise le compte Google et le compte Claude de la personne
+qui l'installe, et seulement Gmail.
+
+- **Google Cloud** (projet existant) : ajouter son adresse Gmail comme utilisateur test (page Audience), puis créer
+  un ID client OAuth **Android** pour le paquet `fr.rbb.tableaudebord.deux`, avec la même empreinte SHA-1 que la
+  première appli.
+- **Drive** : au premier lancement, l'appli trouve ou crée « Tableau de bord » et « Pièces jointes Gmail » à la
+  racine de son Drive.
+- **Claude** : menu ⋮ → *Consignes pour Claude…* affiche la consigne du tri du matin, remplie avec ses dossiers
+  (bouton Copier). Sur claude.ai/code/routines, il faut les connecteurs Gmail, Google Drive et Google Calendar.
+  Créer une tâche quotidienne vers 6h42 et coller la consigne. Puis, dans Déclencheur → + → API, générer un jeton.
+  Dans l'appli, menu ⋮ → *Tris de Claude…* : coller l'adresse de lancement (…/routines/trig_…/fire) et le jeton.
+- Finance, Tempo, dépôt de documents et notifications fonctionnent pareil. Les menus La Poste et Expéditeurs
+  sont masqués.
+
 ## Limites de cette version
 
 - La synchronisation se fait à l'ouverture et avec le bouton Actualiser : pas de notification en arrière-plan.

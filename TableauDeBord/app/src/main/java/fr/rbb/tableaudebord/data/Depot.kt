@@ -111,6 +111,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
     )
 
     suspend fun synchroniser(api: GoogleApi): BilanSynchro {
+        Dossiers.assurer(api) // autre personne : ses dossiers sont trouvés ou créés au premier passage
         val nouvelles = mutableListOf<String>()
         val illisibles = linkedMapOf<String, String>()
         val actuelles = dao.synthesesMaintenant().associateBy { it.boite }

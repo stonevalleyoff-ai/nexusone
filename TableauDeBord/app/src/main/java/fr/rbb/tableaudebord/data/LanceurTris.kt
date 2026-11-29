@@ -22,9 +22,13 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
 
     private fun cleJeton(boite: String) = "jeton_tri_$boite"
 
-    private val _jetons = MutableStateFlow(lireJetons())
+    private val _jetons = MutableStateFlow(emptySet<String>())
     /** Tris dont le jeton est enregistré. */
     val jetons: StateFlow<Set<String>> = _jetons.asStateFlow()
+
+    init {
+        _jetons.value = lireJetons()
+    }
 
     /** Dernier état des lancements (ligne d'état sous la barre du haut). */
     private val _message = MutableStateFlow<String?>(null)
@@ -34,7 +38,22 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
     private val _lances = MutableSharedFlow<List<String>>(extraBufferCapacity = 4)
     val lances: SharedFlow<List<String>> = _lances.asSharedFlow()
 
-    private fun lireJetons() = Config.TRIS.keys.filter { coffre.lire(cleJeton(it)) != null }.toSet()
+    /** Id de la tâche : celui de la compilation, sinon celui tiré de l'adresse de lancement collée. */
+    fun idTache(boite: String): String =
+        Config.TRIS[boite].orEmpty().ifEmpty { prefs.getString("trig_$boite", null).orEmpty() }
+
+    private fun lireJetons() = Config.TRIS.keys.filter { coffre.lire(cleJeton(it)) != null && idTache(it).isNotEmpty() }.toSet()
+
+    /**
+     * Adresse de lancement collée (…/routines/trig_…/fire) ou id seul : on garde l'id. Renvoie false si
+     * le texte n'en contient pas.
+     */
+    fun enregistrerAdresse(boite: String, adresse: String): Boolean {
+        val id = Regex("trig_[A-Za-z0-9]+").find(adresse)?.value ?: return false
+        prefs.edit().putString("trig_$boite", id).apply()
+        _jetons.value = lireJetons()
+        return true
+    }
 
     fun enregistrerJeton(boite: String, jeton: String?) {
         coffre.ecrire(cleJeton(boite), jeton)
@@ -47,7 +66,10 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
 
     /** Lance les tris qui ont un jeton (pas de relance à moins de 10 min). */
     suspend fun lancer(nomBoite: (String) -> String) {
-        val aLancer = Config.TRIS.mapNotNull { (b, id) -> coffre.lire(cleJeton(b))?.let { Triple(b, id, it) } }
+        val aLancer = Config.TRIS.keys.mapNotNull { b ->
+            val id = idTache(b)
+            if (id.isEmpty()) null else coffre.lire(cleJeton(b))?.let { Triple(b, id, it) }
+        }
         if (aLancer.isEmpty()) return
         val maintenant = System.currentTimeMillis()
         val lances = mutableListOf<String>()

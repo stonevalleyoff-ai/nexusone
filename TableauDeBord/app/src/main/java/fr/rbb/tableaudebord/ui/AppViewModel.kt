@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.rbb.tableaudebord.Config
+import fr.rbb.tableaudebord.data.Dossiers
 import fr.rbb.tableaudebord.TdbApp
 import fr.rbb.tableaudebord.auth.GoogleAuth
 import fr.rbb.tableaudebord.data.Depot
@@ -129,6 +130,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var suivi: Job? = null
 
     fun enregistrerJeton(boite: String, jeton: String?) = lanceur.enregistrerJeton(boite, jeton)
+
+    /** Adresse de lancement collée (…/routines/trig_…/fire) : false si elle ne contient pas d'id. */
+    fun enregistrerAdresseTri(boite: String, adresse: String): Boolean = lanceur.enregistrerAdresse(boite, adresse)
+
+    fun idTri(boite: String): String = lanceur.idTache(boite)
+
+    /** Consigne du tri à coller dans la tâche planifiée (null tant que les dossiers Drive ne sont pas prêts). */
+    suspend fun consigneTri(): String? {
+        runCatching { Dossiers.assurer(api) }
+        return if (Dossiers.prets) fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj) else null
+    }
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
     /** Lancer les tris de Claude une fois la synchro (et la relève des boîtes) terminée. */
@@ -476,10 +488,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---------- Documents ----------
 
     fun chargerDossierCourant() {
-        val (id, _) = _docs.value.pile.last()
         _docs.value = _docs.value.copy(chargement = true, erreur = null, recherche = "")
         viewModelScope.launch {
             try {
+                // Premier lancement d'une autre personne : la racine n'est connue qu'après la création des dossiers.
+                if (_docs.value.pile.first().first.isEmpty()) {
+                    Dossiers.assurer(api)
+                    _docs.value = _docs.value.copy(pile = listOf(Config.DOSSIER_PIECES_JOINTES to "Pièces jointes"))
+                }
+                val (id, _) = _docs.value.pile.last()
                 val contenu = api.enfants(id)
                 _docs.value = _docs.value.copy(contenu = contenu, chargement = false)
             } catch (e: Exception) {

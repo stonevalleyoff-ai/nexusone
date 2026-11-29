@@ -29,6 +29,7 @@ class TdbApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        fr.rbb.tableaudebord.data.Dossiers.init(this)
         // Relève du matin des boîtes sans redirection (laposte.net), si une boîte est configurée.
         if (boites.laposte != null) Boites.planifier(this)
         // Notifications : catégories Android, résumé du matin et alerte Tempo.
