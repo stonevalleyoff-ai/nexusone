@@ -64,6 +64,15 @@ data class EtatDocuments(
     val envoi: String? = null,
 )
 
+data class ReglagesNotifsVue(
+    val resume: Boolean,
+    /** "rouge_blanc", "rouge", "toujours" ou "aucune". */
+    val tempo: String,
+    val releve: Boolean,
+    /** Android autorise-t-il l'appli à afficher des notifications ? */
+    val autorisees: Boolean,
+)
+
 data class InfoBoite(
     val adresse: String?,
     val derniereReleve: String?,
@@ -134,6 +143,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (trisApresSynchro) {
             trisApresSynchro = false
             lancerTris()
+        }
+    }
+
+    // ---------- Notifications et Tempo ----------
+
+    /** Dernières couleurs Tempo connues (aujourd'hui, demain, jours restants). */
+    val tempo = app.tempo.etat
+
+    private val _notifs = MutableStateFlow(lireReglagesNotifs())
+    val notifs: StateFlow<ReglagesNotifsVue> = _notifs.asStateFlow()
+
+    private fun lireReglagesNotifs() = app.reglagesNotifs.let {
+        ReglagesNotifsVue(it.resume, it.tempo, it.releve, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
+    }
+
+    fun rafraichirReglagesNotifs() {
+        _notifs.value = lireReglagesNotifs()
+    }
+
+    fun changerNotifs(resume: Boolean? = null, tempoMode: String? = null, releve: Boolean? = null) {
+        resume?.let { app.reglagesNotifs.resume = it }
+        tempoMode?.let { app.reglagesNotifs.tempo = it }
+        releve?.let { app.reglagesNotifs.releve = it }
+        _notifs.value = lireReglagesNotifs()
+    }
+
+    /** Envoie tout de suite le résumé (et l'alerte Tempo de demain si elle est connue) pour voir le rendu. */
+    fun notificationTest() {
+        viewModelScope.launch {
+            val etat = app.tempo.rafraichir()
+            fr.rbb.tableaudebord.notif.Notifs.envoyerResume(app, depot.vueMaintenant(), _agenda.value.orEmpty(), etat)
+            etat?.pourAujourdhui()?.second?.takeIf { it != fr.rbb.tableaudebord.tempo.Couleur.INCONNUE }?.let {
+                fr.rbb.tableaudebord.notif.Notifs.envoyerTempo(app, it, etat)
+            }
+            if (!fr.rbb.tableaudebord.notif.Notifs.autorisees(app)) {
+                _synchro.value = _synchro.value.copy(message = "Les notifications sont bloquées : autorise-les dans les paramètres Android de l'appli.")
+            }
         }
     }
 
@@ -280,6 +326,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun faireSynchro() {
         try {
+            viewModelScope.launch { runCatching { app.tempo.rafraichir() } }
             val bilan = depot.synchroniser(api)
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
             // Boîte La Poste : toute la relève (et le lancement des tris) se fait en arrière-plan.

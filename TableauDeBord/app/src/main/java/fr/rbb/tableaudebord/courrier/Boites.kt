@@ -189,6 +189,16 @@ class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorke
         }
         runCatching { app.depot.synchroniser(app.api) } // dernière synthèse = dernières consignes
         val bilan = runCatching { app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true) }
+        // Problème sérieux (mot de passe refusé, accès IMAP coupé) : on prévient, une fois par jour au plus.
+        val msg = bilan.getOrNull().orEmpty()
+        if (app.reglagesNotifs.releve && (msg.contains("refusé") || msg.contains("désactivé"))) {
+            val prefs = app.getSharedPreferences("tdb_relais_alerte", Context.MODE_PRIVATE)
+            val jour = java.time.LocalDate.now().toString()
+            if (prefs.getString("jour", null) != jour) {
+                fr.rbb.tableaudebord.notif.Notifs.envoyerProblemeReleve(app, msg)
+                prefs.edit().putString("jour", jour).apply()
+            }
+        }
         // Les tris partent une fois les nouveaux mails déposés (même si le rattrapage continue ensuite).
         if (tris) app.lanceur.lancer(nom)
         val suite = bilan.isFailure || app.boites.relais()?.resteAFaire == true

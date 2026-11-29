@@ -189,6 +189,31 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val testBoite by vm.testBoite.collectAsStateWithLifecycle()
     val releve by vm.etatReleve.collectAsStateWithLifecycle()
     var reglageBoite by remember { mutableStateOf(false) }
+    var reglageNotifs by remember { mutableStateOf(false) }
+    val notifs by vm.notifs.collectAsStateWithLifecycle()
+    val tempo by vm.tempo.collectAsStateWithLifecycle()
+
+    // Android 13+ : demander une fois l'autorisation d'afficher des notifications.
+    val demandeNotifs = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { vm.rafraichirReglagesNotifs() }
+    LaunchedEffect(Unit) {
+        val app = contexte.applicationContext as fr.rbb.tableaudebord.TdbApp
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !fr.rbb.tableaudebord.notif.Notifs.autorisees(contexte) &&
+            !app.reglagesNotifs.permissionDemandee
+        ) {
+            app.reglagesNotifs.permissionDemandee = true
+            demandeNotifs.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    if (reglageNotifs) {
+        fr.rbb.tableaudebord.ui.screens.DialogueNotifications(
+            r = notifs,
+            changer = { a, b, c -> vm.changerNotifs(a, b, c) },
+            tester = vm::notificationTest,
+            fermer = { reglageNotifs = false },
+        )
+    }
 
     // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
     LaunchedEffect(aDeposer.isNotEmpty()) {
@@ -273,6 +298,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     onClick = { menu = false; reglagesTris = true },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Notifications…") },
+                                    onClick = { menu = false; vm.rafraichirReglagesNotifs(); reglageNotifs = true },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Boîte La Poste…") },
                                     onClick = { menu = false; reglageBoite = true },
                                 )
@@ -333,6 +362,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     vue = vue,
                     agenda = agenda,
                     finance = fin?.bilan(fr.rbb.tableaudebord.data.DepotFinance.moisCourant()),
+                    tempo = tempo,
                     questions = questions,
                     retoursEnAttente = retoursEnAttente,
                     versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },

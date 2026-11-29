@@ -23,11 +23,16 @@ class TdbApp : Application() {
     val coffre: Coffre by lazy { Coffre(this) }
     val taches: TachesClaude by lazy { TachesClaude() }
     val boites: Boites by lazy { Boites(this, coffre) }
+    val tempo: fr.rbb.tableaudebord.tempo.Tempo by lazy { fr.rbb.tableaudebord.tempo.Tempo(this) }
+    val reglagesNotifs: fr.rbb.tableaudebord.notif.ReglagesNotifs by lazy { fr.rbb.tableaudebord.notif.ReglagesNotifs(this) }
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
 
     override fun onCreate() {
         super.onCreate()
         // Relève du matin des boîtes sans redirection (laposte.net), si une boîte est configurée.
         if (boites.laposte != null) Boites.planifier(this)
+        // Notifications : catégories Android, résumé du matin et alerte Tempo.
+        fr.rbb.tableaudebord.notif.Notifs.creerCanaux(this)
+        fr.rbb.tableaudebord.notif.Travaux.planifier(this)
     }
 }

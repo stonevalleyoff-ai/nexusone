@@ -101,6 +101,17 @@ Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (av
 
 Un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance) et conseils de Claude (toucher pour lire). En bas : « Demander à Claude ».
 
+## Notifications et jours Tempo
+
+Menu **⋮ → Notifications…** (l'autorisation Android est demandée au premier lancement) :
+
+- **Résumé du matin**, vers 7h20, après le tri de 6h42 : tâches en retard et du jour, rendez-vous du jour, échéances de demain, couleur Tempo d'aujourd'hui et de demain, conseil de Claude (notification dépliable).
+- **Jours Tempo EDF**, vers 11h30, dès que la couleur du lendemain est publiée (réessai toutes les 30 min jusqu'à 20h) : jours rouges et blancs par défaut (réglable : rouges seulement, tous les jours, aucune), avec les heures pleines 6h–22h, des conseils pour décaler les gros appareils et les jours restants dans la saison.
+- **Problème de relève La Poste** (mot de passe refusé, accès IMAP coupé), une alerte par jour au plus.
+- Bouton « Envoyer une notification de test ». Chaque catégorie est aussi réglable dans les paramètres Android de l'appli.
+
+Le fil « Aujourd'hui » affiche la couleur Tempo du jour et du lendemain, les jours restants, et une ligne quand aujourd'hui ou demain est rouge ou blanc. Source : api-couleur-tempo.fr (reprend les publications officielles RTE/EDF, sans compte ni clé).
+
 ## Le bouton Actualiser lance les tris de Claude
 
 Le bouton Actualiser synchronise, puis lance à la demande les tâches planifiées « Tri quotidien Gmail » et « Tri quotidien La Poste » (pas l'ouverture de l'appli, pour ne pas consommer le forfait à chaque fois). L'appli revérifie Drive toutes les 2 minutes et affiche la nouvelle synthèse dès qu'elle arrive.

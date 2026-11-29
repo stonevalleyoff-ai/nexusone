@@ -78,6 +78,8 @@ private sealed class Entree(val groupe: Groupe, val rang: Int, val tri: String, 
     class Document(val d: DocumentLie, val boite: String) :
         Entree(Groupe.Aujourdhui, 3, d.date ?: "", "d" + (d.driveId ?: d.titre))
     class Finance(val b: BilanMois) : Entree(Groupe.Aujourdhui, 4, "", "finance")
+    class Tempo(val couleur: fr.rbb.tableaudebord.tempo.Couleur, g: Groupe, val restants: Int?) :
+        Entree(g, 1, "", "tempo" + g.name)
     class Avis(val c: Conseil, val boite: String) : Entree(Groupe.Aujourdhui, 5, "", "c" + (c.id ?: c.titre))
 }
 
@@ -95,8 +97,16 @@ private fun construireFil(
     vue: VueTableau,
     agenda: List<EvenementAgenda>?,
     finance: BilanMois?,
+    tempo: fr.rbb.tableaudebord.tempo.EtatTempo?,
 ): List<Entree> {
     val fil = mutableListOf<Entree>()
+
+    // Jours Tempo rouges ou blancs : aujourd'hui et demain.
+    tempo?.pourAujourdhui()?.let { (auj, dem) ->
+        val alerte = setOf(fr.rbb.tableaudebord.tempo.Couleur.ROUGE, fr.rbb.tableaudebord.tempo.Couleur.BLANC)
+        if (auj in alerte) fil += Entree.Tempo(auj, Groupe.Aujourdhui, tempo.restants(auj))
+        if (dem in alerte) fil += Entree.Tempo(dem, Groupe.Demain, tempo.restants(dem))
+    }
 
     // Tâches : en retard, urgentes ou dues aujourd'hui en tête ; les autres selon leur date.
     val sansDate = mutableListOf<Entree.Tache>()
@@ -150,6 +160,7 @@ fun EcranAujourdhui(
     vue: VueTableau,
     agenda: List<EvenementAgenda>?,
     finance: BilanMois?,
+    tempo: fr.rbb.tableaudebord.tempo.EtatTempo?,
     questions: List<QuestionEntite>,
     retoursEnAttente: Boolean,
     versTaches: () -> Unit,
@@ -158,12 +169,12 @@ fun EcranAujourdhui(
     poser: (boite: String?, texte: String) -> Unit,
 ) {
     val contexte = LocalContext.current
-    val fil = remember(vue, agenda, finance) { construireFil(vue, agenda, finance) }
+    val fil = remember(vue, agenda, finance, tempo) { construireFil(vue, agenda, finance, tempo) }
     var demander by remember { mutableStateOf(false) }
     val sansDate = fil.count { it.groupe == Groupe.SansDate }
 
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { EnTete(vue) }
+        item { EnTete(vue, tempo) }
 
         if (fil.none { it.groupe != Groupe.SansDate }) {
             item {
@@ -200,6 +211,15 @@ fun EcranAujourdhui(
                     )
                     is Entree.Finance -> LigneFinance(e.b, versFinance)
                     is Entree.Avis -> LigneConseil(e)
+                    is Entree.Tempo -> Ligne(
+                        icone = e.couleur.pastille,
+                        titre = "Jour ${e.couleur.nom.uppercase()} Tempo",
+                        detail = "Heures pleines 6h–22h " +
+                            (if (e.couleur == fr.rbb.tableaudebord.tempo.Couleur.ROUGE) "au tarif le plus cher : décale lave-linge, sèche-linge et four après 22h" else "plus chères qu'un jour bleu") +
+                            (e.restants?.let { " · encore $it dans la saison" } ?: ""),
+                        couleurTitre = if (e.couleur == fr.rbb.tableaudebord.tempo.Couleur.ROUGE) RougeUrgent else Color.Unspecified,
+                        onClick = null,
+                    )
                 }
             }
             if (g == Groupe.SansDate && sansDate > 3) {
@@ -230,7 +250,7 @@ fun EcranAujourdhui(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun EnTete(vue: VueTableau) {
+private fun EnTete(vue: VueTableau, tempo: fr.rbb.tableaudebord.tempo.EtatTempo?) {
     val tris = vue.passages.filter { it.estUnTri }
     val perimes = tris.filter { it.perime }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) {
@@ -249,6 +269,28 @@ private fun EnTete(vue: VueTableau) {
             style = MaterialTheme.typography.bodySmall,
             color = if (perimes.isNotEmpty()) RougeUrgent else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        tempo?.pourAujourdhui()?.let { (auj, dem) ->
+            if (auj == fr.rbb.tableaudebord.tempo.Couleur.INCONNUE) return@let
+            Text(
+                "⚡ Tempo : aujourd'hui ${auj.pastille} ${auj.nom}" +
+                    if (dem != fr.rbb.tableaudebord.tempo.Couleur.INCONNUE) " · demain ${dem.pastille} ${dem.nom}" else " · demain vers 11h",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            val r = listOfNotNull(
+                tempo.bleusRestants?.let { "$it bleus" },
+                tempo.blancsRestants?.let { "$it blancs" },
+                tempo.rougesRestants?.let { "$it rouges" },
+            )
+            if (r.isNotEmpty()) {
+                Text(
+                    "Restants dans la saison : " + r.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

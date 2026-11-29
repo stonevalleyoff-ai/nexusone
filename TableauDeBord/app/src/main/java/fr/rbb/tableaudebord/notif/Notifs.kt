@@ -1,0 +1,226 @@
+package fr.rbb.tableaudebord.notif
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import fr.rbb.tableaudebord.R
+import fr.rbb.tableaudebord.data.VueTableau
+import fr.rbb.tableaudebord.net.EvenementAgenda
+import fr.rbb.tableaudebord.tempo.Couleur
+import fr.rbb.tableaudebord.tempo.EtatTempo
+import fr.rbb.tableaudebord.ui.MainActivity
+import fr.rbb.tableaudebord.ui.heureLisible
+import fr.rbb.tableaudebord.ui.jourLisible
+import fr.rbb.tableaudebord.ui.joursRestants
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Ce que Romain veut recevoir (menu ⋮ → Notifications…). */
+class ReglagesNotifs(context: Context) {
+    private val prefs = context.getSharedPreferences("tdb_notifs", Context.MODE_PRIVATE)
+
+    var resume: Boolean
+        get() = prefs.getBoolean("resume", true)
+        set(v) = prefs.edit().putBoolean("resume", v).apply()
+
+    /** "rouge_blanc" (par défaut), "rouge", "toujours" ou "aucune". */
+    var tempo: String
+        get() = prefs.getString("tempo", "rouge_blanc") ?: "rouge_blanc"
+        set(v) = prefs.edit().putString("tempo", v).apply()
+
+    var releve: Boolean
+        get() = prefs.getBoolean("releve", true)
+        set(v) = prefs.edit().putBoolean("releve", v).apply()
+
+    var permissionDemandee: Boolean
+        get() = prefs.getBoolean("permission_demandee", false)
+        set(v) = prefs.edit().putBoolean("permission_demandee", v).apply()
+}
+
+object Notifs {
+    const val CANAL_RESUME = "resume_du_matin"
+    const val CANAL_TEMPO = "tempo"
+    const val CANAL_RELEVE = "releve"
+
+    private const val ID_RESUME = 1
+    private const val ID_TEMPO = 2
+    private const val ID_RELEVE = 3
+
+    private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
+
+    /** Catégories visibles dans les paramètres Android de l'appli. */
+    fun creerCanaux(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_RESUME, "Résumé du matin", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Tâches, rendez-vous, échéances et Tempo du jour, après le tri de Claude."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_TEMPO, "Jours Tempo EDF", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Couleur Tempo du lendemain, dès sa publication (vers 11h)."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_RELEVE, "Relève La Poste", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Problème lors de la relève de la boîte laposte.net."
+            },
+        )
+    }
+
+    fun autorisees(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun ouvrirAppli(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun envoyer(context: Context, id: Int, n: NotificationCompat.Builder) {
+        if (!autorisees(context)) return
+        NotificationManagerCompat.from(context).notify(id, n.build())
+    }
+
+    // ---------------------------------------------------------------------------
+    // Résumé du matin
+    // ---------------------------------------------------------------------------
+
+    /** Lignes du résumé : retards, tâches du jour, rendez-vous, échéances de demain, Tempo, conseil. */
+    fun lignesResume(vue: VueTableau, agenda: List<EvenementAgenda>, tempo: EtatTempo?): List<String> {
+        val l = mutableListOf<String>()
+        val aTraiter = vue.aTraiter
+        aTraiter.filter { (joursRestants(it.echeanceEffective) ?: 1) < 0 }.take(3).forEach {
+            l += "🔴 En retard : ${it.tache.titre} (${jourLisible(it.echeanceEffective)})"
+        }
+        aTraiter.filter { joursRestants(it.echeanceEffective) == 0L || (it.tache.priorite == "haute" && it.echeanceEffective == null) }
+            .take(3).forEach { l += "🟠 Aujourd'hui : ${it.tache.titre}" + (it.tache.action?.let { a -> " — $a" } ?: "") }
+        val aujourdhui = LocalDate.now().toString()
+        agenda.filter { (it.start?.dateHeure?.take(10) ?: it.start?.date) == aujourdhui }.take(3).forEach {
+            l += "📅 " + (heureLisible(it.start?.dateHeure) ?: "Journée") + " — " + (it.summary ?: "(sans titre)")
+        }
+        val demain = vue.echeances.filter { joursRestants(it.first.jour) == 1L }.map { it.first.titre.removePrefix("⏰").trim() } +
+            aTraiter.filter { joursRestants(it.echeanceEffective) == 1L }.map { it.tache.titre }
+        demain.distinct().take(2).forEach { l += "⏰ Demain : $it" }
+        tempo?.pourAujourdhui()?.let { (auj, dem) ->
+            if (auj != Couleur.INCONNUE) {
+                l += "⚡ Tempo : aujourd'hui ${auj.pastille} ${auj.nom}" + if (dem != Couleur.INCONNUE) ", demain ${dem.pastille} ${dem.nom}" else ""
+            }
+        }
+        vue.conseils.firstOrNull()?.let { (c, _) -> l += "💡 ${c.titre}" }
+        return l
+    }
+
+    fun envoyerResume(context: Context, vue: VueTableau, agenda: List<EvenementAgenda>, tempo: EtatTempo?) {
+        val lignes = lignesResume(vue, agenda, tempo)
+        val nbTaches = vue.aTraiter.count { (joursRestants(it.echeanceEffective) ?: 1) <= 0 }
+        val nbRdv = agenda.count { (it.start?.dateHeure?.take(10) ?: it.start?.date) == LocalDate.now().toString() }
+        val titre = "Ta journée · " + formatJour.format(LocalDate.now())
+        val resume = listOfNotNull(
+            nbTaches.takeIf { it > 0 }?.let { "$it à faire" },
+            nbRdv.takeIf { it > 0 }?.let { "$it rendez-vous" },
+            tempo?.pourAujourdhui()?.first?.takeIf { it != Couleur.INCONNUE }?.let { "Tempo ${it.nom.lowercase()}" },
+        ).joinToString(" · ").ifEmpty { "Rien d'urgent aujourd'hui" }
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(titre).setSummaryText(resume)
+        (lignes.ifEmpty { listOf("Rien d'urgent aujourd'hui. Bonne journée !") }).take(7).forEach { style.addLine(it) }
+        if (lignes.size > 7) style.addLine("… et ${lignes.size - 7} autre(s) dans l'appli")
+        envoyer(
+            context,
+            ID_RESUME,
+            NotificationCompat.Builder(context, CANAL_RESUME)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(lignes.firstOrNull() ?: resume)
+                .setSubText(resume)
+                .setStyle(style)
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER),
+        )
+    }
+
+    // ---------------------------------------------------------------------------
+    // Tempo
+    // ---------------------------------------------------------------------------
+
+    /** Faut-il prévenir pour cette couleur de demain, selon le réglage ? */
+    fun tempoANotifier(mode: String, demain: Couleur): Boolean = when (mode) {
+        "toujours" -> demain != Couleur.INCONNUE
+        "rouge" -> demain == Couleur.ROUGE
+        "aucune" -> false
+        else -> demain == Couleur.ROUGE || demain == Couleur.BLANC
+    }
+
+    /** (titre, texte détaillé) de l'alerte Tempo pour demain. */
+    fun texteTempo(demain: Couleur, etat: EtatTempo): Pair<String, String> {
+        val jour = runCatching { formatJour.format(LocalDate.parse(etat.demain)) }.getOrDefault("demain")
+        val restants = etat.restants(demain)?.let { " Il reste $it jour(s) ${demain.nom.lowercase()}(s) dans la saison." } ?: ""
+        return when (demain) {
+            Couleur.ROUGE -> "🔴 Demain jour ROUGE Tempo" to
+                "$jour : heures pleines de 6h à 22h au tarif le plus cher de l'année. " +
+                "Lance lave-linge, lave-vaisselle et sèche-linge avant 6h ou après 22h, " +
+                "baisse le chauffage électrique d'1 à 2 °C et évite le four aux heures pleines.$restants"
+            Couleur.BLANC -> "⚪ Demain jour BLANC Tempo" to
+                "$jour : heures pleines de 6h à 22h plus chères qu'un jour bleu. " +
+                "Décale si possible les gros appareils après 22h.$restants"
+            Couleur.BLEU -> "🔵 Demain jour BLEU Tempo" to
+                "$jour : tarif le plus bas, bon moment pour les lessives et le gros électroménager.$restants"
+            Couleur.INCONNUE -> "Tempo" to "Couleur de demain pas encore publiée."
+        }
+    }
+
+    fun envoyerTempo(context: Context, demain: Couleur, etat: EtatTempo) {
+        val (titre, texte) = texteTempo(demain, etat)
+        envoyer(
+            context,
+            ID_TEMPO,
+            NotificationCompat.Builder(context, CANAL_TEMPO)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(texte)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(texte))
+                .setColor(
+                    when (demain) {
+                        Couleur.ROUGE -> 0xFFC62828.toInt()
+                        Couleur.BLANC -> 0xFF757575.toInt()
+                        else -> 0xFF1565C0.toInt()
+                    },
+                )
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true)
+                .setPriority(if (demain == Couleur.ROUGE) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT),
+        )
+    }
+
+    // ---------------------------------------------------------------------------
+    // Relève La Poste
+    // ---------------------------------------------------------------------------
+
+    fun envoyerProblemeReleve(context: Context, detail: String) {
+        val texte = "$detail\nOuvre l'appli : menu ⋮ → Boîte La Poste… pour vérifier (journal de la relève)."
+        envoyer(
+            context,
+            ID_RELEVE,
+            NotificationCompat.Builder(context, CANAL_RELEVE)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle("Relève La Poste : problème")
+                .setContentText(detail)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(texte))
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
+        )
+    }
+}
