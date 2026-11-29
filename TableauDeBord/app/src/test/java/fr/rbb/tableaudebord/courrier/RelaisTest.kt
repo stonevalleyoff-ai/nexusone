@@ -43,6 +43,7 @@ class RelaisTest {
         override suspend fun supprimer(id: String) {
             fichiers.remove(id)
         }
+        override suspend fun lister(prefixe: String) = fichiers.filter { it.value.first.startsWith(prefixe) }.map { it.key to it.value.first }
         private fun depot(nom: String, o: ByteArray): String = "id${++n}".also { fichiers[it] = nom to o }
         fun lots(type: String) = fichiers.filter { it.value.first.contains("-$type-") }
             .mapValues { JsonTdb.decodeFromString(LotRelais.serializer(), String(it.value.second)) }
@@ -181,6 +182,12 @@ class RelaisTest {
         // Les mêmes consignes ne sont pas rejouées.
         relais.cycle(drive, synthese)
         assertEquals(1, drive.lots("pieces").size)
+
+        // Une pièce orpheline (envoi coupé avant son lot) est supprimée au passage suivant.
+        val orpheline = drive.deposerFichier("laposte-pj-999-orpheline.pdf", "application/pdf", ByteArray(10))
+        relais.cycle(drive, synthese)
+        assertFalse(drive.fichiers.containsKey(orpheline))
+        assertTrue(drive.fichiers.getValue(pieces.pieces.single().driveId!!).second.size > 20_000) // pièce d'un lot connu gardée
 
         // Rien n'a été marqué comme lu.
         assertEquals(3, compter("INBOX", nonLus = true))

@@ -182,6 +182,23 @@ class Imap(
             lu(m, uid, dossier, "", pieces.filter { it.partie == partie }) to octets
         }
 
+    /**
+     * Plusieurs pièces jointes d'un même dossier, en ouvrant le dossier une seule fois.
+     * Pour chaque demande (uid, partie) : le mail résumé et le contenu, ou null si introuvable.
+     */
+    fun pieces(dossier: String, demandes: List<Pair<Long, String>>): List<Pair<MailLu, ByteArray>?> =
+        ouvrir(dossier, Folder.READ_ONLY).useDossier { f ->
+            demandes.map { (uid, partie) ->
+                runCatching {
+                    val m = f.getMessageByUID(uid) ?: return@runCatching null
+                    val pieces = mutableListOf<Piece>()
+                    parcourir(m, "", pieces, null)
+                    val octets = contenu(m, partie) ?: return@runCatching null
+                    lu(m, uid, dossier, "", pieces.filter { it.partie == partie }) to octets
+                }.getOrNull()
+            }
+        }
+
     /** Déplace un mail ; crée le dossier de destination s'il n'existe pas. Renvoie false si le mail n'est plus là. */
     fun deplacer(dossier: String, uid: Long, vers: String): Boolean {
         if (dossier == vers) return true

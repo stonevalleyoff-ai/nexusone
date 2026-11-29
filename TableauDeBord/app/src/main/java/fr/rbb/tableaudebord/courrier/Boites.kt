@@ -53,6 +53,11 @@ class RelaisDrive(private val context: Context, private val api: GoogleApi) : St
     }
 
     override suspend fun supprimer(id: String) = api.supprimer(id)
+
+    override suspend fun lister(prefixe: String): List<Pair<String, String>> =
+        api.listerDrive("'${dossier()}' in parents and name contains '${prefixe.replace("'", "\\'")}' and trashed = false")
+            .filter { it.name.startsWith(prefixe) }
+            .map { it.id to it.name }
 }
 
 /** Mémoire du relais d'une boîte, dans les préférences de l'appli. */

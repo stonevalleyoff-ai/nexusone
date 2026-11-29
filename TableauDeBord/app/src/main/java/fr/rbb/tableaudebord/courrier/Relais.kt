@@ -22,6 +22,9 @@ interface StockageRelais {
     suspend fun deposerFichier(nom: String, mime: String, octets: ByteArray): String
     /** Suppression définitive (pas de corbeille, pour ne pas occuper l'espace Drive). */
     suspend fun supprimer(id: String)
+
+    /** Fichiers déposés dont le nom commence par [prefixe] : (id, nom). */
+    suspend fun lister(prefixe: String): List<Pair<String, String>>
 }
 
 /** Mémoire du relais (préférences Android en vrai, une Map dans les tests). */
@@ -115,6 +118,7 @@ class Relais(
             withContext(Dispatchers.IO) {
                 connecter(compte, mdp).use { imap ->
                     val parties = mutableListOf<String>()
+                    if (avecRattrapage) nettoyerOrphelins(stockage)
                     etape("connecté, consignes de Claude…")
                     synthese?.let { appliquer(imap, stockage, it)?.let(parties::add) }
                     releverNouveaux(imap, stockage)?.let(parties::add)
@@ -176,36 +180,43 @@ class Relais(
         }
         if (supprimes > 0) ecrireLots(lots)
 
-        // Pièces jointes demandées pendant le rattrapage.
+        // Pièces jointes demandées pendant le rattrapage : par paquets de 10 (même dossier, ouvert une fois),
+        // l'avancement est enregistré après chaque paquet pour reprendre là où on s'est arrêté.
         val faites = lireEnsemble("pj_faites")
         val enAttente = s.piecesDemandees.filter { cle(it.dossier, it.uid, it.partie) !in faites }
         if (enAttente.size > MAX_PIECES_PAR_CYCLE) resteAFaire = true
         val demandes = enAttente.take(MAX_PIECES_PAR_CYCLE)
-        if (demandes.isNotEmpty()) {
-            val mails = linkedMapOf<String, MailRelais>()
-            val ids = mutableListOf<String>()
-            for ((i, d) in demandes.withIndex()) {
-                etape("pièces demandées par Claude ${i + 1}/${demandes.size}…")
-                val r = runCatching { imap.piece(d.dossier, d.uid, d.partie) }.getOrNull()
-                faites += cle(d.dossier, d.uid, d.partie)
-                if (r == null) continue
-                val (mail, octets) = r
-                val p = mail.pieces.firstOrNull()
-                val id = stockage.deposerFichier(nomPiece(d.uid, p?.nom ?: "piece-${d.partie}"), p?.type ?: "application/octet-stream", octets)
-                ids += id
-                val k = "${d.dossier}|${d.uid}"
-                val existant = mails[k] ?: mail.versRelais(emptyList()).copy(texte = null)
-                mails[k] = existant.copy(pieces = existant.pieces + PieceRelais(d.partie, p?.nom, p?.type, octets.size.toLong(), id))
+        var envoyees = 0
+        var traitees = 0
+        for ((dossier, duDossier) in demandes.groupBy { it.dossier }) {
+            for (paquet in duDossier.chunked(PIECES_PAR_PAQUET)) {
+                etape("pièces demandées par Claude ${traitees + 1}-${traitees + paquet.size}/${demandes.size}…")
+                val lues = runCatching { imap.pieces(dossier, paquet.map { it.uid to it.partie }) }
+                    .getOrElse { List(paquet.size) { null } }
+                val mails = linkedMapOf<Long, MailRelais>()
+                val ids = mutableListOf<String>()
+                for ((d, r) in paquet.zip(lues)) {
+                    if (r == null) continue
+                    val (mail, octets) = r
+                    val p = mail.pieces.firstOrNull()
+                    val id = stockage.deposerFichier(nomPiece(d.uid, p?.nom ?: "piece-${d.partie}"), p?.type ?: "application/octet-stream", octets)
+                    ids += id
+                    val existant = mails[d.uid] ?: mail.versRelais(emptyList()).copy(texte = null)
+                    mails[d.uid] = existant.copy(pieces = existant.pieces + PieceRelais(d.partie, p?.nom, p?.type, octets.size.toLong(), id))
+                }
+                if (mails.isNotEmpty()) {
+                    val lot = LotRelais(boite = b, type = "pieces", creeLe = maintenant(), mails = mails.values.toList())
+                    val idLot = stockage.deposerJson(nomLot("pieces"), JsonTdb.encodeToString(LotRelais.serializer(), lot))
+                    lots[idLot] = ids
+                    ecrireLots(lots)
+                }
+                paquet.forEach { faites += cle(it.dossier, it.uid, it.partie) }
+                ecrireEnsemble("pj_faites", faites)
+                envoyees += ids.size
+                traitees += paquet.size
             }
-            if (mails.isNotEmpty()) {
-                val lot = LotRelais(boite = b, type = "pieces", creeLe = maintenant(), mails = mails.values.toList())
-                val idLot = stockage.deposerJson(nomLot("pieces"), JsonTdb.encodeToString(LotRelais.serializer(), lot))
-                lots[idLot] = ids
-                ecrireLots(lots)
-                parties += "${ids.size} pièce(s) jointe(s) envoyée(s) pour le rattrapage"
-            }
-            ecrireEnsemble("pj_faites", faites)
         }
+        if (envoyees > 0) parties += "$envoyees pièce(s) jointe(s) envoyée(s) pour le rattrapage"
 
         // Rangement dans les dossiers de la boîte d'origine.
         val ranges = lireEnsemble("rang_faits")
@@ -221,6 +232,18 @@ class Relais(
         if (n > 0) parties += "$n mail(s) rangé(s)"
         if (supprimes > 0) parties += "$supprimes lot(s) traité(s) supprimé(s)"
         return parties.joinToString(" · ").ifEmpty { null }
+    }
+
+    /**
+     * Supprime les pièces jointes déposées qu'aucun lot connu ne mentionne (envoi coupé avant
+     * l'écriture de son lot) : elles n'auraient jamais été traitées ni supprimées.
+     */
+    private suspend fun nettoyerOrphelins(stockage: StockageRelais) {
+        val connues = lireLots().values.flatten().toSet()
+        val orphelines = runCatching { stockage.lister("$b-pj-") }.getOrDefault(emptyList()).filter { it.first !in connues }
+        if (orphelines.isEmpty()) return
+        etape("ménage : ${orphelines.size} pièce(s) jointe(s) en double dans Drive…")
+        orphelines.forEach { runCatching { stockage.supprimer(it.first) } }
     }
 
     // ---------------------------------------------------------------------------
@@ -365,5 +388,6 @@ class Relais(
         const val MAILS_PAR_INDEX = 500
         const val MAX_INDEX_PAR_CYCLE = 20_000
         const val MAX_PIECES_PAR_CYCLE = 60
+        const val PIECES_PAR_PAQUET = 10
     }
 }
