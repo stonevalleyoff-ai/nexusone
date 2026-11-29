@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Share
@@ -67,18 +67,22 @@ import fr.rbb.tableaudebord.net.DriveFichier
 import fr.rbb.tableaudebord.ui.screens.EcranAgenda
 import fr.rbb.tableaudebord.ui.screens.EcranDocuments
 import fr.rbb.tableaudebord.ui.screens.EcranFinance
-import fr.rbb.tableaudebord.ui.screens.EcranJournal
+import fr.rbb.tableaudebord.ui.screens.EcranActualites
+import fr.rbb.tableaudebord.ui.screens.EcranAujourdhui
 import fr.rbb.tableaudebord.ui.screens.EcranPdf
 import fr.rbb.tableaudebord.ui.screens.EcranTaches
 import fr.rbb.tableaudebord.ui.theme.TdbTheme
 
 private enum class Onglet(val route: String, val titre: String, val icone: ImageVector) {
-    Accueil("accueil", "Journal", Icons.Outlined.Newspaper),
+    Accueil("accueil", "Aujourd'hui", Icons.Outlined.Today),
     Taches("taches", "Tâches", Icons.Outlined.Checklist),
     Agenda("agenda", "Agenda", Icons.Outlined.CalendarMonth),
     Documents("documents", "Documents", Icons.Outlined.Folder),
     Finance("finance", "Finance", Icons.Outlined.Savings),
 }
+
+/** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
+private const val ROUTE_ACTUS = "actus"
 
 class MainActivity : FragmentActivity() {
 
@@ -176,6 +180,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val actus by vm.actus.collectAsStateWithLifecycle()
     val themes by vm.themes.collectAsStateWithLifecycle()
     val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
+    val vmFinance: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val jetons by vm.jetons.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
@@ -235,7 +240,12 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord") },
+                    title = {
+                        Text(
+                            if (routeCourante == ROUTE_ACTUS) "Actualités"
+                            else Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord",
+                        )
+                    },
                     actions = {
                         IconButton(onClick = actualiser, enabled = !synchro.enCours) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Actualiser et lancer les tris de Claude")
@@ -295,23 +305,34 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     ) { marges ->
         NavHost(nav, startDestination = Onglet.Accueil.route, modifier = Modifier.padding(marges).fillMaxSize()) {
             composable(Onglet.Accueil.route) {
-                EcranJournal(
+                val fin by vmFinance.etat.collectAsStateWithLifecycle()
+                EcranAujourdhui(
                     vue = vue,
+                    agenda = agenda,
+                    finance = fin?.bilan(fr.rbb.tableaudebord.data.DepotFinance.moisCourant()),
                     actus = actus,
                     themes = themes,
                     questions = questions,
                     retoursEnAttente = retoursEnAttente,
                     versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },
-                    versDocuments = { nav.navigate(Onglet.Documents.route) { launchSingleTop = true } },
+                    versFinance = { nav.navigate(Onglet.Finance.route) { launchSingleTop = true } },
+                    versActualites = { nav.navigate(ROUTE_ACTUS) { launchSingleTop = true } },
                     ouvrirDocument = { id, titre ->
                         val f = DriveFichier(id, titre, if (titre.endsWith(".pdf", true)) "application/pdf" else "")
                         vm.telecharger(f) { fichier ->
                             if (f.estPdf) vm.ouvrirPdf(fichier, titre) else ouvrirAvecAutreAppli(contexte, fichier)
                         }
                     },
+                    poser = vm::poserQuestion,
+                )
+            }
+            composable(ROUTE_ACTUS) {
+                EcranActualites(
+                    actus = actus,
+                    themes = themes,
+                    articlesClaude = vue.articlesClaude,
                     ajouterTheme = vm::ajouterTheme,
                     retirerTheme = vm::retirerTheme,
-                    poser = vm::poserQuestion,
                 )
             }
             composable(Onglet.Taches.route) {
@@ -337,7 +358,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 )
             }
             composable(Onglet.Finance.route) {
-                EcranFinance(androidx.lifecycle.viewmodel.compose.viewModel<FinanceViewModel>())
+                EcranFinance(vmFinance)
             }
         }
     }

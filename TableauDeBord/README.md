@@ -97,13 +97,13 @@ keyPassword=...
 
 Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Les questions posées dans l'onglet Conseils y sont aussi ; Claude y répond dans les conseils du lendemain.
 
-## Le journal (page d'accueil)
+## Aujourd'hui (page d'accueil)
 
-L'accueil se lit comme un quotidien : à la une (la tâche la plus pressante), l'éditorial de Claude (les conseils), l'agenda de la semaine, les actualités, les pièces reçues et le courrier des lecteurs (questions à Claude, qui partent dans `retours.json`).
+Un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance), conseils de Claude (toucher pour lire) et 3 titres d'actualité. En bas : « Toutes les actualités » (la page complète, avec tes sujets du moment) et « Demander à Claude ».
 
-Les actualités viennent des flux publics de Google Actualités, en français : « En France et dans le monde », puis une rubrique par sujet du moment. Tu ajoutes ou retires tes sujets avec « Modifier » dans la rubrique Actualités. Seuls ces mots-clés sont envoyés à Google, jamais tes mails.
+Les actualités viennent des flux publics de Google Actualités, en français. Seuls les mots-clés de tes sujets sont envoyés à Google, jamais tes mails.
 
-Claude peut aussi alimenter le journal en ajoutant deux champs facultatifs à la synthèse :
+Claude peut aussi alimenter les actualités en ajoutant deux champs facultatifs à la synthèse :
 
 ```json
 "centres_interet": ["rugby", "prix de l'électricité"],
@@ -111,8 +111,6 @@ Claude peut aussi alimenter le journal en ajoutant deux champs facultatifs à la
   {"titre": "…", "resume": "…", "lien": "https://…", "source": "Le Monde", "theme": "énergie"}
 ]
 ```
-
-Les sujets de `centres_interet` s'ajoutent aux tiens (marqués ✦, tu peux les masquer). Les `actualites` paraissent sous « La sélection de Claude ».
 
 ## Le bouton Actualiser lance les tris de Claude
 
