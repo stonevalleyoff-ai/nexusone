@@ -97,6 +97,23 @@ keyPassword=...
 
 Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Les questions posées dans l'onglet Conseils y sont aussi ; Claude y répond dans les conseils du lendemain.
 
+## Le journal (page d'accueil)
+
+L'accueil se lit comme un quotidien : à la une (la tâche la plus pressante), l'éditorial de Claude (les conseils), l'agenda de la semaine, les actualités, les pièces reçues et le courrier des lecteurs (questions à Claude, qui partent dans `retours.json`).
+
+Les actualités viennent des flux publics de Google Actualités, en français : « En France et dans le monde », puis une rubrique par sujet du moment. Tu ajoutes ou retires tes sujets avec « Modifier » dans la rubrique Actualités. Seuls ces mots-clés sont envoyés à Google, jamais tes mails.
+
+Claude peut aussi alimenter le journal en ajoutant deux champs facultatifs à la synthèse :
+
+```json
+"centres_interet": ["rugby", "prix de l'électricité"],
+"actualites": [
+  {"titre": "…", "resume": "…", "lien": "https://…", "source": "Le Monde", "theme": "énergie"}
+]
+```
+
+Les sujets de `centres_interet` s'ajoutent aux tiens (marqués ✦, tu peux les masquer). Les `actualites` paraissent sous « La sélection de Claude ».
+
 ## Limites de cette version
 
 - La synchronisation se fait à l'ouverture et avec le bouton Actualiser : pas de notification en arrière-plan.

@@ -20,9 +20,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,20 +52,18 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import fr.rbb.tableaudebord.Config
 import fr.rbb.tableaudebord.net.DriveFichier
-import fr.rbb.tableaudebord.ui.screens.EcranAccueil
 import fr.rbb.tableaudebord.ui.screens.EcranAgenda
-import fr.rbb.tableaudebord.ui.screens.EcranConseils
 import fr.rbb.tableaudebord.ui.screens.EcranDocuments
+import fr.rbb.tableaudebord.ui.screens.EcranJournal
 import fr.rbb.tableaudebord.ui.screens.EcranPdf
 import fr.rbb.tableaudebord.ui.screens.EcranTaches
 import fr.rbb.tableaudebord.ui.theme.TdbTheme
 
 private enum class Onglet(val route: String, val titre: String, val icone: ImageVector) {
-    Accueil("accueil", "Accueil", Icons.Outlined.Home),
+    Accueil("accueil", "Journal", Icons.Outlined.Newspaper),
     Taches("taches", "Tâches", Icons.Outlined.Checklist),
     Agenda("agenda", "Agenda", Icons.Outlined.CalendarMonth),
     Documents("documents", "Documents", Icons.Outlined.Folder),
-    Conseils("conseils", "Conseils", Icons.Outlined.Lightbulb),
 }
 
 class MainActivity : FragmentActivity() {
@@ -145,6 +142,8 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val docs by vm.docs.collectAsStateWithLifecycle()
     val questions by vm.questions.collectAsStateWithLifecycle()
     val pdf by vm.pdf.collectAsStateWithLifecycle()
+    val actus by vm.actus.collectAsStateWithLifecycle()
+    val themes by vm.themes.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     var retoursEnAttente by remember { mutableStateOf(false) }
 
@@ -172,7 +171,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                             Icon(Icons.Outlined.Share, contentDescription = "Partager")
                         }
                         IconButton(onClick = { ouvrirAvecAutreAppli(contexte, ouvert.first) }) {
-                            Icon(Icons.Outlined.OpenInNew, contentDescription = "Ouvrir avec une autre appli")
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Ouvrir avec une autre appli")
                         }
                     },
                 )
@@ -230,8 +229,12 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     ) { marges ->
         NavHost(nav, startDestination = Onglet.Accueil.route, modifier = Modifier.padding(marges).fillMaxSize()) {
             composable(Onglet.Accueil.route) {
-                EcranAccueil(
+                EcranJournal(
                     vue = vue,
+                    actus = actus,
+                    themes = themes,
+                    questions = questions,
+                    retoursEnAttente = retoursEnAttente,
                     versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },
                     versDocuments = { nav.navigate(Onglet.Documents.route) { launchSingleTop = true } },
                     ouvrirDocument = { id, titre ->
@@ -240,6 +243,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                             if (f.estPdf) vm.ouvrirPdf(fichier, titre) else ouvrirAvecAutreAppli(contexte, fichier)
                         }
                     },
+                    ajouterTheme = vm::ajouterTheme,
+                    retirerTheme = vm::retirerTheme,
+                    poser = vm::poserQuestion,
                 )
             }
             composable(Onglet.Taches.route) {
@@ -258,9 +264,6 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     telecharger = vm::telecharger,
                     ouvrirPdf = vm::ouvrirPdf,
                 )
-            }
-            composable(Onglet.Conseils.route) {
-                EcranConseils(vue.conseils, questions, retoursEnAttente, poser = vm::poserQuestion)
             }
         }
     }

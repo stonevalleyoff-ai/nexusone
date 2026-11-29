@@ -2,6 +2,7 @@ package fr.rbb.tableaudebord.data
 
 import android.content.Context
 import fr.rbb.tableaudebord.Config
+import fr.rbb.tableaudebord.model.ArticleClaude
 import fr.rbb.tableaudebord.model.Conseil
 import fr.rbb.tableaudebord.model.DocumentLie
 import fr.rbb.tableaudebord.model.Echeance
@@ -50,6 +51,8 @@ data class VueTableau(
     val documents: List<Pair<DocumentLie, String>> = emptyList(),
     val conseils: List<Pair<Conseil, String>> = emptyList(),
     val passages: List<PassageClaude> = emptyList(),
+    val articlesClaude: List<ArticleClaude> = emptyList(),
+    val centresInteret: List<String> = emptyList(),
 ) {
     val aTraiter: List<TacheVue> get() = taches.filterNot { it.terminee }
 }
@@ -92,7 +95,10 @@ class Depot(private val context: Context, private val dao: TdbDao) {
                 bilan = s.bilan?.toString(),
             )
         }.sortedBy { it.boite }
-        return VueTableau(taches, echeances, documents, conseils, passages)
+        val articles = lues.flatMap { it.second.actualites }.distinctBy { it.lien ?: it.titre }
+        val interets = lues.flatMap { it.second.centresInteret }.map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        return VueTableau(taches, echeances, documents, conseils, passages, articles, interets)
     }
 
     // ---------- Synchronisation avec Drive ----------

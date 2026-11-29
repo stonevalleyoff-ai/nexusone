@@ -15,7 +15,20 @@ data class Synthese(
     val echeances: List<Echeance> = emptyList(),
     val documents: List<DocumentLie> = emptyList(),
     val conseils: List<Conseil> = emptyList(),
+    /** Facultatif : articles choisis par Claude pour le journal. */
+    val actualites: List<ArticleClaude> = emptyList(),
+    /** Facultatif : sujets du moment repérés par Claude, ajoutés aux centres d'intérêt du journal. */
+    @SerialName("centres_interet") val centresInteret: List<String> = emptyList(),
     val bilan: JsonObject? = null,
+)
+
+@Serializable
+data class ArticleClaude(
+    val titre: String,
+    val resume: String? = null,
+    val lien: String? = null,
+    val source: String? = null,
+    val theme: String? = null,
 )
 
 @Serializable

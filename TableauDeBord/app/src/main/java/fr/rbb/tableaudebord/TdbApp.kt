@@ -3,6 +3,8 @@ package fr.rbb.tableaudebord
 import android.app.Application
 import fr.rbb.tableaudebord.auth.GoogleAuth
 import fr.rbb.tableaudebord.data.Depot
+import fr.rbb.tableaudebord.data.Interets
+import fr.rbb.tableaudebord.net.Actualites
 import fr.rbb.tableaudebord.data.TdbBase
 import fr.rbb.tableaudebord.net.GoogleApi
 
@@ -13,4 +15,6 @@ class TdbApp : Application() {
     val api: GoogleApi by lazy { GoogleApi { auth.jeton } }
     private val base: TdbBase by lazy { TdbBase.ouvrir(this) }
     val depot: Depot by lazy { Depot(this, base.dao()) }
+    val interets: Interets by lazy { Interets(this) }
+    val actualites: Actualites by lazy { Actualites() }
 }
