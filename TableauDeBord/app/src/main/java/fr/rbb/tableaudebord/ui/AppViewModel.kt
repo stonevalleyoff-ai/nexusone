@@ -9,7 +9,10 @@ import androidx.lifecycle.viewModelScope
 import fr.rbb.tableaudebord.Config
 import fr.rbb.tableaudebord.TdbApp
 import fr.rbb.tableaudebord.auth.GoogleAuth
+import fr.rbb.tableaudebord.data.Depot
 import fr.rbb.tableaudebord.data.QuestionEntite
+import android.net.Uri
+import android.provider.OpenableColumns
 import fr.rbb.tableaudebord.data.VueTableau
 import fr.rbb.tableaudebord.model.JsonTdb
 import fr.rbb.tableaudebord.net.Article
@@ -52,6 +55,10 @@ data class EtatDocuments(
     val chargement: Boolean = false,
     val erreur: String? = null,
     val telechargement: String? = null,
+    /** Fichiers déposés qui attendent le tri de Claude. */
+    val aTrier: List<DriveFichier> = emptyList(),
+    /** Envoi en cours : « 2 / 3 ». */
+    val envoi: String? = null,
 )
 
 /** Actualités du journal : « À la une » puis une rubrique par centre d'intérêt. */
@@ -197,6 +204,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val bilan = depot.synchroniser(api)
             chargerAgenda()
             if (_docs.value.contenu.isEmpty()) chargerDossierCourant()
+            chargerATrier()
             majWidget()
             val msg = when {
                 bilan.nouvelles.isNotEmpty() -> "Nouvelle synthèse : " + bilan.nouvelles.joinToString(" et ") { nomBoite(it) }
@@ -254,6 +262,80 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             if (e is JetonInvalide) auth.oublierJeton()
         }
+    }
+
+    // ---------- Dépôt de fichiers pour Claude ----------
+
+    /** Fichiers choisis (ou partagés depuis une autre appli) qui attendent la confirmation. */
+    private val _aDeposer = MutableStateFlow<List<Depot.FichierADeposer>>(emptyList())
+    val aDeposer: StateFlow<List<Depot.FichierADeposer>> = _aDeposer.asStateFlow()
+
+    /**
+     * Copie tout de suite les fichiers reçus dans le cache : l'autorisation de lire un fichier
+     * partagé par une autre appli ne dure pas.
+     */
+    fun preparerDepot(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val copies = withContext(Dispatchers.IO) {
+                val cr = getApplication<Application>().contentResolver
+                val dossier = File(getApplication<Application>().cacheDir, "depot").apply { mkdirs() }
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val nom = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document"
+                        val mime = cr.getType(uri) ?: "application/octet-stream"
+                        val cible = File(dossier, System.nanoTime().toString() + "_" + nom.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(80))
+                        cr.openInputStream(uri)!!.use { e -> cible.outputStream().use { e.copyTo(it) } }
+                        Depot.FichierADeposer(cible, nom, mime)
+                    }.getOrNull()
+                }
+            }
+            if (copies.isEmpty()) {
+                _synchro.value = _synchro.value.copy(message = "Impossible de lire ces fichiers.")
+            } else {
+                _aDeposer.value = _aDeposer.value + copies
+            }
+        }
+    }
+
+    fun annulerDepot() {
+        _aDeposer.value.forEach { it.fichier.delete() }
+        _aDeposer.value = emptyList()
+    }
+
+    fun retirerDuDepot(f: Depot.FichierADeposer) {
+        f.fichier.delete()
+        _aDeposer.value = _aDeposer.value - f
+    }
+
+    fun deposer(note: String) {
+        val fichiers = _aDeposer.value
+        if (fichiers.isEmpty() || _docs.value.envoi != null) return
+        if (auth.jeton == null) {
+            _synchro.value = _synchro.value.copy(message = "Connecte-toi d'abord à Google : touche Actualiser, puis Déposer.")
+            return
+        }
+        _aDeposer.value = emptyList()
+        viewModelScope.launch {
+            _docs.value = _docs.value.copy(envoi = "${fichiers.size} fichier(s)", erreur = null)
+            val msg = try {
+                val n = depot.deposer(api, fichiers, note)
+                "$n fichier(s) déposé(s). Claude les renommera et les rangera au tri de demain matin."
+            } catch (e: Exception) {
+                // On garde les fichiers non envoyés pour réessayer.
+                _aDeposer.value = fichiers.filter { it.fichier.exists() }
+                "Dépôt interrompu : " + messageErreur(e)
+            }
+            _docs.value = _docs.value.copy(envoi = null)
+            _synchro.value = _synchro.value.copy(message = msg)
+            chargerATrier()
+        }
+    }
+
+    private suspend fun chargerATrier() {
+        runCatching { depot.listerATrier(api) }.onSuccess { _docs.value = _docs.value.copy(aTrier = it) }
     }
 
     // ---------- Documents ----------

@@ -114,6 +114,16 @@ Claude peut aussi alimenter le journal en ajoutant deux champs facultatifs à la
 
 Les sujets de `centres_interet` s'ajoutent aux tiens (marqués ✦, tu peux les masquer). Les `actualites` paraissent sous « La sélection de Claude ».
 
+## Déposer des fichiers pour Claude
+
+Onglet Documents → « Déposer des fichiers pour Claude », ou depuis n'importe quelle appli : Partager → Tableau de bord. Une précision facultative accompagne le dépôt (ex. « facture du garage, à payer avant le 15 »).
+
+1. L'appli envoie les fichiers dans le dossier Drive « Tableau de bord / À trier » (créé au premier dépôt) ; la précision va dans la description du fichier.
+2. Au tri Gmail du matin, Claude lit chaque fichier, en fait une copie renommée « Organisme - objet.ext » dans le dossier du mois de « Pièces jointes Gmail », l'ajoute aux documents de la synthèse et crée une tâche (et une échéance dans l'agenda) s'il y a quelque chose à faire. Il liste les fichiers traités dans `depots_traites`.
+3. À la synchro suivante, l'appli met à la corbeille les originaux listés dans `depots_traites` (uniquement dans « À trier » ; récupérables 30 jours dans Drive).
+
+Claude copie au lieu de déplacer : son connecteur Drive peut refuser de déplacer un fichier créé par l'appli, alors que l'appli peut toujours supprimer ses propres fichiers.
+
 ## Finance
 
 L'onglet Finance reprend le fonctionnement de l'Excel « Finance » :

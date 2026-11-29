@@ -15,6 +15,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -168,6 +169,49 @@ class GoogleApi(private val jeton: () -> String?) {
         val req = requete("https://www.googleapis.com/upload/drive/v3/files/$fichierId?uploadType=media")
             .patch(corps).build()
         executer(req)
+        Unit
+    }
+
+    /** Crée un dossier (autorisé par drive.file) et renvoie son id. */
+    suspend fun creerDossier(parentId: String, nom: String): String = withContext(Dispatchers.IO) {
+        val meta = buildJsonObject {
+            put("name", nom)
+            put("mimeType", "application/vnd.google-apps.folder")
+            put("parents", buildJsonArray { add(parentId) })
+        }.toString()
+        val req = requete("https://www.googleapis.com/drive/v3/files?fields=id,name").post(meta.toRequestBody(typeJson)).build()
+        JsonTdb.decodeFromString(DriveFichier.serializer(), String(executer(req), Charsets.UTF_8)).id
+    }
+
+    /**
+     * Envoie un fichier local dans un dossier Drive (envoi « reprenable », pour les gros scans)
+     * et renvoie son id. La description est lue par Claude au moment du tri.
+     */
+    suspend fun deposer(dossierId: String, nom: String, mime: String, fichier: File, description: String?): String =
+        withContext(Dispatchers.IO) {
+            val meta = buildJsonObject {
+                put("name", nom)
+                put("parents", buildJsonArray { add(dossierId) })
+                if (!description.isNullOrBlank()) put("description", description)
+            }.toString()
+            val debut = requete("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id")
+                .header("X-Upload-Content-Type", mime)
+                .header("X-Upload-Content-Length", fichier.length().toString())
+                .post(meta.toRequestBody(typeJson))
+                .build()
+            val adresse = http.newCall(debut).execute().use { rep ->
+                if (rep.code == 401) throw JetonInvalide()
+                if (!rep.isSuccessful) throw ErreurApi(rep.code, rep.body?.string().orEmpty().take(300))
+                rep.header("Location") ?: throw ErreurApi(rep.code, "adresse d'envoi manquante")
+            }
+            val envoi = requete(adresse).put(fichier.asRequestBody(mime.toMediaType())).build()
+            JsonTdb.decodeFromString(DriveFichier.serializer(), String(executer(envoi), Charsets.UTF_8)).id
+        }
+
+    /** Met à la corbeille un fichier créé par l'appli (récupérable 30 jours dans Drive). */
+    suspend fun corbeille(fichierId: String) = withContext(Dispatchers.IO) {
+        val corps = buildJsonObject { put("trashed", true) }.toString().toRequestBody(typeJson)
+        executer(requete("https://www.googleapis.com/drive/v3/files/$fichierId").patch(corps).build())
         Unit
     }
 

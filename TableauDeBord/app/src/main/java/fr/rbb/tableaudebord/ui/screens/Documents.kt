@@ -1,5 +1,8 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +23,14 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import fr.rbb.tableaudebord.data.Depot
 import fr.rbb.tableaudebord.net.DriveFichier
 import fr.rbb.tableaudebord.ui.CarteVide
 import fr.rbb.tableaudebord.ui.EtatDocuments
@@ -54,9 +65,20 @@ fun EcranDocuments(
     chercher: (String) -> Unit,
     telecharger: (DriveFichier, (File) -> Unit) -> Unit,
     ouvrirPdf: (File, String) -> Unit,
+    aDeposer: List<Depot.FichierADeposer>,
+    preparerDepot: (List<Uri>) -> Unit,
+    deposer: (note: String) -> Unit,
+    retirerDuDepot: (Depot.FichierADeposer) -> Unit,
+    annulerDepot: () -> Unit,
 ) {
     val contexte = LocalContext.current
     var saisie by remember(etat.recherche) { mutableStateOf(etat.recherche) }
+    val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { preparerDepot(it) }
+    val racine = etat.pile.size == 1 && etat.recherche.isEmpty()
+
+    if (aDeposer.isNotEmpty()) {
+        DialogueDepot(aDeposer, deposer, retirerDuDepot, annulerDepot, ajouter = { choisir.launch(arrayOf("*/*")) })
+    }
 
     Column(Modifier.fillMaxWidth()) {
         OutlinedTextField(
@@ -84,6 +106,19 @@ fun EcranDocuments(
             )
         }
 
+        if (racine) {
+            FilledTonalButton(
+                onClick = { choisir.launch(arrayOf("*/*")) },
+                enabled = etat.envoi == null,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (etat.envoi != null) "Envoi de ${etat.envoi}…" else "Déposer des fichiers pour Claude")
+            }
+            if (etat.envoi != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+        }
+
         if (etat.chargement || etat.telechargement != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             etat.telechargement?.let {
@@ -98,6 +133,46 @@ fun EcranDocuments(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (racine && etat.aTrier.isNotEmpty()) {
+                item {
+                    Text(
+                        "À trier par Claude (${etat.aTrier.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Renommés et rangés dans le dossier du mois au tri de 6h42.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(etat.aTrier, key = { "t" + it.id }) { f ->
+                    Card(
+                        Modifier.fillMaxWidth().clickable {
+                            if (f.estPdf) telecharger(f) { fichier -> ouvrirPdf(fichier, f.name) }
+                            else telecharger(f) { fichier -> ouvrirAvecAutreAppli(contexte, fichier) }
+                        },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.HourglassTop, contentDescription = "En attente")
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, fontWeight = FontWeight.Medium)
+                                f.modifiedTime?.let { Text("Déposé " + jourLisible(it), style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "Rangés",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
             if (!etat.chargement && etat.contenu.isEmpty() && etat.erreur == null) {
                 item { CarteVide("Aucun document ici. Touche Actualiser si tu viens d'ouvrir l'appli.") }
             }
@@ -142,4 +217,54 @@ private fun LigneFichier(f: DriveFichier, ouvrir: () -> Unit, partager: () -> Un
             }
         }
     }
+}
+
+@Composable
+private fun DialogueDepot(
+    fichiers: List<Depot.FichierADeposer>,
+    deposer: (String) -> Unit,
+    retirer: (Depot.FichierADeposer) -> Unit,
+    annuler: () -> Unit,
+    ajouter: () -> Unit,
+) {
+    var note by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = annuler,
+        title = { Text(if (fichiers.size == 1) "Déposer ce fichier ?" else "Déposer ces ${fichiers.size} fichiers ?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fichiers.forEach { f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            f.nom + "  ·  " + taille(f.fichier.length()),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        IconButton(onClick = { retirer(f) }) { Icon(Icons.Outlined.Close, contentDescription = "Retirer") }
+                    }
+                }
+                TextButton(onClick = ajouter) { Text("Ajouter d'autres fichiers") }
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Une précision pour Claude ? (facultatif)") },
+                    placeholder = { Text("Ex. : facture du garage, à payer avant le 15") },
+                    minLines = 2,
+                )
+                Text(
+                    "Les fichiers vont dans le dossier Drive « À trier ». Au tri du matin, Claude les renomme, " +
+                        "les range dans le dossier du mois et crée une tâche s'il y a quelque chose à faire.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { deposer(note) }) { Text("Déposer") } },
+        dismissButton = { TextButton(onClick = annuler) { Text("Annuler") } },
+    )
+}
+
+private fun taille(octets: Long): String = when {
+    octets >= 1_000_000 -> String.format(java.util.Locale.FRANCE, "%.1f Mo", octets / 1_000_000.0)
+    octets >= 1_000 -> "${octets / 1_000} ko"
+    else -> "$octets o"
 }

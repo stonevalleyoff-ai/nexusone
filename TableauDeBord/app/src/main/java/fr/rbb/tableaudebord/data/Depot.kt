@@ -122,6 +122,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             dao.enregistrerSynthese(SyntheseEntite(boite, dernier.name, json, System.currentTimeMillis()))
             nouvelles += boite
         }
+        runCatching { nettoyerDepots(api) } // jamais bloquant pour la synchro
         val envoyes = if (prefs.getBoolean(CLE_RETOURS_SALES, false)) {
             envoyerRetours(api)
             true
@@ -166,6 +167,54 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             .putString(CLE_RETOURS_ID, id)
             .putBoolean(CLE_RETOURS_SALES, false)
             .apply()
+    }
+
+    // ---------- Dépôts « À trier » ----------
+
+    /** Fichier choisi sur le téléphone, copié dans le cache avant l'envoi. */
+    data class FichierADeposer(val fichier: File, val nom: String, val mime: String)
+
+    /** Id du dossier « À trier » (créé par l'appli au premier dépôt). */
+    suspend fun dossierATrier(api: GoogleApi, creer: Boolean): String? {
+        prefs.getString(CLE_A_TRIER_ID, null)?.let { return it }
+        val trouve = api.listerDrive(
+            "'${Config.DOSSIER_TABLEAU_DE_BORD}' in parents and name = '${Config.DOSSIER_A_TRIER}' " +
+                "and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        ).firstOrNull()?.id
+        val id = trouve ?: if (creer) api.creerDossier(Config.DOSSIER_TABLEAU_DE_BORD, Config.DOSSIER_A_TRIER) else null
+        if (id != null) prefs.edit().putString(CLE_A_TRIER_ID, id).apply()
+        return id
+    }
+
+    suspend fun listerATrier(api: GoogleApi): List<DriveFichier> {
+        val id = dossierATrier(api, creer = false) ?: return emptyList()
+        return try {
+            api.listerDrive("'$id' in parents and trashed = false", "modifiedTime desc")
+        } catch (e: ErreurApi) {
+            // Dossier supprimé à la main : on l'oublie, il sera recréé au prochain dépôt.
+            if (e.code == 404) prefs.edit().remove(CLE_A_TRIER_ID).apply() else throw e
+            emptyList()
+        }
+    }
+
+    suspend fun deposer(api: GoogleApi, fichiers: List<FichierADeposer>, note: String?): Int {
+        val dossier = dossierATrier(api, creer = true) ?: return 0
+        var n = 0
+        for (f in fichiers) {
+            api.deposer(dossier, f.nom, f.mime, f.fichier, note?.trim()?.ifEmpty { null })
+            f.fichier.delete()
+            n++
+        }
+        return n
+    }
+
+    /** Met à la corbeille les originaux que Claude a déjà rangés (seulement ceux du dossier « À trier »). */
+    private suspend fun nettoyerDepots(api: GoogleApi) {
+        val traites = dao.synthesesMaintenant().flatMap { e ->
+            runCatching { JsonTdb.decodeFromString(Synthese.serializer(), e.json).depotsTraites }.getOrDefault(emptyList())
+        }.map { it.origine }.toSet()
+        if (traites.isEmpty()) return
+        listerATrier(api).filter { it.id in traites }.forEach { runCatching { api.corbeille(it.id) } }
     }
 
     // ---------- Actions locales ----------
@@ -218,6 +267,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         private const val CLE_RETOURS_ID = "retours_id"
         private const val CLE_RETOURS_SALES = "retours_sales"
         private const val CLE_DERNIERE_SYNCHRO = "derniere_synchro"
+        private const val CLE_A_TRIER_ID = "a_trier_id"
         private const val TRENTE_JOURS_MS = 30L * 24 * 3600 * 1000
     }
 }

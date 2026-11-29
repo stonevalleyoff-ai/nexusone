@@ -1,6 +1,9 @@
 package fr.rbb.tableaudebord.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -82,6 +85,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) recevoirPartage(intent)
         // Rotation de l'écran : on ne redemande pas l'empreinte.
         deverrouille = savedInstanceState?.getBoolean("deverrouille") ?: false
         premiereSynchroFaite = savedInstanceState?.getBoolean("synchro") ?: false
@@ -104,6 +108,22 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        recevoirPartage(intent)
+    }
+
+    /** « Partager → Tableau de bord » depuis Fichiers, Galerie, Gmail… */
+    private fun recevoirPartage(intent: Intent?) {
+        val uris: List<Uri> = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) vm.preparerDepot(uris)
     }
 
     private fun surDeverrouillage() {
@@ -147,6 +167,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val pdf by vm.pdf.collectAsStateWithLifecycle()
     val actus by vm.actus.collectAsStateWithLifecycle()
     val themes by vm.themes.collectAsStateWithLifecycle()
+    val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
+
+    // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
+    LaunchedEffect(aDeposer.isNotEmpty()) {
+        if (aDeposer.isNotEmpty() && nav.currentDestination?.route != Onglet.Documents.route) {
+            nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
+        }
+    }
     val snack = remember { SnackbarHostState() }
     var retoursEnAttente by remember { mutableStateOf(false) }
 
@@ -266,6 +294,11 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     chercher = vm::chercher,
                     telecharger = vm::telecharger,
                     ouvrirPdf = vm::ouvrirPdf,
+                    aDeposer = aDeposer,
+                    preparerDepot = vm::preparerDepot,
+                    deposer = vm::deposer,
+                    retirerDuDepot = vm::retirerDuDepot,
+                    annulerDepot = vm::annulerDepot,
                 )
             }
             composable(Onglet.Finance.route) {

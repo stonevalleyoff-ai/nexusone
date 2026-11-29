@@ -19,7 +19,18 @@ data class Synthese(
     val actualites: List<ArticleClaude> = emptyList(),
     /** Facultatif : sujets du moment repérés par Claude, ajoutés aux centres d'intérêt du journal. */
     @SerialName("centres_interet") val centresInteret: List<String> = emptyList(),
+    /** Fichiers déposés depuis l'appli que Claude a renommés et rangés : l'appli jette les originaux. */
+    @SerialName("depots_traites") val depotsTraites: List<DepotTraite> = emptyList(),
     val bilan: JsonObject? = null,
+)
+
+@Serializable
+data class DepotTraite(
+    /** Id Drive du fichier déposé dans « À trier ». */
+    val origine: String,
+    /** Id de la copie renommée et rangée par Claude. */
+    @SerialName("drive_id") val driveId: String? = null,
+    val titre: String? = null,
 )
 
 @Serializable

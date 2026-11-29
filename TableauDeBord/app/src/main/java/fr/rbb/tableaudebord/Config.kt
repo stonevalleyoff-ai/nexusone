@@ -14,6 +14,9 @@ object Config {
 
     const val FICHIER_RETOURS = "retours.json"
 
+    /** Sous-dossier de « Tableau de bord » où l'appli dépose les fichiers que Claude renomme et range. */
+    const val DOSSIER_A_TRIER = "À trier"
+
     /** Données de l'Excel « Finance », à importer une fois dans l'onglet Finance. */
     const val FICHIER_IMPORT_FINANCE = "finance-import.json"
 
