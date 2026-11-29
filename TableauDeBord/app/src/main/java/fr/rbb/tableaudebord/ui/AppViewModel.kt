@@ -10,6 +10,7 @@ import fr.rbb.tableaudebord.Config
 import fr.rbb.tableaudebord.TdbApp
 import fr.rbb.tableaudebord.auth.GoogleAuth
 import fr.rbb.tableaudebord.data.Depot
+import fr.rbb.tableaudebord.courrier.Boites
 import fr.rbb.tableaudebord.data.QuestionEntite
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -179,24 +180,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- Tris de Claude lancés par le bouton Actualiser ----------
 
-    private val prefsTris = application.getSharedPreferences("tdb_tris", android.content.Context.MODE_PRIVATE)
+    private val lanceur = app.lanceur
 
-    private fun cleJeton(boite: String) = "jeton_tri_$boite"
-
-    private val _jetons = MutableStateFlow(Config.TRIS.keys.filter { app.coffre.lire(cleJeton(it)) != null }.toSet())
-    /** Boîtes dont le tri a un jeton enregistré. */
-    val jetons: StateFlow<Set<String>> = _jetons.asStateFlow()
+    /** Tris dont le jeton est enregistré. */
+    val jetons: StateFlow<Set<String>> = lanceur.jetons
 
     /** Ligne d'état sous la barre du haut : tris lancés, en attente, terminés ou en erreur. */
-    private val _tris = MutableStateFlow<String?>(null)
-    val tris: StateFlow<String?> = _tris.asStateFlow()
+    val tris: StateFlow<String?> = lanceur.message
+
+    init {
+        // Tri lancé (par l'écran ou par la relève en arrière-plan) : on guette sa synthèse.
+        viewModelScope.launch { lanceur.lances.collect { suivre(it) } }
+    }
 
     private var suivi: Job? = null
 
-    fun enregistrerJeton(boite: String, jeton: String?) {
-        app.coffre.ecrire(cleJeton(boite), jeton)
-        _jetons.value = Config.TRIS.keys.filter { app.coffre.lire(cleJeton(it)) != null }.toSet()
-    }
+    fun enregistrerJeton(boite: String, jeton: String?) = lanceur.enregistrerJeton(boite, jeton)
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
     /** Lancer les tris de Claude une fois la synchro (et la relève des boîtes) terminée. */
@@ -263,12 +262,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _synchro.value = _synchro.value.copy(message = "Connecte-toi d'abord à Google : touche Actualiser.")
             return
         }
-        viewModelScope.launch {
-            val msg = runCatching { app.boites.cycle(getApplication(), api, depot, rattrapage = false, attendre = false) }
-                .getOrElse { messageErreur(it as Exception) }
-            _boite.value = infoBoite()
-            msg?.let { _synchro.value = _synchro.value.copy(message = it) }
-        }
+        Boites.lancerReleve(getApplication(), tris = false)
+        _synchro.value = _synchro.value.copy(message = "Relève lancée en arrière-plan.")
     }
 
     private val prefsExpediteurs = application.getSharedPreferences("tdb_expediteurs", android.content.Context.MODE_PRIVATE)
@@ -283,36 +278,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun lancerTris() {
-        val aLancer = Config.TRIS.mapNotNull { (b, id) -> app.coffre.lire(cleJeton(b))?.let { Triple(b, id, it) } }
-        if (aLancer.isEmpty()) return
-        viewModelScope.launch {
-            val maintenant = System.currentTimeMillis()
-            val lances = mutableListOf<String>()
-            val dejaEnCours = mutableListOf<String>()
-            val erreurs = mutableListOf<String>()
-            for ((b, id, jeton) in aLancer) {
-                if (maintenant - prefsTris.getLong("lance_$b", 0L) < Config.TRI_RELANCE_MIN_MS) {
-                    dejaEnCours += b
-                    continue
-                }
-                try {
-                    app.taches.lancer(id, jeton, "Lancé à la demande depuis l'appli Tableau de bord (bouton Actualiser).")
-                    prefsTris.edit().putLong("lance_$b", maintenant).apply()
-                    lances += b
-                } catch (e: ErreurTache) {
-                    erreurs += nomBoite(b) + " : " + e.message
-                } catch (e: IOException) {
-                    erreurs += nomBoite(b) + " : pas de connexion"
-                }
-            }
-            val parties = mutableListOf<String>()
-            if (lances.isNotEmpty()) parties += "Tri ${lances.joinToString(" et ") { nomBoite(it) }} lancé"
-            if (dejaEnCours.isNotEmpty()) parties += "${dejaEnCours.joinToString(" et ") { nomBoite(it) }} déjà lancé il y a moins de 10 min"
-            parties += erreurs
-            _tris.value = parties.joinToString(" · ")
-            val attendus = lances + dejaEnCours
-            if (attendus.isNotEmpty()) suivre(attendus)
-        }
+        viewModelScope.launch { lanceur.lancer(::nomBoite) }
     }
 
     /** Revérifie Drive toutes les 2 minutes jusqu'à l'arrivée des nouvelles synthèses (20 min au plus). */
@@ -324,7 +290,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             repeat(10) {
                 delay(2 * 60_000L)
                 if (auth.jeton == null) {
-                    _tris.value = "Tri en cours : touche Actualiser dans quelques minutes pour voir le résultat."
+                    lanceur.definirMessage("Tri en cours : touche Actualiser dans quelques minutes pour voir le résultat.")
                     return@launch
                 }
                 if (!_synchro.value.enCours) {
@@ -334,21 +300,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 restantes.removeAll { apres[it] != null && apres[it] != avant[it] }
                 if (restantes.isEmpty()) {
                     majWidget()
-                    _tris.value = null
+                    lanceur.definirMessage(null)
                     _synchro.value = _synchro.value.copy(
                         message = "Nouvelle synthèse : " + boites.joinToString(" et ") { nomBoite(it) },
                     )
                     return@launch
                 }
-                _tris.value = "En attente du tri ${restantes.joinToString(" et ") { nomBoite(it) }}…"
+                lanceur.definirMessage("En attente du tri ${restantes.joinToString(" et ") { nomBoite(it) }}…")
             }
-            _tris.value = "Le tri ${restantes.joinToString(" et ") { nomBoite(it) }} n'a pas encore écrit sa synthèse" +
-                if ("laposte" in restantes) " (La Poste a besoin de ton PC allumé)." else "."
+            lanceur.definirMessage("Le tri ${restantes.joinToString(" et ") { nomBoite(it) }} n'a pas encore écrit sa synthèse : touche Actualiser plus tard.")
         }
     }
 
     fun oublierEtatTris() {
-        if (suivi?.isActive != true) _tris.value = null
+        if (suivi?.isActive != true) lanceur.definirMessage(null)
     }
 
     // ---------- Synchronisation ----------
@@ -394,8 +359,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val bilan = depot.synchroniser(api)
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
-            val releve = runCatching { app.boites.cycle(getApplication(), api, depot, rattrapage = false, attendre = false) }.getOrNull()
-            if (releve != null) _boite.value = infoBoite()
+            // Boîte La Poste : toute la relève (et le lancement des tris) se fait en arrière-plan.
+            if (app.boites.laposte != null) {
+                Boites.lancerReleve(getApplication(), tris = trisApresSynchro)
+                trisApresSynchro = false
+            }
             chargerAgenda()
             if (_docs.value.contenu.isEmpty()) chargerDossierCourant()
             chargerATrier()
@@ -404,7 +372,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 bilan.illisibles.isNotEmpty() -> "Synthèse " + bilan.illisibles.keys.joinToString(" et ") { nomBoite(it) } +
                     " du jour illisible, l'ancienne est gardée (" + bilan.illisibles.values.first() + ")"
                 bilan.nouvelles.isNotEmpty() -> "Nouvelle synthèse : " + bilan.nouvelles.joinToString(" et ") { nomBoite(it) }
-                releve != null && !releve.endsWith("rien de nouveau") && !releve.contains("rattrapage en cours") -> releve
                 else -> null
             }
             _synchro.value = EtatSynchro(enCours = false, message = msg, connecte = true)

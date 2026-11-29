@@ -1,0 +1,79 @@
+package fr.rbb.tableaudebord.data
+
+import android.content.Context
+import fr.rbb.tableaudebord.Config
+import fr.rbb.tableaudebord.net.ErreurTache
+import fr.rbb.tableaudebord.net.TachesClaude
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.IOException
+
+/**
+ * Lancement à la demande des tris de Claude (déclencheur API des tâches planifiées).
+ * Partagé par l'écran et la relève en arrière-plan.
+ */
+class LanceurTris(context: Context, private val coffre: Coffre, private val taches: TachesClaude) {
+
+    private val prefs = context.getSharedPreferences("tdb_tris", Context.MODE_PRIVATE)
+
+    private fun cleJeton(boite: String) = "jeton_tri_$boite"
+
+    private val _jetons = MutableStateFlow(lireJetons())
+    /** Tris dont le jeton est enregistré. */
+    val jetons: StateFlow<Set<String>> = _jetons.asStateFlow()
+
+    /** Dernier état des lancements (ligne d'état sous la barre du haut). */
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    /** Tris lancés (ou déjà en cours) dont on attend la synthèse. */
+    private val _lances = MutableSharedFlow<List<String>>(extraBufferCapacity = 4)
+    val lances: SharedFlow<List<String>> = _lances.asSharedFlow()
+
+    private fun lireJetons() = Config.TRIS.keys.filter { coffre.lire(cleJeton(it)) != null }.toSet()
+
+    fun enregistrerJeton(boite: String, jeton: String?) {
+        coffre.ecrire(cleJeton(boite), jeton)
+        _jetons.value = lireJetons()
+    }
+
+    fun definirMessage(m: String?) {
+        _message.value = m
+    }
+
+    /** Lance les tris qui ont un jeton (pas de relance à moins de 10 min). */
+    suspend fun lancer(nomBoite: (String) -> String) {
+        val aLancer = Config.TRIS.mapNotNull { (b, id) -> coffre.lire(cleJeton(b))?.let { Triple(b, id, it) } }
+        if (aLancer.isEmpty()) return
+        val maintenant = System.currentTimeMillis()
+        val lances = mutableListOf<String>()
+        val dejaEnCours = mutableListOf<String>()
+        val erreurs = mutableListOf<String>()
+        for ((b, id, jeton) in aLancer) {
+            if (maintenant - prefs.getLong("lance_$b", 0L) < Config.TRI_RELANCE_MIN_MS) {
+                dejaEnCours += b
+                continue
+            }
+            try {
+                taches.lancer(id, jeton, "Lancé à la demande depuis l'appli Tableau de bord (bouton Actualiser).")
+                prefs.edit().putLong("lance_$b", maintenant).apply()
+                lances += b
+            } catch (e: ErreurTache) {
+                erreurs += nomBoite(b) + " : " + e.message
+            } catch (e: IOException) {
+                erreurs += nomBoite(b) + " : pas de connexion"
+            }
+        }
+        val parties = mutableListOf<String>()
+        if (lances.isNotEmpty()) parties += "Tri ${lances.joinToString(" et ") { nomBoite(it) }} lancé"
+        if (dejaEnCours.isNotEmpty()) parties += "${dejaEnCours.joinToString(" et ") { nomBoite(it) }} déjà lancé il y a moins de 10 min"
+        parties += erreurs
+        _message.value = parties.joinToString(" · ")
+        val attendus = lances + dejaEnCours
+        if (attendus.isNotEmpty()) _lances.tryEmit(attendus)
+    }
+}

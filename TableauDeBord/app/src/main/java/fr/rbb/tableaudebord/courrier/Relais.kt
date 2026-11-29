@@ -77,6 +77,10 @@ class Relais(
     private class DelaiDepasse(val etape: String) : Exception("délai dépassé pendant : $etape")
 
     @Volatile private var limite = Long.MAX_VALUE
+
+    /** Vrai si le dernier cycle a laissé du travail (délai atteint, pièces ou mails en attente, rattrapage). */
+    @Volatile var resteAFaire = false
+        private set
     @Volatile private var etapeCourante = ""
 
     /** Étape en cours : affichée dans la ligne d'état et notée dans le journal (15 dernières lignes). */
@@ -104,7 +108,8 @@ class Relais(
 
     private suspend fun cycleVerrouille(stockage: StockageRelais, synthese: Synthese?, avecRattrapage: Boolean): String {
         val mdp = motDePasse() ?: return "Boîte ${compte.adresse} : mot de passe manquant."
-        limite = System.currentTimeMillis() + if (avecRattrapage) 9 * 60_000L else 3 * 60_000L
+        limite = System.currentTimeMillis() + if (avecRattrapage) 8 * 60_000L else 3 * 60_000L
+        resteAFaire = false
         etape("connexion à ${compte.adresse}…")
         val bilan = try {
             withContext(Dispatchers.IO) {
@@ -121,6 +126,7 @@ class Relais(
         } catch (e: javax.mail.AuthenticationFailedException) {
             "identifiant ou mot de passe refusé (ou accès IMAP désactivé sur la boîte)"
         } catch (e: DelaiDepasse) {
+            resteAFaire = true
             "relève arrêtée (trop longue) pendant : ${e.etape} — elle reprendra au prochain passage"
         } catch (e: Exception) {
             "relève interrompue pendant « $etapeCourante » : " + (e.message ?: e.javaClass.simpleName)
@@ -172,7 +178,9 @@ class Relais(
 
         // Pièces jointes demandées pendant le rattrapage.
         val faites = lireEnsemble("pj_faites")
-        val demandes = s.piecesDemandees.filter { cle(it.dossier, it.uid, it.partie) !in faites }.take(MAX_PIECES_PAR_CYCLE)
+        val enAttente = s.piecesDemandees.filter { cle(it.dossier, it.uid, it.partie) !in faites }
+        if (enAttente.size > MAX_PIECES_PAR_CYCLE) resteAFaire = true
+        val demandes = enAttente.take(MAX_PIECES_PAR_CYCLE)
         if (demandes.isNotEmpty()) {
             val mails = linkedMapOf<String, MailRelais>()
             val ids = mutableListOf<String>()
@@ -266,6 +274,7 @@ class Relais(
             total += mails.size
             if (lus.size < MAILS_PAR_LOT) break
         }
+        if (total >= MAX_NOUVEAUX_PAR_CYCLE) resteAFaire = true
         return if (total > 0) "$total nouveau(x) mail(s) relevé(s)" else null
     }
 
@@ -311,7 +320,7 @@ class Relais(
         val fini = dossiers.all { d ->
             (memoire.lire("ratt_pos_$d")?.toLongOrNull() ?: 0L) >= (memoire.lire("ratt_base_$d")?.toLongOrNull() ?: Long.MAX_VALUE)
         }
-        if (fini) memoire.ecrire("ratt_etat", "fini")
+        if (fini) memoire.ecrire("ratt_etat", "fini") else resteAFaire = true
         return when {
             envoyes == 0 && fini -> "rattrapage terminé"
             fini -> "rattrapage : index complet ($nbIndexes mails), Claude le trie sur les prochains matins"

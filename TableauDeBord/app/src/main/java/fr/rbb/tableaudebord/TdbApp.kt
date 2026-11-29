@@ -27,6 +27,7 @@ class TdbApp : Application() {
     val coffre: Coffre by lazy { Coffre(this) }
     val taches: TachesClaude by lazy { TachesClaude() }
     val boites: Boites by lazy { Boites(this, coffre) }
+    val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
 
     override fun onCreate() {
         super.onCreate()

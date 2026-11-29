@@ -132,15 +132,25 @@ class Boites(private val context: Context, private val coffre: Coffre) {
         private const val CLE_MDP = "mdp_laposte"
         private const val TRAVAIL = "releve_du_matin"
 
-        /** Rattrapage de toute la boîte en arrière-plan (continue appli fermée ; une seule fois à la fois). */
-        fun lancerRattrapage(context: Context) {
+        /** Rattrapage de toute la boîte en arrière-plan (continue appli fermée). */
+        fun lancerRattrapage(context: Context) = lancerReleve(context, tris = false)
+
+        /**
+         * Relève complète en arrière-plan (appli fermée ou téléphone verrouillé) : consignes de Claude,
+         * pièces demandées, nouveaux mails, rattrapage ; puis, si [tris], lancement des tris de Claude.
+         * Une demande arrivée pendant une relève passe juste après.
+         */
+        fun lancerReleve(context: Context, tris: Boolean) {
             val req = OneTimeWorkRequestBuilder<ReleveDuMatin>()
+                .setInputData(androidx.work.workDataOf(LANCER_TRIS to tris))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(RATTRAPAGE, ExistingWorkPolicy.KEEP, req)
+            WorkManager.getInstance(context).enqueueUniqueWork(RELEVE, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 
-        private const val RATTRAPAGE = "rattrapage"
+        private const val RELEVE = "releve"
+        const val LANCER_TRIS = "lancer_tris"
 
         /** Relève chaque matin vers 6h05, avant le tri de 6h42 (Android peut décaler un peu). */
         fun planifier(context: Context) {
@@ -157,15 +167,31 @@ class Boites(private val context: Context, private val coffre: Coffre) {
     }
 }
 
-/** La relève du matin, en arrière-plan : consignes de Claude, nouveaux mails, rattrapage. */
+/** La relève en arrière-plan (du matin, ou demandée par l'appli) : tout le relais, puis les tris si demandé. */
 class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as TdbApp
-        if (app.boites.laposte == null) return Result.success()
+        val tris = inputData.getBoolean(Boites.LANCER_TRIS, false)
+        val nom = { b: String -> fr.rbb.tableaudebord.ui.AppViewModel.nomBoite(b) }
+        if (app.boites.laposte == null) {
+            if (tris) app.lanceur.lancer(nom)
+            return Result.success()
+        }
         // Jeton Google sans écran : possible tant que l'accord a déjà été donné dans l'appli.
-        if (app.auth.autoriser(app) !is GoogleAuth.Resultat.Ok) return Result.success()
+        if (app.auth.autoriser(app) !is GoogleAuth.Resultat.Ok) {
+            if (tris) app.lanceur.lancer(nom)
+            return Result.success()
+        }
         runCatching { app.depot.synchroniser(app.api) } // dernière synthèse = dernières consignes
-        val bilan = runCatching { app.boites.cycle(app, app.api, app.depot) }
-        return if (bilan.isSuccess) Result.success() else Result.retry()
+        val bilan = runCatching { app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true) }
+        // Les tris partent une fois les nouveaux mails déposés (même si le rattrapage continue ensuite).
+        if (tris) app.lanceur.lancer(nom)
+        val suite = bilan.isFailure || app.boites.relais()?.resteAFaire == true
+        // Enchaîne une nouvelle relève tant qu'il reste du travail (au plus 40 d'affilée, en cas d'erreur répétée).
+        val prefs = app.getSharedPreferences("tdb_relais_chaine", Context.MODE_PRIVATE)
+        val chaine = if (suite) prefs.getInt("n", 0) + 1 else 0
+        prefs.edit().putInt("n", chaine).apply()
+        if (suite && chaine <= 40) Boites.lancerReleve(app, tris = false)
+        return Result.success()
     }
 }
