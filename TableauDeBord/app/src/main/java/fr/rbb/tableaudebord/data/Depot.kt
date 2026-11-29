@@ -115,11 +115,13 @@ class Depot(private val context: Context, private val dao: TdbDao) {
                 "name desc",
             ).filter { it.name.startsWith(prefixe) && it.name.endsWith(".json") }
                 .maxByOrNull { it.name } ?: continue
-            if (actuelles[boite]?.nomFichier == dernier.name) continue
+            // Nom + id : un tri relancé le même jour garde le même nom mais crée un nouveau fichier.
+            val cle = dernier.name + "#" + dernier.id
+            if (actuelles[boite]?.nomFichier == cle) continue
             val json = api.telechargerTexte(dernier.id)
             // On vérifie que le fichier se lit avant de remplacer l'ancien.
             JsonTdb.decodeFromString(Synthese.serializer(), json)
-            dao.enregistrerSynthese(SyntheseEntite(boite, dernier.name, json, System.currentTimeMillis()))
+            dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
             nouvelles += boite
         }
         runCatching { nettoyerDepots(api) } // jamais bloquant pour la synchro
@@ -132,6 +134,9 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         prefs.edit().putLong(CLE_DERNIERE_SYNCHRO, System.currentTimeMillis()).apply()
         return BilanSynchro(nouvelles, envoyes)
     }
+
+    /** Fichier de synthèse actuellement chargé pour chaque boîte. */
+    suspend fun fichiersSyntheses(): Map<String, String> = dao.synthesesMaintenant().associate { it.boite to it.nomFichier }
 
     val derniereSynchro: Long get() = prefs.getLong(CLE_DERNIERE_SYNCHRO, 0L)
     val retoursEnAttente: Boolean get() = prefs.getBoolean(CLE_RETOURS_SALES, false)

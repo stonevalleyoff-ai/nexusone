@@ -14,6 +14,18 @@ object Config {
 
     const val FICHIER_RETOURS = "retours.json"
 
+    /**
+     * Tâches planifiées de Claude lancées par le bouton Actualiser (boîte → id de la tâche).
+     * Le jeton de chaque tâche se colle dans l'appli (menu ⋮) ; il n'est jamais dans le code.
+     */
+    val TRIS = linkedMapOf(
+        "gmail" to "trig_01K2wqqyQ1tFpe8EbN8BzKXS",
+        "laposte" to "trig_01StU2kV64dyJ9TE3J4u5TrX",
+    )
+
+    /** Pas de nouveau lancement d'un tri moins de 10 minutes après le précédent. */
+    const val TRI_RELANCE_MIN_MS = 10 * 60_000L
+
     /** Sous-dossier de « Tableau de bord » où l'appli dépose les fichiers que Claude renomme et range. */
     const val DOSSIER_A_TRIER = "À trier"
 

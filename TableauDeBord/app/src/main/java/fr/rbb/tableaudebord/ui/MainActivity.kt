@@ -19,7 +19,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
@@ -104,7 +112,7 @@ class MainActivity : FragmentActivity() {
                             consentement.launch(IntentSenderRequest.Builder(it.intentSender).build())
                         }
                     }
-                    Racine(vm, actualiser = { vm.synchroniser(this) })
+                    Racine(vm, actualiser = { vm.actualiser(this) })
                 }
             }
         }
@@ -168,6 +176,13 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val actus by vm.actus.collectAsStateWithLifecycle()
     val themes by vm.themes.collectAsStateWithLifecycle()
     val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
+    val tris by vm.tris.collectAsStateWithLifecycle()
+    val jetons by vm.jetons.collectAsStateWithLifecycle()
+    var menu by remember { mutableStateOf(false) }
+    var reglagesTris by remember { mutableStateOf(false) }
+    if (reglagesTris) {
+        DialogueTris(jetons, enregistrer = vm::enregistrerJeton, fermer = { reglagesTris = false })
+    }
 
     // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
     LaunchedEffect(aDeposer.isNotEmpty()) {
@@ -223,11 +238,31 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     title = { Text(Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord") },
                     actions = {
                         IconButton(onClick = actualiser, enabled = !synchro.enCours) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Actualiser")
+                            Icon(Icons.Filled.Refresh, contentDescription = "Actualiser et lancer les tris de Claude")
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Tris de Claude…") },
+                                    onClick = { menu = false; reglagesTris = true },
+                                )
+                            }
                         }
                     },
                 )
                 if (synchro.enCours) LinearProgressIndicator(Modifier.fillMaxWidth())
+                tris?.let { t ->
+                    Text(
+                        t,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .clickable { vm.oublierEtatTris() }
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
             }
         },
         bottomBar = {
@@ -307,3 +342,59 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         }
     }
 }
+
+/** Jetons des tâches planifiées de Claude : le bouton Actualiser lance les tris qui en ont un. */
+@Composable
+private fun DialogueTris(jetons: Set<String>, enregistrer: (String, String?) -> Unit, fermer: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text("Tris de Claude") },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                Modifier.defilement(),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Avec un jeton, le bouton Actualiser lance aussi le tri. Pour l'obtenir, sur claude.ai/code/routines : " +
+                        "ouvre la tâche, menu ⋮ → Modifier, ligne Déclencheur → + → API → Générer un jeton, " +
+                        "puis copie le jeton (sk-ant-oat01-…). Il n'est affiché qu'une fois.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "Chaque lancement consomme ton forfait Claude comme un tri normal. Pas de relance à moins de 10 minutes d'intervalle.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Config.TRIS.keys.forEach { b ->
+                    var saisie by remember { mutableStateOf("") }
+                    Text(
+                        "Tri ${AppViewModel.nomBoite(b)}" + if (b in jetons) " · jeton enregistré ✓" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = saisie,
+                        onValueChange = { saisie = it },
+                        singleLine = true,
+                        placeholder = { Text(if (b in jetons) "Coller un nouveau jeton" else "sk-ant-oat01-…") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.material3.TextButton(
+                            enabled = saisie.trim().startsWith("sk-ant-"),
+                            onClick = { enregistrer(b, saisie.trim()); saisie = "" },
+                        ) { Text("Enregistrer") }
+                        if (b in jetons) {
+                            androidx.compose.material3.TextButton(onClick = { enregistrer(b, null) }) { Text("Supprimer") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = fermer) { Text("Fermer") } },
+    )
+}
+
+@Composable
+private fun Modifier.defilement(): Modifier =
+    this.verticalScroll(androidx.compose.foundation.rememberScrollState())

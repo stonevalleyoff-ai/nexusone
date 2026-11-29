@@ -22,6 +22,9 @@ import fr.rbb.tableaudebord.net.EvenementAgenda
 import fr.rbb.tableaudebord.net.JetonInvalide
 import fr.rbb.tableaudebord.widget.TdbWidget
 import androidx.glance.appwidget.updateAll
+import fr.rbb.tableaudebord.net.ErreurTache
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -163,6 +166,102 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // Un sujet a pu être ajouté pendant le chargement.
             if (echecs == 0) chargerActus(forcer = false)
         }
+    }
+
+    // ---------- Tris de Claude lancés par le bouton Actualiser ----------
+
+    private val prefsTris = application.getSharedPreferences("tdb_tris", android.content.Context.MODE_PRIVATE)
+
+    private fun cleJeton(boite: String) = "jeton_tri_$boite"
+
+    private val _jetons = MutableStateFlow(Config.TRIS.keys.filter { app.coffre.lire(cleJeton(it)) != null }.toSet())
+    /** Boîtes dont le tri a un jeton enregistré. */
+    val jetons: StateFlow<Set<String>> = _jetons.asStateFlow()
+
+    /** Ligne d'état sous la barre du haut : tris lancés, en attente, terminés ou en erreur. */
+    private val _tris = MutableStateFlow<String?>(null)
+    val tris: StateFlow<String?> = _tris.asStateFlow()
+
+    private var suivi: Job? = null
+
+    fun enregistrerJeton(boite: String, jeton: String?) {
+        app.coffre.ecrire(cleJeton(boite), jeton)
+        _jetons.value = Config.TRIS.keys.filter { app.coffre.lire(cleJeton(it)) != null }.toSet()
+    }
+
+    /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
+    fun actualiser(activity: Activity) {
+        synchroniser(activity)
+        lancerTris()
+    }
+
+    private fun lancerTris() {
+        val aLancer = Config.TRIS.mapNotNull { (b, id) -> app.coffre.lire(cleJeton(b))?.let { Triple(b, id, it) } }
+        if (aLancer.isEmpty()) return
+        viewModelScope.launch {
+            val maintenant = System.currentTimeMillis()
+            val lances = mutableListOf<String>()
+            val dejaEnCours = mutableListOf<String>()
+            val erreurs = mutableListOf<String>()
+            for ((b, id, jeton) in aLancer) {
+                if (maintenant - prefsTris.getLong("lance_$b", 0L) < Config.TRI_RELANCE_MIN_MS) {
+                    dejaEnCours += b
+                    continue
+                }
+                try {
+                    app.taches.lancer(id, jeton, "Lancé à la demande depuis l'appli Tableau de bord (bouton Actualiser).")
+                    prefsTris.edit().putLong("lance_$b", maintenant).apply()
+                    lances += b
+                } catch (e: ErreurTache) {
+                    erreurs += nomBoite(b) + " : " + e.message
+                } catch (e: IOException) {
+                    erreurs += nomBoite(b) + " : pas de connexion"
+                }
+            }
+            val parties = mutableListOf<String>()
+            if (lances.isNotEmpty()) parties += "Tri ${lances.joinToString(" et ") { nomBoite(it) }} lancé"
+            if (dejaEnCours.isNotEmpty()) parties += "${dejaEnCours.joinToString(" et ") { nomBoite(it) }} déjà lancé il y a moins de 10 min"
+            parties += erreurs
+            _tris.value = parties.joinToString(" · ")
+            val attendus = lances + dejaEnCours
+            if (attendus.isNotEmpty()) suivre(attendus)
+        }
+    }
+
+    /** Revérifie Drive toutes les 2 minutes jusqu'à l'arrivée des nouvelles synthèses (20 min au plus). */
+    private fun suivre(boites: List<String>) {
+        suivi?.cancel()
+        suivi = viewModelScope.launch {
+            val avant = depot.fichiersSyntheses()
+            val restantes = boites.toMutableSet()
+            repeat(10) {
+                delay(2 * 60_000L)
+                if (auth.jeton == null) {
+                    _tris.value = "Tri en cours : touche Actualiser dans quelques minutes pour voir le résultat."
+                    return@launch
+                }
+                if (!_synchro.value.enCours) {
+                    runCatching { depot.synchroniser(api) }.onFailure { if (it is JetonInvalide) auth.oublierJeton() }
+                }
+                val apres = depot.fichiersSyntheses()
+                restantes.removeAll { apres[it] != null && apres[it] != avant[it] }
+                if (restantes.isEmpty()) {
+                    majWidget()
+                    _tris.value = null
+                    _synchro.value = _synchro.value.copy(
+                        message = "Nouvelle synthèse : " + boites.joinToString(" et ") { nomBoite(it) },
+                    )
+                    return@launch
+                }
+                _tris.value = "En attente du tri ${restantes.joinToString(" et ") { nomBoite(it) }}…"
+            }
+            _tris.value = "Le tri ${restantes.joinToString(" et ") { nomBoite(it) }} n'a pas encore écrit sa synthèse" +
+                if ("laposte" in restantes) " (La Poste a besoin de ton PC allumé)." else "."
+        }
+    }
+
+    fun oublierEtatTris() {
+        if (suivi?.isActive != true) _tris.value = null
     }
 
     // ---------- Synchronisation ----------

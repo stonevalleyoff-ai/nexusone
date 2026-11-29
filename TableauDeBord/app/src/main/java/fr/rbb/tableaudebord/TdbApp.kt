@@ -2,7 +2,9 @@ package fr.rbb.tableaudebord
 
 import android.app.Application
 import fr.rbb.tableaudebord.auth.GoogleAuth
+import fr.rbb.tableaudebord.data.Coffre
 import fr.rbb.tableaudebord.data.Depot
+import fr.rbb.tableaudebord.net.TachesClaude
 import fr.rbb.tableaudebord.data.DepotFinance
 import fr.rbb.tableaudebord.data.FinanceBase
 import fr.rbb.tableaudebord.data.Interets
@@ -21,4 +23,6 @@ class TdbApp : Application() {
     private val baseFinance: FinanceBase by lazy { FinanceBase.ouvrir(this) }
     val finance: DepotFinance by lazy { DepotFinance(baseFinance.dao()) }
     val actualites: Actualites by lazy { Actualites() }
+    val coffre: Coffre by lazy { Coffre(this) }
+    val taches: TachesClaude by lazy { TachesClaude() }
 }

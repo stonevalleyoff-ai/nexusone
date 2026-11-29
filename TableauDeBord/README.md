@@ -114,6 +114,16 @@ Claude peut aussi alimenter le journal en ajoutant deux champs facultatifs à la
 
 Les sujets de `centres_interet` s'ajoutent aux tiens (marqués ✦, tu peux les masquer). Les `actualites` paraissent sous « La sélection de Claude ».
 
+## Le bouton Actualiser lance les tris de Claude
+
+Le bouton Actualiser synchronise, puis lance à la demande les tâches planifiées « Tri quotidien Gmail » et « Tri quotidien La Poste » (pas l'ouverture de l'appli, pour ne pas consommer le forfait à chaque fois). L'appli revérifie Drive toutes les 2 minutes et affiche la nouvelle synthèse dès qu'elle arrive.
+
+Une fois par tâche : sur https://claude.ai/code/routines, ouvrir la tâche → menu → **Modifier** → ligne **Déclencheur** → **+** → **API** → **Générer un jeton**, copier le jeton (`sk-ant-oat01-…`, affiché une seule fois), puis dans l'appli menu **⋮ → Tris de Claude…** et le coller. Le jeton est chiffré dans le coffre du téléphone, jamais dans le code.
+
+- Pas de relance d'une même tâche moins de 10 minutes après la précédente (Claude limite à 30 lancements par heure).
+- Chaque lancement consomme le forfait Claude comme un tri normal.
+- Le tri La Poste tourne sur le PC : il faut qu'il soit allumé avec Claude ouvert.
+
 ## Déposer des fichiers pour Claude
 
 Onglet Documents → « Déposer des fichiers pour Claude », ou depuis n'importe quelle appli : Partager → Tableau de bord. Une précision facultative accompagne le dépôt (ex. « facture du garage, à payer avant le 15 »).
