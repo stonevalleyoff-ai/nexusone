@@ -114,6 +114,18 @@ Claude peut aussi alimenter le journal en ajoutant deux champs facultatifs à la
 
 Les sujets de `centres_interet` s'ajoutent aux tiens (marqués ✦, tu peux les masquer). Les `actualites` paraissent sous « La sélection de Claude ».
 
+## Finance
+
+L'onglet Finance reprend le fonctionnement de l'Excel « Finance » :
+
+- **Mois** : salaire, prélèvements (catégorie, organisme, banque), dépenses courantes et épargne ; bilan avec la part du salaire, l'argent de poche (salaire − dépenses − épargne) et l'objectif d'épargne de 15 %. Flèches pour changer de mois. « Préparer à partir de… » reprend les prélèvements du mois précédent. « Archiver » verrouille le mois (« Rouvrir » pour le modifier).
+- **Année** : totaux et moyennes, comparaison avec l'année précédente, graphique mois par mois, tableau des mois et de toutes les années.
+- **Prélèvements** : chaque prélèvement suivi dans le temps (même catégorie + même organisme), avec le prix moyen par année, la hausse en %, la courbe mois par mois et la liste des changements de prix.
+
+Les données sont dans une base chiffrée à part (`finance.db`, même clé que la base principale). L'import initial lit `finance-import.json` dans le dossier Drive « Tableau de bord » (bouton « Importer les données de l'Excel » ; « Réimporter » en bas de l'onglet Prélèvements remplace tout). Ce fichier n'est jamais mis dans le dépôt.
+
+Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
+
 ## Limites de cette version
 
 - La synchronisation se fait à l'ouverture et avec le bouton Actualiser : pas de notification en arrière-plan.

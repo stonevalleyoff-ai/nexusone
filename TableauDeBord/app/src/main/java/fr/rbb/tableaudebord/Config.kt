@@ -14,6 +14,9 @@ object Config {
 
     const val FICHIER_RETOURS = "retours.json"
 
+    /** Données de l'Excel « Finance », à importer une fois dans l'onglet Finance. */
+    const val FICHIER_IMPORT_FINANCE = "finance-import.json"
+
     /** Une synthèse plus vieille que ça est signalée comme « pas à jour ». */
     const val SYNTHESE_PERIMEE_HEURES = 36L
 

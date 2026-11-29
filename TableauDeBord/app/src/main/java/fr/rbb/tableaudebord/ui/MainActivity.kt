@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +55,7 @@ import fr.rbb.tableaudebord.Config
 import fr.rbb.tableaudebord.net.DriveFichier
 import fr.rbb.tableaudebord.ui.screens.EcranAgenda
 import fr.rbb.tableaudebord.ui.screens.EcranDocuments
+import fr.rbb.tableaudebord.ui.screens.EcranFinance
 import fr.rbb.tableaudebord.ui.screens.EcranJournal
 import fr.rbb.tableaudebord.ui.screens.EcranPdf
 import fr.rbb.tableaudebord.ui.screens.EcranTaches
@@ -64,6 +66,7 @@ private enum class Onglet(val route: String, val titre: String, val icone: Image
     Taches("taches", "Tâches", Icons.Outlined.Checklist),
     Agenda("agenda", "Agenda", Icons.Outlined.CalendarMonth),
     Documents("documents", "Documents", Icons.Outlined.Folder),
+    Finance("finance", "Finance", Icons.Outlined.Savings),
 }
 
 class MainActivity : FragmentActivity() {
@@ -264,6 +267,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     telecharger = vm::telecharger,
                     ouvrirPdf = vm::ouvrirPdf,
                 )
+            }
+            composable(Onglet.Finance.route) {
+                EcranFinance(androidx.lifecycle.viewmodel.compose.viewModel<FinanceViewModel>())
             }
         }
     }

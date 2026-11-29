@@ -122,6 +122,7 @@ object CleBase {
     private const val PREFS = "tdb_cle"
     private const val CHAMP = "cle_chiffree"
 
+    @Synchronized
     fun obtenir(context: Context): ByteArray {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val stockee = prefs.getString(CHAMP, null)
