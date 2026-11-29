@@ -610,6 +610,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         fun nomBoite(b: String) = when (b) {
             "gmail" -> "Gmail"
             "laposte" -> "La Poste"
+            Config.BOITE_CLAUDE -> "Claude"
             else -> b
         }
     }

@@ -137,6 +137,20 @@ Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont 
 
 Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testReleaseUnitTest`.
 
+## Ajouter une tâche depuis une conversation avec Claude
+
+Dans n'importe quelle conversation qui a accès à Google Drive : « ajoute une tâche dans mon tableau de bord : … ». Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier Drive « Tableau de bord » (ID `1VPyS80MAIqZa9JpLlSm5PZyxaHtxg7aL`) ; l'appli l'affiche au prochain Actualiser, étiquetée « Claude ».
+
+Marche à suivre pour Claude :
+1. Lire la plus récente `synthese-claude-*.json` du dossier (s'il y en a une) et `retours.json` (écrit par l'appli : ne jamais le modifier).
+2. Repartir de ses tâches, retirer celles que `retours.json` marque `fait` ou `ignore`, appliquer les reports (`reporte` + `nouvelle_echeance`), ajouter la nouvelle tâche.
+3. Écrire le fichier (même format que les autres synthèses) :
+   `{"version":1,"boite":"claude","genere_le":"<ISO avec fuseau>","taches":[{"id":"cl-<AAAAMMJJ-HHMMSS>","titre":"…","action":"…","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur":"Conversation avec Claude","objet":"<sujet de la conversation>","date":"AAAA-MM-JJ"}}]}`
+   (champs facultatifs possibles : `echeances` avec un rendez-vous, `conseils`).
+4. `create_file` : titre `synthese-claude-<date du jour>.json`, `contentMimeType` = `application/json`, `disableConversionToGoogleType` = true. Si un fichier du même titre existe déjà (même jour), mettre l'ancien à la corbeille après avoir créé le nouveau.
+
+Cette source n'est jamais signalée « pas à jour » : elle ne change que quand tu ajoutes une tâche.
+
 ## Déposer des fichiers pour Claude
 
 Onglet Documents → « Déposer des fichiers pour Claude », ou depuis n'importe quelle appli : Partager → Tableau de bord. Une précision facultative accompagne le dépôt (ex. « facture du garage, à payer avant le 15 »).

@@ -41,8 +41,11 @@ data class TacheVue(
 
 data class PassageClaude(val boite: String, val genereLe: OffsetDateTime?, val bilan: String?) {
     val perime: Boolean
-        get() = genereLe == null ||
-            genereLe.plusHours(Config.SYNTHESE_PERIMEE_HEURES).isBefore(OffsetDateTime.now())
+        get() = estUnTri &&
+            (genereLe == null || genereLe.plusHours(Config.SYNTHESE_PERIMEE_HEURES).isBefore(OffsetDateTime.now()))
+
+    /** Un tri du matin (Gmail, La Poste), par opposition aux tâches ajoutées en conversation. */
+    val estUnTri: Boolean get() = boite != Config.BOITE_CLAUDE
 }
 
 data class VueTableau(

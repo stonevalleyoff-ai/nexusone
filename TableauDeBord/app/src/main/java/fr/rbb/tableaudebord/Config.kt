@@ -9,7 +9,13 @@ object Config {
     const val DOSSIER_PIECES_JOINTES = "1hjpan16e1q9PohbBuPOf7Xj6Wy5X9YoR"
 
     /** Préfixes des synthèses quotidiennes, une par boîte : synthese-gmail-AAAA-MM-JJ.json. */
-    val BOITES = listOf("gmail", "laposte")
+    val BOITES = listOf("gmail", "laposte", BOITE_CLAUDE)
+
+    /**
+     * Tâches ajoutées à la demande dans une conversation avec Claude (synthese-claude-AAAA-MM-JJ.json).
+     * Pas un tri du matin : jamais signalée « pas à jour ».
+     */
+    const val BOITE_CLAUDE = "claude"
     fun prefixeSynthese(boite: String) = "synthese-$boite-"
 
     const val FICHIER_RETOURS = "retours.json"

@@ -255,7 +255,8 @@ fun EcranAujourdhui(
 
 @Composable
 private fun EnTete(vue: VueTableau) {
-    val perimes = vue.passages.filter { it.perime }
+    val tris = vue.passages.filter { it.estUnTri }
+    val perimes = tris.filter { it.perime }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) {
         Text(
             formatDate.format(LocalDate.now()).replaceFirstChar { it.uppercase() },
@@ -263,9 +264,9 @@ private fun EnTete(vue: VueTableau) {
             fontWeight = FontWeight.Bold,
         )
         val texte = when {
-            vue.passages.isEmpty() -> "Aucune synthèse reçue : touche Actualiser."
+            tris.isEmpty() -> "Aucune synthèse reçue : touche Actualiser."
             perimes.isNotEmpty() -> "Tri " + perimes.joinToString(" et ") { AppViewModel.nomBoite(it.boite) } + " pas à jour"
-            else -> "Mis à jour " + dateHeureLisible(vue.passages.mapNotNull { it.genereLe }.maxOrNull())
+            else -> "Mis à jour " + dateHeureLisible(tris.mapNotNull { it.genereLe }.maxOrNull())
         }
         Text(
             texte,
