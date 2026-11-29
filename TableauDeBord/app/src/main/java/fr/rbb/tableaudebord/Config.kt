@@ -19,8 +19,8 @@ object Config {
      * Le jeton de chaque tâche se colle dans l'appli (menu ⋮) ; il n'est jamais dans le code.
      */
     val TRIS = linkedMapOf(
+        // Ce tri traite aussi la boîte laposte.net relayée par l'appli (l'ancien tri La Poste sur le PC est arrêté).
         "gmail" to "trig_01K2wqqyQ1tFpe8EbN8BzKXS",
-        "laposte" to "trig_01StU2kV64dyJ9TE3J4u5TrX",
     )
 
     /** Pas de nouveau lancement d'un tri moins de 10 minutes après le précédent. */
