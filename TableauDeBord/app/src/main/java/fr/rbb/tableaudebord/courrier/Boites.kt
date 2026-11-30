@@ -105,6 +105,7 @@ class Boites(private val context: Context, private val coffre: Coffre) {
         MemoirePrefs(context, BOITE).effacer()
         relais = null
         WorkManager.getInstance(context).cancelUniqueWork(TRAVAIL)
+        fr.rbb.tableaudebord.notif.Reveils.annuler(context, fr.rbb.tableaudebord.notif.Reveils.RELEVE)
     }
 
     /** Test avec le mot de passe saisi (ou celui enregistré). */
@@ -158,16 +159,10 @@ class Boites(private val context: Context, private val coffre: Coffre) {
         const val LANCER_TRIS = "lancer_tris"
 
         /** Relève chaque matin vers 6h05, avant le tri de 6h42 (Android peut décaler un peu). */
+        /** Relève vers 6h05, avant le tri de Claude (alarme Android : l'heure ne dérive pas). */
         fun planifier(context: Context) {
-            val maintenant = LocalDateTime.now()
-            var cible = maintenant.toLocalDate().atTime(LocalTime.of(6, 5))
-            if (!cible.isAfter(maintenant)) cible = cible.plusDays(1)
-            val delai = Duration.between(maintenant, cible).toMinutes()
-            val req = PeriodicWorkRequestBuilder<ReleveDuMatin>(24, TimeUnit.HOURS, 30, TimeUnit.MINUTES)
-                .setInitialDelay(delai, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(TRAVAIL, ExistingPeriodicWorkPolicy.UPDATE, req)
+            WorkManager.getInstance(context).cancelUniqueWork(TRAVAIL) // ancienne tâche périodique
+            fr.rbb.tableaudebord.notif.Reveils.armer(context, fr.rbb.tableaudebord.notif.Reveils.RELEVE)
         }
     }
 }

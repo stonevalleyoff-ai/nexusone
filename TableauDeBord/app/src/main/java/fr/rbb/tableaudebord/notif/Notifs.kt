@@ -41,6 +41,11 @@ class ReglagesNotifs(context: Context) {
         get() = prefs.getBoolean("releve", true)
         set(v) = prefs.edit().putBoolean("releve", v).apply()
 
+    /** Date (AAAA-MM-JJ) du dernier résumé du matin envoyé : un seul par jour. */
+    var resumeEnvoyeLe: String?
+        get() = prefs.getString("resume_envoye_le", null)
+        set(v) = prefs.edit().putString("resume_envoye_le", v).apply()
+
     var permissionDemandee: Boolean
         get() = prefs.getBoolean("permission_demandee", false)
         set(v) = prefs.edit().putBoolean("permission_demandee", v).apply()

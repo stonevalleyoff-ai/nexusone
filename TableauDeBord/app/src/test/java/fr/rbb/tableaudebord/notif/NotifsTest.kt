@@ -68,4 +68,15 @@ class NotifsTest {
         assertTrue(l.any { it == "💡 Regrouper les assurances" })
         assertFalse(l.any { it.contains("Plus tard") })
     }
+
+    @Test
+    fun reveilAHeureFixeQuelleQueSoitLOuverture() {
+        val h = java.time.LocalTime.of(7, 20)
+        val soir = java.time.LocalDateTime.of(2026, 11, 29, 23, 5)
+        assertEquals(java.time.LocalDateTime.of(2026, 11, 30, 7, 20), Reveils.prochain(h, soir))
+        val matinTot = java.time.LocalDateTime.of(2026, 11, 30, 6, 0)
+        assertEquals(java.time.LocalDateTime.of(2026, 11, 30, 7, 20), Reveils.prochain(h, matinTot))
+        val pile = java.time.LocalDateTime.of(2026, 11, 30, 7, 20)
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 1, 7, 20), Reveils.prochain(h, pile))
+    }
 }
