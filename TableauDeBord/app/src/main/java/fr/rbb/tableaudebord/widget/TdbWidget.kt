@@ -32,19 +32,21 @@ import fr.rbb.tableaudebord.ui.joursRestants
 class TdbWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val vue = (context.applicationContext as TdbApp).depot.vueMaintenant()
+        val app = context.applicationContext as TdbApp
+        val vue = app.depot.vueMaintenant()
+        val alertes = app.analyse.etat.value.nonLues.size
         val nombre = vue.aTraiter.size
         val prochaine = vue.echeances.firstOrNull { (joursRestants(it.first.jour) ?: -1) >= 0 }
         val ligneEcheance = prochaine?.let { "Prochaine échéance " + jourLisible(it.first.jour) } ?: "Aucune échéance à venir"
         provideContent {
             GlanceTheme {
-                Contenu(nombre, ligneEcheance)
+                Contenu(nombre, ligneEcheance, alertes)
             }
         }
     }
 
     @Composable
-    private fun Contenu(nombre: Int, ligneEcheance: String) {
+    private fun Contenu(nombre: Int, ligneEcheance: String, alertes: Int) {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -61,6 +63,12 @@ class TdbWidget : GlanceAppWidget() {
                 text = ligneEcheance,
                 style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
             )
+            if (alertes > 0) {
+                Text(
+                    text = "💶 $alertes alerte(s) finance",
+                    style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                )
+            }
         }
     }
 }

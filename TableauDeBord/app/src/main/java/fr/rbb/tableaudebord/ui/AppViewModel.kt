@@ -63,7 +63,14 @@ data class EtatDocuments(
     val aTrier: List<DriveFichier> = emptyList(),
     /** Envoi en cours : « 2 / 3 ». */
     val envoi: String? = null,
-)
+) {
+    /** Documents classés par thème (archivage hebdomadaire) plutôt que par mois. */
+    val enArchives: Boolean get() = pile.first().second == RACINE_ARCHIVES
+
+    companion object {
+        const val RACINE_ARCHIVES = "Archives"
+    }
+}
 
 data class ReglagesNotifsVue(
     val resume: Boolean,
@@ -136,10 +143,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun idTri(boite: String): String = lanceur.idTache(boite)
 
-    /** Consigne du tri à coller dans la tâche planifiée (null tant que les dossiers Drive ne sont pas prêts). */
-    suspend fun consigneTri(): String? {
+    /**
+     * Consignes à coller dans les tâches planifiées Claude : (tri quotidien, archivage hebdomadaire).
+     * null tant que les dossiers Drive ne sont pas prêts.
+     */
+    suspend fun consignes(): Pair<String, String>? {
         runCatching { Dossiers.assurer(api) }
-        return if (Dossiers.prets) fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj) else null
+        if (!Dossiers.prets) return null
+        return fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj) to
+            fr.rbb.tableaudebord.data.Consignes.archivage(Dossiers.tdb, Dossiers.pj)
     }
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
@@ -340,6 +352,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         try {
             viewModelScope.launch { runCatching { app.tempo.rafraichir() } }
             val bilan = depot.synchroniser(api)
+            // Analyse des relevés et journal des archives (écrits par Claude) : jamais bloquants.
+            runCatching { app.analyse.synchroniser(api) }
+            runCatching { app.archives.synchroniser(api) }
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
             // Boîte La Poste : toute la relève (et le lancement des tris) se fait en arrière-plan.
             if (app.boites.laposte != null) {
@@ -503,6 +518,66 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _docs.value = _docs.value.copy(chargement = false, erreur = messageErreur(e))
             }
         }
+    }
+
+    // ---------- Archives (classement hebdomadaire par thème) ----------
+
+    val archives: StateFlow<fr.rbb.tableaudebord.data.EtatArchives> = app.archives.etat
+
+    private val _themes = MutableStateFlow<List<String>>(emptyList())
+    val themes: StateFlow<List<String>> = _themes.asStateFlow()
+
+    /** Documents : par mois (pièces jointes) ou par thème (archives), éventuellement dans un sous-dossier. */
+    fun afficherArchives(oui: Boolean, sousDossier: String? = null) {
+        if (!oui) {
+            _docs.value = _docs.value.copy(pile = listOf(Config.DOSSIER_PIECES_JOINTES to "Pièces jointes"), recherche = "")
+            chargerDossierCourant()
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val id = app.archives.dossier(api)
+                if (id == null) {
+                    _docs.value = _docs.value.copy(
+                        erreur = "Pas encore d'archives : Claude les crée au premier archivage de la semaine.",
+                    )
+                    return@launch
+                }
+                var pile = listOf(id to EtatDocuments.RACINE_ARCHIVES)
+                if (sousDossier != null) {
+                    api.enfants(id).firstOrNull { it.estDossier && it.name == sousDossier }?.let { pile = pile + (it.id to it.name) }
+                }
+                _docs.value = _docs.value.copy(pile = pile, recherche = "")
+                chargerDossierCourant()
+            } catch (e: Exception) {
+                _docs.value = _docs.value.copy(erreur = messageErreur(e))
+            }
+        }
+    }
+
+    fun chargerThemes() {
+        viewModelScope.launch { _themes.value = runCatching { app.archives.themes(api) }.getOrDefault(emptyList()) }
+    }
+
+    fun reclasser(f: DriveFichier, vers: String) {
+        app.archives.reclasser(f.id, f.name, vers)
+        envoyerArchives()
+    }
+
+    fun annulerClassement(d: fr.rbb.tableaudebord.data.Deplacement) {
+        app.archives.annuler(d)
+        envoyerArchives()
+    }
+
+    fun retirerCorrection(c: fr.rbb.tableaudebord.data.Correction) {
+        app.archives.retirer(c)
+        envoyerArchives()
+    }
+
+    /** Envoie tout de suite les corrections si on est connecté (sinon à la prochaine synchro). */
+    private fun envoyerArchives() {
+        if (auth.jeton == null) return
+        viewModelScope.launch { runCatching { app.archives.synchroniser(api) } }
     }
 
     fun ouvrirDossier(f: DriveFichier) {

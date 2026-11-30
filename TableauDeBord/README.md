@@ -173,6 +173,44 @@ Les données sont dans une base chiffrée à part (`finance.db`, même clé que 
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
+## Analyse des relevés bancaires (Finance → Analyse)
+
+- **Import :** bouton *Importer un relevé* (onglet Finance → Analyse), ou depuis n'importe quelle appli : Partager →
+  *Importer un relevé*. Formats acceptés : CSV, PDF, Excel, OFX ou QIF, de n'importe quelle banque, plusieurs à la
+  fois, 20 Mo au plus.
+- **Dépôt dans Drive :** l'appli devine la banque et le mois d'après le nom du fichier, et on peut les corriger avant
+  l'envoi. Le relevé part tel quel dans `Tableau de bord/Finance/Relevés/banque_AAAA-MM.ext`, avec un fichier
+  `….meta.json` (banque, compte, mois, format). L'appli ne lit pas les relevés : elle les transporte.
+- **Analyse par Claude :** au tri du matin (étape « Relevés bancaires »), Claude lit les nouveaux relevés et écrit
+  `Finance/analyse.json`. Le format est versionné par `schema_version` (1) ; il est décrit dans `data/Consignes.kt`
+  et lu par `data/AnalyseFinance.kt`. Il contient :
+  - les prélèvements récurrents, avec leur historique mois par mois ;
+  - les alertes : hausse, nouveau, inattendu, illisible ;
+  - les conseils, avec une économie estimée ;
+  - la synthèse mensuelle par catégorie.
+- **Affichage :**
+  - Onglet Analyse : alertes (Vu / Ignorer), conseils, prélèvements avec mini-courbe, synthèse du mois et historique.
+  - Page Aujourd'hui : les alertes non lues et un conseil.
+  - Ailleurs : une ligne dans le widget et une dans le résumé du matin.
+- **Alertes vues ou ignorées :** leur état est gardé sur le téléphone et dans `Finance/alertes_etat.json`, pour que
+  Claude ne recrée pas une alerte ignorée.
+- **Données bancaires :** l'analyse est gardée chiffrée sur le téléphone (Keystore). Rien ne sort du Drive de
+  l'utilisateur, et l'appli n'a aucun identifiant bancaire.
+
+## Archivage hebdomadaire (Documents → Archives par thème)
+
+- **Classement :** une tâche planifiée Claude, chaque dimanche matin, classe les pièces jointes rangées par mois dans
+  `Tableau de bord/Archives/<Thème>/<Sous-thème>/`. Elle les renomme `AAAA-MM-JJ_Émetteur_Objet.ext`. Sa consigne est
+  dans *Consignes pour Claude… → Archivage*.
+- **Thèmes :** ils sont dans `Archives/themes.json`, qu'on peut modifier à la main. Claude crée un nouveau thème si
+  besoin.
+- **Documents incertains :** ils vont dans `Archives/À classer` et sont signalés sur la page Aujourd'hui.
+- **Journal :** `Archives/archives_journal.json` garde les déplacements.
+- **Dans l'appli :** Documents → *Archives par thème* montre l'arborescence et les derniers classements.
+  - *Annuler* remet un fichier à sa place ; il ne sera plus classé automatiquement.
+  - *Reclasser* choisit un autre dossier.
+  - Ces corrections partent dans `archives_corrections.json` et sont appliquées au prochain archivage.
+
 ## Deuxième appli : « Tableau de bord 2 »
 
 Le même code compile deux applis (variantes Gradle `romain` et `deux`) : `app-romain-release.apk`

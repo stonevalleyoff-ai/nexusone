@@ -47,6 +47,9 @@ import fr.rbb.tableaudebord.model.Conseil
 import fr.rbb.tableaudebord.model.DocumentLie
 import fr.rbb.tableaudebord.net.EvenementAgenda
 import fr.rbb.tableaudebord.ui.AppViewModel
+import fr.rbb.tableaudebord.data.AlerteFinance
+import fr.rbb.tableaudebord.data.ConseilFinance
+import fr.rbb.tableaudebord.data.StatutsAlerte
 import fr.rbb.tableaudebord.ui.dateHeureLisible
 import fr.rbb.tableaudebord.ui.heureLisible
 import fr.rbb.tableaudebord.ui.jourLisible
@@ -81,7 +84,18 @@ private sealed class Entree(val groupe: Groupe, val rang: Int, val tri: String, 
     class Tempo(val couleur: fr.rbb.tableaudebord.tempo.Couleur, g: Groupe, val restants: Int?) :
         Entree(g, 1, "", "tempo" + g.name)
     class Avis(val c: Conseil, val boite: String) : Entree(Groupe.Aujourdhui, 5, "", "c" + (c.id ?: c.titre))
+    class AlerteFin(val a: AlerteFinance) : Entree(Groupe.Aujourdhui, 2, a.date?.let { "~" + it } ?: "~", "af" + a.cle)
+    class AutresAlertes(val n: Int) : Entree(Groupe.Aujourdhui, 2, "~~", "af+")
+    class ConseilFin(val c: ConseilFinance) : Entree(Groupe.Aujourdhui, 5, "~", "cf" + (c.id ?: c.titre))
+    class AClasserDocs(val n: Int) : Entree(Groupe.Aujourdhui, 4, "~", "aclasser")
 }
+
+/** Ce que l'analyse des relevés et l'archivage ajoutent au fil. */
+data class FilFinance(
+    val alertes: List<AlerteFinance> = emptyList(),
+    val conseils: List<ConseilFinance> = emptyList(),
+    val aClasser: Int = 0,
+)
 
 private fun groupeDuJour(jour: String?): Groupe? {
     val n = joursRestants(jour) ?: return null
@@ -98,6 +112,7 @@ private fun construireFil(
     agenda: List<EvenementAgenda>?,
     finance: BilanMois?,
     tempo: fr.rbb.tableaudebord.tempo.EtatTempo?,
+    extra: FilFinance = FilFinance(),
 ): List<Entree> {
     val fil = mutableListOf<Entree>()
 
@@ -150,6 +165,12 @@ private fun construireFil(
 
     finance?.let { fil += Entree.Finance(it) }
 
+    // Alertes de l'analyse des relevés (non lues), un conseil d'économie, documents à classer.
+    extra.alertes.take(3).forEach { fil += Entree.AlerteFin(it) }
+    if (extra.alertes.size > 3) fil += Entree.AutresAlertes(extra.alertes.size - 3)
+    extra.conseils.firstOrNull()?.let { fil += Entree.ConseilFin(it) }
+    if (extra.aClasser > 0) fil += Entree.AClasserDocs(extra.aClasser)
+
     vue.conseils.take(2).forEach { (c, b) -> fil += Entree.Avis(c, b) }
 
     return fil.sortedWith(compareBy<Entree>({ it.groupe.ordinal }, { it.rang }, { it.tri }))
@@ -167,9 +188,13 @@ fun EcranAujourdhui(
     versFinance: () -> Unit,
     ouvrirDocument: (driveId: String, titre: String) -> Unit,
     poser: (boite: String?, texte: String) -> Unit,
+    extra: FilFinance = FilFinance(),
+    versAnalyse: () -> Unit = versFinance,
+    versArchives: () -> Unit = {},
+    marquerAlerte: (AlerteFinance, String?) -> Unit = { _, _ -> },
 ) {
     val contexte = LocalContext.current
-    val fil = remember(vue, agenda, finance, tempo) { construireFil(vue, agenda, finance, tempo) }
+    val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
     var demander by remember { mutableStateOf(false) }
     val sansDate = fil.count { it.groupe == Groupe.SansDate }
 
@@ -211,6 +236,35 @@ fun EcranAujourdhui(
                     )
                     is Entree.Finance -> LigneFinance(e.b, versFinance)
                     is Entree.Avis -> LigneConseil(e)
+                    is Entree.AlerteFin -> Ligne(
+                        icone = iconeAlerte(e.a.type),
+                        titre = e.a.libelle + (e.a.montant?.let { " · " + formatEuro.format(it) } ?: ""),
+                        detail = listOfNotNull(e.a.message, "Finance").joinToString(" · "),
+                        couleurTitre = if (e.a.type == "hausse" || e.a.type == "inattendu") RougeUrgent else Color.Unspecified,
+                        onClick = versAnalyse,
+                        suite = {
+                            Row {
+                                TextButton(onClick = { marquerAlerte(e.a, StatutsAlerte.VUE) }) { Text("Vu") }
+                                TextButton(onClick = { marquerAlerte(e.a, StatutsAlerte.IGNOREE) }) { Text("Ignorer") }
+                            }
+                        },
+                    )
+                    is Entree.AutresAlertes -> Lien("${e.n} autre(s) alerte(s) finance →", versAnalyse)
+                    is Entree.ConseilFin -> Ligne(
+                        icone = "💡",
+                        titre = e.c.titre,
+                        detail = listOfNotNull(
+                            e.c.economieEstimee?.takeIf { it > 0 }?.let { "jusqu'à " + formatEuro.format(it) + " par an" },
+                            "Conseil finance",
+                        ).joinToString(" · "),
+                        onClick = versAnalyse,
+                    )
+                    is Entree.AClasserDocs -> Ligne(
+                        icone = "📂",
+                        titre = "${e.n} document(s) à classer",
+                        detail = "Claude n'a pas su les archiver : choisis leur dossier",
+                        onClick = versArchives,
+                    )
                     is Entree.Tempo -> Ligne(
                         icone = e.couleur.pastille,
                         titre = "Jour ${e.couleur.nom.uppercase()} Tempo",

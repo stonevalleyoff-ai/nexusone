@@ -86,6 +86,8 @@ private const val ROUTE_EXPEDITEURS = "expediteurs"
 class MainActivity : FragmentActivity() {
 
     private val vm: AppViewModel by viewModels()
+    /** Le même que celui de l'onglet Finance (même propriétaire : l'activité). */
+    private val vmFinance: FinanceViewModel by viewModels()
     private var deverrouille by mutableStateOf(false)
     private var quitteA = 0L
     private var premiereSynchroFaite = false
@@ -134,7 +136,10 @@ class MainActivity : FragmentActivity() {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> emptyList()
         }
-        if (uris.isNotEmpty()) vm.preparerDepot(uris)
+        if (uris.isEmpty()) return
+        // Même écran, deux entrées dans « Partager » : relevé bancaire ou dépôt pour Claude.
+        if (intent?.component?.className?.endsWith(".ImporterReleve") == true) vmFinance.preparerImport(uris)
+        else vm.preparerDepot(uris)
     }
 
     private fun surDeverrouillage() {
@@ -179,6 +184,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
     val vmFinance: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val tris by vm.tris.collectAsStateWithLifecycle()
+    val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
+    val etatArchives by vm.archives.collectAsStateWithLifecycle()
+    val themes by vm.themes.collectAsStateWithLifecycle()
     val jetons by vm.jetons.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var reglagesTris by remember { mutableStateOf(false) }
@@ -223,6 +231,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         )
     }
 
+    // Relevés partagés depuis une autre appli : on ouvre Finance → Analyse pour confirmer.
+    val relevesAImporter by vmFinance.aImporter.collectAsStateWithLifecycle()
+    val relevesRefuses by vmFinance.refuses.collectAsStateWithLifecycle()
+    LaunchedEffect(relevesAImporter.isNotEmpty() || relevesRefuses.isNotEmpty()) {
+        if ((relevesAImporter.isNotEmpty() || relevesRefuses.isNotEmpty()) && nav.currentDestination?.route != Onglet.Finance.route) {
+            nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+        }
+    }
     // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
     LaunchedEffect(aDeposer.isNotEmpty()) {
         if (aDeposer.isNotEmpty() && nav.currentDestination?.route != Onglet.Documents.route) {
@@ -388,6 +404,20 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         }
                     },
                     poser = vm::poserQuestion,
+                    extra = fr.rbb.tableaudebord.ui.screens.FilFinance(
+                        alertes = analyseFin.nonLues,
+                        conseils = analyseFin.analyse?.conseils.orEmpty(),
+                        aClasser = etatArchives.journal?.aClasser?.size ?: 0,
+                    ),
+                    versAnalyse = {
+                        vmFinance.ouvrirAnalyse()
+                        nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+                    },
+                    versArchives = {
+                        vm.afficherArchives(true, fr.rbb.tableaudebord.data.DepotArchives.NOM_A_CLASSER)
+                        nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
+                    },
+                    marquerAlerte = vmFinance::marquerAlerte,
                 )
             }
             composable(ROUTE_EXPEDITEURS) {
@@ -414,6 +444,13 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     deposer = vm::deposer,
                     retirerDuDepot = vm::retirerDuDepot,
                     annulerDepot = vm::annulerDepot,
+                    archives = etatArchives,
+                    afficherArchives = { vm.afficherArchives(it) },
+                    themes = themes,
+                    chargerThemes = vm::chargerThemes,
+                    reclasser = vm::reclasser,
+                    annulerClassement = vm::annulerClassement,
+                    retirerCorrection = vm::retirerCorrection,
                 )
             }
             composable(Onglet.Finance.route) {
@@ -506,16 +543,18 @@ private fun DialogueTris(
     )
 }
 
-/** Consigne à coller dans la tâche planifiée Claude du tri du matin, avec les dossiers Drive de cette appli. */
+/** Consignes à coller dans les tâches planifiées Claude (tri du matin, archivage de la semaine), avec les dossiers Drive de cette appli. */
 @Composable
 private fun DialogueConsignes(vm: AppViewModel, fermer: () -> Unit) {
     val contexte = LocalContext.current
-    var texte by remember { mutableStateOf<String?>(null) }
+    var textes by remember { mutableStateOf<Pair<String, String>?>(null) }
     var echec by remember { mutableStateOf(false) }
+    var archivage by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        texte = vm.consigneTri()
-        echec = texte == null
+        textes = vm.consignes()
+        echec = textes == null
     }
+    val texte = textes?.let { if (archivage) it.second else it.first }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = fermer,
         title = { Text("Consignes pour Claude") },
@@ -524,15 +563,21 @@ private fun DialogueConsignes(vm: AppViewModel, fermer: () -> Unit) {
                 Modifier.defilement(),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
             ) {
+                androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(selected = !archivage, onClick = { archivage = false }, label = { Text("Tri du matin") })
+                    androidx.compose.material3.FilterChip(selected = archivage, onClick = { archivage = true }, label = { Text("Archivage") })
+                }
                 Text(
-                    "Sur claude.ai/code/routines (avec les connecteurs Gmail, Google Drive et Google Calendar) : " +
-                        "Nouvelle tâche, tous les jours à 6h42, puis colle ce texte comme consigne. " +
-                        "Ensuite menu ⋮ → Tris de Claude… pour le jeton et l'adresse de lancement.",
+                    "Sur claude.ai/code/routines (avec les connecteurs Gmail, Google Drive et Google Calendar) : Nouvelle tâche, " +
+                        (if (archivage) "toutes les semaines (par exemple le dimanche vers 10h), "
+                        else "tous les jours à 6h42, ") +
+                        "puis colle ce texte comme consigne." +
+                        (if (archivage) "" else " Ensuite menu ⋮ → Tris de Claude… pour le jeton et l'adresse de lancement."),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 when {
                     texte != null -> Text(
-                        texte!!,
+                        texte,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp),
@@ -547,7 +592,7 @@ private fun DialogueConsignes(vm: AppViewModel, fermer: () -> Unit) {
                 enabled = texte != null,
                 onClick = {
                     val cb = contexte.getSystemService(android.content.ClipboardManager::class.java)
-                    cb.setPrimaryClip(android.content.ClipData.newPlainText("Consigne du tri", texte))
+                    cb.setPrimaryClip(android.content.ClipData.newPlainText("Consigne", texte))
                     android.widget.Toast.makeText(contexte, "Consigne copiée", android.widget.Toast.LENGTH_SHORT).show()
                 },
             ) { Text("Copier") }

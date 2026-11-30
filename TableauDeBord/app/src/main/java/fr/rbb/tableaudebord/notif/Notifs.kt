@@ -105,7 +105,12 @@ object Notifs {
     // ---------------------------------------------------------------------------
 
     /** Lignes du résumé : retards, tâches du jour, rendez-vous, échéances de demain, Tempo, conseil. */
-    fun lignesResume(vue: VueTableau, agenda: List<EvenementAgenda>, tempo: EtatTempo?): List<String> {
+    fun lignesResume(
+        vue: VueTableau,
+        agenda: List<EvenementAgenda>,
+        tempo: EtatTempo?,
+        alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
+    ): List<String> {
         val l = mutableListOf<String>()
         val aTraiter = vue.aTraiter
         aTraiter.filter { (joursRestants(it.echeanceEffective) ?: 1) < 0 }.take(3).forEach {
@@ -125,12 +130,22 @@ object Notifs {
                 l += "⚡ Tempo : aujourd'hui ${auj.pastille} ${auj.nom}" + if (dem != Couleur.INCONNUE) ", demain ${dem.pastille} ${dem.nom}" else ""
             }
         }
+        alertesFinance.firstOrNull()?.let { a ->
+            l += "💶 " + (if (alertesFinance.size > 1) "${alertesFinance.size} alertes finance, dont : " else "Finance : ") + a.libelle +
+                (a.message?.let { " — $it" } ?: "")
+        }
         vue.conseils.firstOrNull()?.let { (c, _) -> l += "💡 ${c.titre}" }
         return l
     }
 
-    fun envoyerResume(context: Context, vue: VueTableau, agenda: List<EvenementAgenda>, tempo: EtatTempo?) {
-        val lignes = lignesResume(vue, agenda, tempo)
+    fun envoyerResume(
+        context: Context,
+        vue: VueTableau,
+        agenda: List<EvenementAgenda>,
+        tempo: EtatTempo?,
+        alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
+    ) {
+        val lignes = lignesResume(vue, agenda, tempo, alertesFinance)
         val nbTaches = vue.aTraiter.count { (joursRestants(it.echeanceEffective) ?: 1) <= 0 }
         val nbRdv = agenda.count { (it.start?.dateHeure?.take(10) ?: it.start?.date) == LocalDate.now().toString() }
         val titre = "Ta journée · " + formatJour.format(LocalDate.now())

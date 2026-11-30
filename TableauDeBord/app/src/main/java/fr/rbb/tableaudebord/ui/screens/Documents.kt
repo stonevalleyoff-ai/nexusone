@@ -56,6 +56,15 @@ import fr.rbb.tableaudebord.ui.jourLisible
 import fr.rbb.tableaudebord.ui.ouvrirAvecAutreAppli
 import fr.rbb.tableaudebord.ui.partager
 import java.io.File
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import fr.rbb.tableaudebord.data.EtatArchives
+import fr.rbb.tableaudebord.data.Deplacement
+import fr.rbb.tableaudebord.data.Correction
 
 @Composable
 fun EcranDocuments(
@@ -70,9 +79,20 @@ fun EcranDocuments(
     deposer: (note: String) -> Unit,
     retirerDuDepot: (Depot.FichierADeposer) -> Unit,
     annulerDepot: () -> Unit,
+    archives: EtatArchives = EtatArchives(),
+    afficherArchives: (Boolean) -> Unit = {},
+    themes: List<String> = emptyList(),
+    chargerThemes: () -> Unit = {},
+    reclasser: (DriveFichier, String) -> Unit = { _, _ -> },
+    annulerClassement: (Deplacement) -> Unit = {},
+    retirerCorrection: (Correction) -> Unit = {},
 ) {
     val contexte = LocalContext.current
     var saisie by remember(etat.recherche) { mutableStateOf(etat.recherche) }
+    var aReclasser by remember { mutableStateOf<DriveFichier?>(null) }
+    aReclasser?.let { f ->
+        DialogueReclasser(f, themes, chargerThemes, fermer = { aReclasser = null }, valider = { reclasser(f, it); aReclasser = null })
+    }
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { preparerDepot(it) }
     val racine = etat.pile.size == 1 && etat.recherche.isEmpty()
 
@@ -92,6 +112,11 @@ fun EcranDocuments(
             keyboardActions = KeyboardActions(onSearch = { chercher(saisie) }),
         )
 
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !etat.enArchives, onClick = { if (etat.enArchives) afficherArchives(false) }, label = { Text("Par mois") })
+            FilterChip(selected = etat.enArchives, onClick = { if (!etat.enArchives) afficherArchives(true) }, label = { Text("Archives par thème") })
+        }
+
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (etat.pile.size > 1 || etat.recherche.isNotEmpty()) {
                 IconButton(onClick = { saisie = ""; remonter() }) {
@@ -106,7 +131,7 @@ fun EcranDocuments(
             )
         }
 
-        if (racine) {
+        if (racine && !etat.enArchives) {
             FilledTonalButton(
                 onClick = { choisir.launch(arrayOf("*/*")) },
                 enabled = etat.envoi == null,
@@ -133,7 +158,42 @@ fun EcranDocuments(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (racine && etat.aTrier.isNotEmpty()) {
+            if (racine && etat.enArchives) {
+                if (archives.enAttente.isNotEmpty()) {
+                    item { TitreListe("Corrections en attente (${archives.enAttente.size})", "Appliquées par Claude au prochain archivage.") }
+                    items(archives.enAttente, key = { "c" + it.id }) { c ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                c.titre + " → " + c.vers.removePrefix("Archives/") + if (c.annulation) " (annulation)" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { retirerCorrection(c) }) { Text("Retirer") }
+                        }
+                    }
+                }
+                val derniers = archives.derniers.filter { !it.annulation }.take(8)
+                if (derniers.isNotEmpty()) {
+                    item { TitreListe("Derniers classements", archives.journal?.majLe?.let { "Archivage du " + jourLisible(it) }) }
+                    items(derniers, key = { "j" + it.id + it.le }) { d ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.titre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "→ " + d.vers.removePrefix("Archives/") + " · " + jourLisible(d.le),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (d.de != null && archives.enAttentePour(d.id) == null) {
+                                TextButton(onClick = { annulerClassement(d) }) { Text("Annuler") }
+                            }
+                        }
+                    }
+                }
+                item { TitreListe("Dossiers", null) }
+            }
+            if (racine && !etat.enArchives && etat.aTrier.isNotEmpty()) {
                 item {
                     Text(
                         "À trier par Claude (${etat.aTrier.size})",
@@ -187,6 +247,8 @@ fun EcranDocuments(
                         }
                     },
                     partager = { telecharger(f) { fichier -> partager(contexte, fichier, f.name) } },
+                    reclasser = if (etat.enArchives && !f.estDossier) ({ aReclasser = f }) else null,
+                    note = archives.enAttentePour(f.id)?.let { "→ " + it.vers.removePrefix("Archives/") + " au prochain archivage" },
                 )
             }
         }
@@ -194,7 +256,13 @@ fun EcranDocuments(
 }
 
 @Composable
-private fun LigneFichier(f: DriveFichier, ouvrir: () -> Unit, partager: () -> Unit) {
+private fun LigneFichier(
+    f: DriveFichier,
+    ouvrir: () -> Unit,
+    partager: () -> Unit,
+    reclasser: (() -> Unit)? = null,
+    note: String? = null,
+) {
     Card(Modifier.fillMaxWidth().clickable(onClick = ouvrir)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -211,6 +279,10 @@ private fun LigneFichier(f: DriveFichier, ouvrir: () -> Unit, partager: () -> Un
                 f.modifiedTime?.let {
                     Text("Modifié " + jourLisible(it), style = MaterialTheme.typography.bodySmall)
                 }
+                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            }
+            if (reclasser != null) {
+                IconButton(onClick = reclasser) { Icon(Icons.Outlined.DriveFileMove, contentDescription = "Reclasser") }
             }
             if (!f.estDossier) {
                 IconButton(onClick = partager) { Icon(Icons.Outlined.Share, contentDescription = "Partager") }
@@ -267,4 +339,68 @@ private fun taille(octets: Long): String = when {
     octets >= 1_000_000 -> String.format(java.util.Locale.FRANCE, "%.1f Mo", octets / 1_000_000.0)
     octets >= 1_000 -> "${octets / 1_000} ko"
     else -> "$octets o"
+}
+
+@Composable
+private fun TitreListe(titre: String, sousTitre: String?) {
+    Column(Modifier.padding(top = 8.dp)) {
+        Text(titre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        sousTitre?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Choix du dossier d'archive : un thème de themes.json, ou un autre chemin « Thème/Sous-thème ». */
+@Composable
+private fun DialogueReclasser(
+    f: DriveFichier,
+    themes: List<String>,
+    chargerThemes: () -> Unit,
+    fermer: () -> Unit,
+    valider: (String) -> Unit,
+) {
+    LaunchedEffect(Unit) { chargerThemes() }
+    var choix by remember { mutableStateOf<String?>(null) }
+    var autre by remember { mutableStateOf("") }
+    val cible = autre.trim().trim('/').takeIf { it.isNotEmpty() }
+        ?.let { if (it.startsWith("Archives/")) it else "Archives/$it" } ?: choix
+    AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text("Reclasser") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(f.name, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Claude le déplacera au prochain archivage (chaque semaine).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                if (themes.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                themes.forEach { t ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { choix = t; autre = "" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choix == t && autre.isBlank(), onClick = { choix = t; autre = "" })
+                        Text(
+                            t.removePrefix("Archives/"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = if (t.count { it == '/' } > 1) 16.dp else 0.dp),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = autre,
+                    onValueChange = { autre = it },
+                    label = { Text("Autre dossier (Thème/Sous-thème)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { cible?.let(valider) }, enabled = cible != null) { Text("Reclasser") } },
+        dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } },
+    )
 }

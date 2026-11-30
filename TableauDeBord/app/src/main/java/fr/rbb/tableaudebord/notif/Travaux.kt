@@ -32,6 +32,7 @@ object Travaux {
         var agenda = emptyList<EvenementAgenda>()
         if (app.auth.autoriser(app) is GoogleAuth.Resultat.Ok) {
             runCatching { app.depot.synchroniser(app.api) }
+            runCatching { app.analyse.synchroniser(app.api) }
             agenda = runCatching {
                 val zone = ZoneId.systemDefault()
                 val debut = LocalDate.now().atStartOfDay(zone).toOffsetDateTime()
@@ -40,7 +41,7 @@ object Travaux {
             }.getOrDefault(emptyList())
         }
         val tempo = app.tempo.rafraichir()
-        Notifs.envoyerResume(app, app.depot.vueMaintenant(), agenda, tempo)
+        Notifs.envoyerResume(app, app.depot.vueMaintenant(), agenda, tempo, app.analyse.etat.value.nonLues)
         reglages.resumeEnvoyeLe = aujourdhui
     }
 }

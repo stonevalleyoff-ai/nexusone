@@ -25,6 +25,8 @@ class TdbApp : Application() {
     val boites: Boites by lazy { Boites(this, coffre) }
     val tempo: fr.rbb.tableaudebord.tempo.Tempo by lazy { fr.rbb.tableaudebord.tempo.Tempo(this) }
     val reglagesNotifs: fr.rbb.tableaudebord.notif.ReglagesNotifs by lazy { fr.rbb.tableaudebord.notif.ReglagesNotifs(this) }
+    val analyse: fr.rbb.tableaudebord.data.DepotAnalyse by lazy { fr.rbb.tableaudebord.data.DepotAnalyse(this, coffre) }
+    val archives: fr.rbb.tableaudebord.data.DepotArchives by lazy { fr.rbb.tableaudebord.data.DepotArchives(this) }
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
 
     override fun onCreate() {

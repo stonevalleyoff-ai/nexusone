@@ -120,6 +120,11 @@ fun EcranFinance(vm: FinanceViewModel) {
     val annee by vm.annee.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val importEnCours by vm.importEnCours.collectAsStateWithLifecycle()
+    val analyse by vm.analyse.collectAsStateWithLifecycle()
+    val aImporter by vm.aImporter.collectAsStateWithLifecycle()
+    val refuses by vm.refuses.collectAsStateWithLifecycle()
+    val envoiReleves by vm.envoiReleves.collectAsStateWithLifecycle()
+    val ongletDemande by vm.ongletDemande.collectAsStateWithLifecycle()
     var onglet by rememberSaveable { mutableStateOf(0) }
     val snack = remember { SnackbarHostState() }
 
@@ -129,21 +134,43 @@ fun EcranFinance(vm: FinanceViewModel) {
             vm.messageLu()
         }
     }
+    LaunchedEffect(ongletDemande) {
+        ongletDemande?.let { onglet = it; vm.ongletOuvert() }
+    }
+    if (aImporter.isNotEmpty() || refuses.isNotEmpty()) {
+        DialogueImportReleves(
+            releves = aImporter,
+            refuses = refuses,
+            modifier = vm::modifierImport,
+            retirer = vm::retirerImport,
+            envoyer = vm::importerReleves,
+            annuler = vm::annulerImport,
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         val e = etat
-        when {
-            e == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            e.vide -> Accueil(importEnCours, importer = vm::importer, commencer = { vm.preparer(mois, null) })
-            else -> Column(Modifier.fillMaxSize()) {
-                TabRow(selectedTabIndex = onglet) {
-                    listOf("Mois", "Année", "Prélèvements").forEachIndexed { i, t ->
+        if (e == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                val nonLues = analyse.nonLues.size
+                androidx.compose.material3.ScrollableTabRow(selectedTabIndex = onglet, edgePadding = 8.dp) {
+                    listOf("Mois", "Année", "Prélèvements", if (nonLues > 0) "Analyse ($nonLues)" else "Analyse").forEachIndexed { i, t ->
                         Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(t) })
                     }
                 }
-                when (onglet) {
-                    0 -> VueMois(e, mois, vm)
-                    1 -> VueAnnee(e, annee, vm, versMois = { m -> vm.allerAuMois(m); onglet = 0 })
+                when {
+                    onglet == FinanceViewModel.ONGLET_ANALYSE -> VueAnalyse(
+                        etat = analyse,
+                        envoi = envoiReleves,
+                        importer = vm::preparerImport,
+                        marquer = vm::marquerAlerte,
+                        toutVu = vm::toutVu,
+                    )
+                    e.vide -> Accueil(importEnCours, importer = vm::importer, commencer = { vm.preparer(mois, null) })
+                    onglet == 0 -> VueMois(e, mois, vm)
+                    onglet == 1 -> VueAnnee(e, annee, vm, versMois = { m -> vm.allerAuMois(m); onglet = 0 })
                     else -> VuePrelevements(e, importEnCours, vm::importer)
                 }
             }
