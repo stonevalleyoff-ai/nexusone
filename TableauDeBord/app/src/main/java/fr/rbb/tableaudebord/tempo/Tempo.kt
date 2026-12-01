@@ -110,6 +110,24 @@ class Tempo(context: Context) {
         }.getOrNull() ?: _etat.value
     }
 
+    /**
+     * Couleurs passées des saisons demandées (« 2025-2026 »…), date → couleur. Les saisons terminées sont gardées
+     * en cache ; la saison en cours est relue à chaque fois.
+     */
+    suspend fun historique(saisons: List<String>): Map<String, Couleur> = withContext(Dispatchers.IO) {
+        val enCours = fr.rbb.tableaudebord.data.Linky.saison(java.time.LocalDate.now())
+        val resultat = mutableMapOf<String, Couleur>()
+        for (s in saisons.distinct()) {
+            val cache = prefs.getString("saison_$s", null).takeIf { s != enCours }
+            val json = cache ?: lire("$BASE/joursTempo?periode%5B%5D=$s").also {
+                if (s != enCours) prefs.edit().putString("saison_$s", it).apply()
+            }
+            JsonTdb.decodeFromString(kotlinx.serialization.builtins.ListSerializer(JourApi.serializer()), json)
+                .forEach { resultat[it.dateJour] = Couleur.de(it.codeJour) }
+        }
+        resultat
+    }
+
     /** Pour ne notifier qu'une fois par jour Tempo. */
     fun dejaNotifie(jour: String): Boolean = prefs.getString("notifie", null) == jour
     fun marquerNotifie(jour: String) = prefs.edit().putString("notifie", jour).apply()

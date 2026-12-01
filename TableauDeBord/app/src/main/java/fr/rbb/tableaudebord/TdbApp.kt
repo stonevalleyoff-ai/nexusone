@@ -26,6 +26,8 @@ class TdbApp : Application() {
     val tempo: fr.rbb.tableaudebord.tempo.Tempo by lazy { fr.rbb.tableaudebord.tempo.Tempo(this) }
     val reglagesNotifs: fr.rbb.tableaudebord.notif.ReglagesNotifs by lazy { fr.rbb.tableaudebord.notif.ReglagesNotifs(this) }
     val analyse: fr.rbb.tableaudebord.data.DepotAnalyse by lazy { fr.rbb.tableaudebord.data.DepotAnalyse(this, coffre) }
+    val suivi: fr.rbb.tableaudebord.data.DepotSuivi by lazy { fr.rbb.tableaudebord.data.DepotSuivi(this, coffre) }
+    val energie: fr.rbb.tableaudebord.data.DepotEnergie by lazy { fr.rbb.tableaudebord.data.DepotEnergie(this, tempo) }
     val archives: fr.rbb.tableaudebord.data.DepotArchives by lazy { fr.rbb.tableaudebord.data.DepotArchives(this) }
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
 

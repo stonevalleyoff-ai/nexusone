@@ -77,6 +77,7 @@ data class ReglagesNotifsVue(
     /** "rouge_blanc", "rouge", "toujours" ou "aucune". */
     val tempo: String,
     val releve: Boolean,
+    val suivi: Boolean,
     /** Android autorise-t-il l'appli à afficher des notifications ? */
     val autorisees: Boolean,
 )
@@ -179,10 +180,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val notifs: StateFlow<ReglagesNotifsVue> = _notifs.asStateFlow()
 
     private fun lireReglagesNotifs() = app.reglagesNotifs.let {
-        ReglagesNotifsVue(it.resume, it.tempo, it.releve, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
+        ReglagesNotifsVue(it.resume, it.tempo, it.releve, it.suivi, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
     }
 
     fun rafraichirReglagesNotifs() {
+        _notifs.value = lireReglagesNotifs()
+    }
+
+    fun changerNotifSuivi(actif: Boolean) {
+        app.reglagesNotifs.suivi = actif
         _notifs.value = lireReglagesNotifs()
     }
 
@@ -355,6 +361,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // Analyse des relevés et journal des archives (écrits par Claude) : jamais bloquants.
             runCatching { app.analyse.synchroniser(api) }
             runCatching { app.archives.synchroniser(api) }
+            runCatching { app.suivi.synchroniser(api) }
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
             // Boîte La Poste : toute la relève (et le lancement des tris) se fait en arrière-plan.
             if (app.boites.laposte != null) {
@@ -518,6 +525,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _docs.value = _docs.value.copy(chargement = false, erreur = messageErreur(e))
             }
         }
+    }
+
+    // ---------- Suivi administratif (contrats, papiers, santé, colis, résiliations) ----------
+
+    val suiviAdmin: StateFlow<fr.rbb.tableaudebord.data.EtatSuiviVue> = app.suivi.etat
+
+    fun marquerSuivi(id: String, statut: String?) {
+        app.suivi.marquer(id, statut)
+        envoyerSuivi()
+    }
+
+    fun demanderResiliation(cible: String, organisme: String, motif: String?) {
+        app.suivi.demanderResiliation(cible, organisme, motif)
+        _synchro.value = _synchro.value.copy(message = "Demande enregistrée : Claude préparera la lettre en brouillon Gmail au prochain tri.")
+        envoyerSuivi()
+    }
+
+    fun annulerDemande(d: fr.rbb.tableaudebord.data.DemandeResiliation) {
+        app.suivi.annulerResiliation(d)
+        envoyerSuivi()
+    }
+
+    private fun envoyerSuivi() {
+        if (auth.jeton == null) return
+        viewModelScope.launch { runCatching { app.suivi.synchroniser(api) } }
     }
 
     // ---------- Archives (classement hebdomadaire par thème) ----------

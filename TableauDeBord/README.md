@@ -187,6 +187,21 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
 - **Données bancaires :** l'analyse est gardée chiffrée sur le téléphone (Keystore). Rien ne sort du Drive de
   l'utilisateur, et l'appli n'a aucun identifiant bancaire.
 
+## Suivi administratif (menu ⋮ → Suivi administratif)
+
+Claude tient à jour `Tableau de bord/suivi.json` : au tri du matin (mails et documents du jour), et à l'archivage du dimanche (passe complète ; la première fois, inventaire de tous les documents et de 18 mois de mails).
+- **Contrats** : échéance, préavis, date limite pour résilier avant reconduction (lois Chatel et Hamon), hausse de prix (rapprochée des relevés bancaires). Rappel un mois avant.
+- **Papiers** : carte d'identité, passeport, permis, carte grise, contrôle technique… Rappel à la date où lancer la démarche (3 mois avant pour CNI et passeport) ou 60 jours avant l'expiration.
+- **Santé** : ordonnances à renouveler (7 jours avant), remboursements de soins attendus puis signalés en retard après 21 jours sans décompte.
+- **Colis** : dernier jour de retour (3 jours avant), remboursement de retour en retard.
+- **Résiliation assistée** : depuis un contrat (Suivi) ou un prélèvement récurrent (Finance → Analyse), « Préparer la résiliation » ; au tri suivant, Claude écrit la lettre en **brouillon Gmail**, jamais envoyée.
+
+Les éléments à anticiper apparaissent dans Aujourd'hui, dans le résumé du matin et dans une notification « À anticiper » (une fois par élément). « Fait » / « Ignorer » sont envoyés à Claude via `demandes.json`. Le suivi (données de santé) est gardé chiffré sur le téléphone.
+
+## Énergie (Finance → Énergie)
+
+Import d'un export Linky (site Enedis, « Mes données », CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
+
 ## Archivage hebdomadaire (Documents → Archives par thème)
 
 - **Classement :** une tâche planifiée Claude, chaque dimanche matin, classe les pièces jointes rangées par mois dans

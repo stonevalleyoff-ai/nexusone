@@ -39,6 +39,7 @@ fun DialogueNotifications(
     changer: (resume: Boolean?, tempo: String?, releve: Boolean?) -> Unit,
     tester: () -> Unit,
     fermer: () -> Unit,
+    changerSuivi: (Boolean) -> Unit = {},
 ) {
     val contexte = LocalContext.current
     AlertDialog(
@@ -82,6 +83,12 @@ fun DialogueNotifications(
                         Text(nom, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                HorizontalDivider()
+                Interrupteur(
+                    "À anticiper",
+                    "Contrat à résilier avant sa reconduction (1 mois avant), papier à renouveler, ordonnance, dernier jour de retour d'un colis, remboursement en retard.",
+                    r.suivi,
+                ) { changerSuivi(it) }
                 HorizontalDivider()
                 Interrupteur(
                     "Problème de relève La Poste",

@@ -125,6 +125,15 @@ fun EcranFinance(vm: FinanceViewModel) {
     val refuses by vm.refuses.collectAsStateWithLifecycle()
     val envoiReleves by vm.envoiReleves.collectAsStateWithLifecycle()
     val ongletDemande by vm.ongletDemande.collectAsStateWithLifecycle()
+    val energie by vm.energie.collectAsStateWithLifecycle()
+    val suivi by vm.suivi.collectAsStateWithLifecycle()
+    var aResilier by remember { mutableStateOf<fr.rbb.tableaudebord.data.Recurrent?>(null) }
+    aResilier?.let { r ->
+        DialogueResiliation(r.libelle, fermer = { aResilier = null }, valider = { motif ->
+            vm.demanderResiliation("prel:" + r.libelle, r.libelle, motif)
+            aResilier = null
+        })
+    }
     var onglet by rememberSaveable { mutableStateOf(0) }
     val snack = remember { SnackbarHostState() }
 
@@ -156,7 +165,7 @@ fun EcranFinance(vm: FinanceViewModel) {
             Column(Modifier.fillMaxSize()) {
                 val nonLues = analyse.nonLues.size
                 androidx.compose.material3.ScrollableTabRow(selectedTabIndex = onglet, edgePadding = 8.dp) {
-                    listOf("Mois", "Année", "Prélèvements", if (nonLues > 0) "Analyse ($nonLues)" else "Analyse").forEachIndexed { i, t ->
+                    listOf("Mois", "Année", "Prélèvements", if (nonLues > 0) "Analyse ($nonLues)" else "Analyse", "Énergie").forEachIndexed { i, t ->
                         Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(t) })
                     }
                 }
@@ -167,6 +176,15 @@ fun EcranFinance(vm: FinanceViewModel) {
                         importer = vm::preparerImport,
                         marquer = vm::marquerAlerte,
                         toutVu = vm::toutVu,
+                        resilier = { aResilier = it },
+                        demandee = { r -> suivi.demandeEnCours("prel:" + r.libelle) != null },
+                    )
+                    onglet == FinanceViewModel.ONGLET_ENERGIE -> VueEnergie(
+                        etat = energie,
+                        importer = vm::importerLinky,
+                        recalculer = vm::recalculerEnergie,
+                        changerTarifs = vm::changerTarifs,
+                        effacer = vm::effacerEnergie,
                     )
                     e.vide -> Accueil(importEnCours, importer = vm::importer, commencer = { vm.preparer(mois, null) })
                     onglet == 0 -> VueMois(e, mois, vm)

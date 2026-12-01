@@ -82,6 +82,7 @@ private enum class Onglet(val route: String, val titre: String, val icone: Image
 
 /** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
 private const val ROUTE_EXPEDITEURS = "expediteurs"
+private const val ROUTE_SUIVI = "suivi"
 
 class MainActivity : FragmentActivity() {
 
@@ -186,6 +187,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
+    val etatSuivi by vm.suiviAdmin.collectAsStateWithLifecycle()
     val themes by vm.themes.collectAsStateWithLifecycle()
     val jetons by vm.jetons.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
@@ -228,6 +230,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             changer = { a, b, c -> vm.changerNotifs(a, b, c) },
             tester = vm::notificationTest,
             fermer = { reglageNotifs = false },
+            changerSuivi = vm::changerNotifSuivi,
         )
     }
 
@@ -307,6 +310,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     title = {
                         Text(
                             if (routeCourante == ROUTE_EXPEDITEURS) "Expéditeurs à prévenir"
+                            else if (routeCourante == ROUTE_SUIVI) "Suivi administratif"
                             else Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord",
                         )
                     },
@@ -317,6 +321,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Suivi administratif" + if (etatSuivi.rappels.isNotEmpty()) " (${etatSuivi.rappels.size})" else "") },
+                                    onClick = { menu = false; nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Tris de Claude…") },
                                     onClick = { menu = false; reglagesTris = true },
@@ -408,7 +416,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         alertes = analyseFin.nonLues,
                         conseils = analyseFin.analyse?.conseils.orEmpty(),
                         aClasser = etatArchives.journal?.aClasser?.size ?: 0,
+                        rappels = etatSuivi.rappels,
                     ),
+                    versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
                         nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
@@ -418,6 +428,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
                     },
                     marquerAlerte = vmFinance::marquerAlerte,
+                )
+            }
+            composable(ROUTE_SUIVI) {
+                fr.rbb.tableaudebord.ui.screens.EcranSuivi(
+                    etat = etatSuivi,
+                    marquer = vm::marquerSuivi,
+                    demanderResiliation = vm::demanderResiliation,
+                    annulerDemande = vm::annulerDemande,
                 )
             }
             composable(ROUTE_EXPEDITEURS) {

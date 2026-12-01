@@ -46,6 +46,11 @@ class ReglagesNotifs(context: Context) {
         get() = prefs.getString("resume_envoye_le", null)
         set(v) = prefs.edit().putString("resume_envoye_le", v).apply()
 
+    /** Rappels du suivi administratif (contrats, papiers, santé, colis). */
+    var suivi: Boolean
+        get() = prefs.getBoolean("suivi", true)
+        set(v) = prefs.edit().putBoolean("suivi", v).apply()
+
     var permissionDemandee: Boolean
         get() = prefs.getBoolean("permission_demandee", false)
         set(v) = prefs.edit().putBoolean("permission_demandee", v).apply()
@@ -55,10 +60,12 @@ object Notifs {
     const val CANAL_RESUME = "resume_du_matin"
     const val CANAL_TEMPO = "tempo"
     const val CANAL_RELEVE = "releve"
+    const val CANAL_SUIVI = "suivi"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
     private const val ID_RELEVE = 3
+    private const val ID_SUIVI = 4
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -74,6 +81,11 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_TEMPO, "Jours Tempo EDF", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Couleur Tempo du lendemain, dès sa publication (vers 11h)."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_SUIVI, "À anticiper", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Contrat à résilier avant reconduction, papier à renouveler, ordonnance, retour de colis, remboursement en retard."
             },
         )
         nm.createNotificationChannel(
@@ -110,6 +122,7 @@ object Notifs {
         agenda: List<EvenementAgenda>,
         tempo: EtatTempo?,
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
+        rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
     ): List<String> {
         val l = mutableListOf<String>()
         val aTraiter = vue.aTraiter
@@ -134,6 +147,9 @@ object Notifs {
             l += "💶 " + (if (alertesFinance.size > 1) "${alertesFinance.size} alertes finance, dont : " else "Finance : ") + a.libelle +
                 (a.message?.let { " — $it" } ?: "")
         }
+        rappels.firstOrNull()?.let { r ->
+            l += "📋 " + (if (rappels.size > 1) "${rappels.size} choses à anticiper, dont : " else "") + r.titre
+        }
         vue.conseils.firstOrNull()?.let { (c, _) -> l += "💡 ${c.titre}" }
         return l
     }
@@ -144,8 +160,9 @@ object Notifs {
         agenda: List<EvenementAgenda>,
         tempo: EtatTempo?,
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
+        rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
     ) {
-        val lignes = lignesResume(vue, agenda, tempo, alertesFinance)
+        val lignes = lignesResume(vue, agenda, tempo, alertesFinance, rappels)
         val nbTaches = vue.aTraiter.count { (joursRestants(it.echeanceEffective) ?: 1) <= 0 }
         val nbRdv = agenda.count { (it.start?.dateHeure?.take(10) ?: it.start?.date) == LocalDate.now().toString() }
         val titre = "Ta journée · " + formatJour.format(LocalDate.now())
@@ -222,6 +239,28 @@ object Notifs {
                 .setContentIntent(ouvrirAppli(context))
                 .setAutoCancel(true)
                 .setPriority(if (demain == Couleur.ROUGE) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT),
+        )
+    }
+
+    // ---------------------------------------------------------------------------
+    // Suivi administratif
+    // ---------------------------------------------------------------------------
+
+    fun envoyerRappelsSuivi(context: Context, rappels: List<fr.rbb.tableaudebord.data.RappelSuivi>) {
+        val titre = if (rappels.size == 1) rappels[0].categorie.icone + " " + rappels[0].titre else "📋 ${rappels.size} choses à anticiper"
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(titre)
+        rappels.take(6).forEach { style.addLine(it.categorie.icone + " " + it.titre + (it.date?.let { d -> " · " + jourLisible(d) } ?: "")) }
+        if (rappels.size > 6) style.addLine("… et ${rappels.size - 6} autre(s) : menu ⋮ → Suivi administratif")
+        envoyer(
+            context,
+            ID_SUIVI,
+            NotificationCompat.Builder(context, CANAL_SUIVI)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(if (rappels.size == 1) rappels[0].detail else rappels.joinToString(" · ") { it.titre })
+                .setStyle(if (rappels.size == 1) NotificationCompat.BigTextStyle().bigText(rappels[0].detail) else style)
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
         )
     }
 

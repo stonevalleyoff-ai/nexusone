@@ -48,6 +48,7 @@ import fr.rbb.tableaudebord.model.DocumentLie
 import fr.rbb.tableaudebord.net.EvenementAgenda
 import fr.rbb.tableaudebord.ui.AppViewModel
 import fr.rbb.tableaudebord.data.AlerteFinance
+import fr.rbb.tableaudebord.data.RappelSuivi
 import fr.rbb.tableaudebord.data.ConseilFinance
 import fr.rbb.tableaudebord.data.StatutsAlerte
 import fr.rbb.tableaudebord.ui.dateHeureLisible
@@ -88,6 +89,7 @@ private sealed class Entree(val groupe: Groupe, val rang: Int, val tri: String, 
     class AutresAlertes(val n: Int) : Entree(Groupe.Aujourdhui, 2, "~~", "af+")
     class ConseilFin(val c: ConseilFinance) : Entree(Groupe.Aujourdhui, 5, "~", "cf" + (c.id ?: c.titre))
     class AClasserDocs(val n: Int) : Entree(Groupe.Aujourdhui, 4, "~", "aclasser")
+    class Rappel(val r: RappelSuivi, g: Groupe) : Entree(g, 1, r.date ?: "", "rs" + r.id)
 }
 
 /** Ce que l'analyse des relevés et l'archivage ajoutent au fil. */
@@ -95,6 +97,7 @@ data class FilFinance(
     val alertes: List<AlerteFinance> = emptyList(),
     val conseils: List<ConseilFinance> = emptyList(),
     val aClasser: Int = 0,
+    val rappels: List<RappelSuivi> = emptyList(),
 )
 
 private fun groupeDuJour(jour: String?): Groupe? {
@@ -170,6 +173,8 @@ private fun construireFil(
     if (extra.alertes.size > 3) fil += Entree.AutresAlertes(extra.alertes.size - 3)
     extra.conseils.firstOrNull()?.let { fil += Entree.ConseilFin(it) }
     if (extra.aClasser > 0) fil += Entree.AClasserDocs(extra.aClasser)
+    // À anticiper (suivi administratif) : à sa date limite, sinon aujourd'hui.
+    extra.rappels.forEach { r -> fil += Entree.Rappel(r, groupeDuJour(r.date)?.takeIf { it != Groupe.SansDate } ?: Groupe.Aujourdhui) }
 
     vue.conseils.take(2).forEach { (c, b) -> fil += Entree.Avis(c, b) }
 
@@ -191,6 +196,7 @@ fun EcranAujourdhui(
     extra: FilFinance = FilFinance(),
     versAnalyse: () -> Unit = versFinance,
     versArchives: () -> Unit = {},
+    versSuivi: () -> Unit = {},
     marquerAlerte: (AlerteFinance, String?) -> Unit = { _, _ -> },
 ) {
     val contexte = LocalContext.current
@@ -258,6 +264,13 @@ fun EcranAujourdhui(
                             "Conseil finance",
                         ).joinToString(" · "),
                         onClick = versAnalyse,
+                    )
+                    is Entree.Rappel -> Ligne(
+                        icone = e.r.categorie.icone,
+                        titre = e.r.titre,
+                        detail = e.r.detail.ifBlank { null },
+                        couleurTitre = if (e.r.categorie == fr.rbb.tableaudebord.data.Categorie.REMBOURSEMENT) RougeUrgent else Color.Unspecified,
+                        onClick = versSuivi,
                     )
                     is Entree.AClasserDocs -> Ligne(
                         icone = "📂",

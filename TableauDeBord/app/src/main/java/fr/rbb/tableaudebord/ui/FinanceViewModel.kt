@@ -227,7 +227,42 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // ---------- Énergie (Linky × Tempo) ----------
+
+    val energie: StateFlow<fr.rbb.tableaudebord.data.EtatEnergie> = app.energie.etat
+
+    fun importerLinky(uri: Uri) {
+        viewModelScope.launch {
+            val texte = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                        .also { require(it.size < 40 * 1024 * 1024) { "fichier trop gros" } }
+                        .toString(Charsets.UTF_8)
+                }
+            }
+            _message.value = texte.fold({ app.energie.importer(it) }, { "Lecture impossible : ${it.message}" })
+        }
+    }
+
+    fun recalculerEnergie() {
+        viewModelScope.launch { app.energie.recalculer() }
+    }
+
+    fun changerTarifs(t: fr.rbb.tableaudebord.data.Tarifs) = app.energie.changerTarifs(t)
+
+    fun effacerEnergie() = app.energie.effacer()
+
+    // ---------- Résiliation assistée (depuis un prélèvement récurrent) ----------
+
+    val suivi: StateFlow<fr.rbb.tableaudebord.data.EtatSuiviVue> = app.suivi.etat
+
+    fun demanderResiliation(cible: String, organisme: String, motif: String?) {
+        app.suivi.demanderResiliation(cible, organisme, motif)
+        _message.value = "Demande enregistrée : Claude préparera la lettre en brouillon Gmail au prochain tri."
+    }
+
     companion object {
         const val ONGLET_ANALYSE = 3
+        const val ONGLET_ENERGIE = 4
     }
 }

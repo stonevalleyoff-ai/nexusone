@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,6 +102,8 @@ fun VueAnalyse(
     importer: (List<android.net.Uri>) -> Unit,
     marquer: (AlerteFinance, String?) -> Unit,
     toutVu: () -> Unit,
+    resilier: (Recurrent) -> Unit = {},
+    demandee: (Recurrent) -> Boolean = { false },
 ) {
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importer(it) }
     val a = etat.analyse
@@ -193,9 +196,16 @@ fun VueAnalyse(
 
         // Prélèvements récurrents
         if (a.recurrents.isNotEmpty()) {
-            item { TitreSection("Prélèvements récurrents (${a.recurrents.size})") }
+            item {
+                TitreSection("Prélèvements récurrents (${a.recurrents.size})")
+                Text(
+                    "Touche un prélèvement pour faire préparer sa lettre de résiliation par Claude.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             val tries = a.recurrents.sortedWith(compareByDescending<Recurrent> { (it.variation ?: 0.0) > 0.005 }.thenByDescending { it.montantActuel ?: 0.0 })
-            items(tries, key = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r) }
+            items(tries, key = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r, demandee(r)) { resilier(r) } }
         }
 
         // Synthèse mensuelle
@@ -261,8 +271,16 @@ private fun CarteAlerte(a: AlerteFinance, statut: String?, marquer: (AlerteFinan
 }
 
 @Composable
-private fun LigneRecurrent(r: Recurrent) {
-    Card(Modifier.fillMaxWidth()) {
+private fun LigneRecurrent(r: Recurrent, demandee: Boolean, resilier: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().clickable { menu = true }) {
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(if (demandee) "Lettre de résiliation déjà demandée" else "Préparer la résiliation…") },
+                enabled = !demandee,
+                onClick = { menu = false; resilier() },
+            )
+        }
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(r.libelle, fontWeight = FontWeight.Medium)
@@ -399,3 +417,4 @@ fun DialogueImportReleves(
         dismissButton = { if (releves.isNotEmpty()) TextButton(onClick = annuler) { Text("Annuler") } },
     )
 }
+
