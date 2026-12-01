@@ -150,7 +150,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun consignes(): Pair<String, String>? {
         runCatching { Dossiers.assurer(api) }
         if (!Dossiers.prets) return null
-        return fr.rbb.tableaudebord.data.Consignes.triDuMatin() to fr.rbb.tableaudebord.data.Consignes.archivage()
+        return fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj) to
+            fr.rbb.tableaudebord.data.Consignes.archivage(Dossiers.tdb, Dossiers.pj)
     }
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */

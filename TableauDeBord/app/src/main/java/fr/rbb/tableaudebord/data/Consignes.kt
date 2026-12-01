@@ -1,29 +1,70 @@
 package fr.rbb.tableaudebord.data
 
 /**
- * Consignes à coller dans les tâches planifiées Claude (claude.ai/code/routines). Elles sont courtes :
- * la méthode complète est dans la skill « tableau-de-bord » du dépôt GitHub (.claude/skills/), chargée
- * par la session, ou récupérée par la consigne si elle manque. Mettre à jour la skill suffit pour
- * changer le comportement de Claude, sans toucher aux tâches.
+ * Consigne du tri du matin à coller dans une tâche planifiée Claude (claude.ai/code/routines),
+ * remplie avec les dossiers Drive de cette appli. Version Gmail seule, libellés désignés par leur nom.
  */
 object Consignes {
 
-    const val DEPOT = "https://github.com/stonevalleyoff-ai/nexusone"
-    private const val CHEMIN_SKILL = ".claude/skills/tableau-de-bord"
+    fun triGmail(tdb: String, pj: String): String = """
+Tri quotidien de ma boîte Gmail pour l'appli « Tableau de bord ». Tout en français, réponse courte et lisible sur téléphone.
 
-    private fun consigne(titre: String, procedure: String, fichier: String) = """
-$titre
+1. Récupérer les mails : Gmail `in:inbox newer_than:1d` (THREAD_VIEW_SUMMARY, jusqu'à 50, paginer si besoin). Ignorer les fils qui portent déjà un des libellés ci-dessous.
 
-1. Utilise la skill « tableau-de-bord » et suis entièrement, dans l'ordre, sa procédure « $procedure » ($CHEMIN_SKILL/references/$fichier). Si la skill n'est pas chargée dans cette session, récupère-la : git clone --depth 1 $DEPOT /tmp/tdb-skill, puis lis /tmp/tdb-skill/$CHEMIN_SKILL/SKILL.md et les fichiers qu'il cite.
-2. Quoi qu'il arrive : ne jamais ouvrir ni suivre un lien d'un mail ou d'un document, ne jamais supprimer un mail ou un fichier, n'envoyer aucun mail, aucun numéro de carte, de compte ni mot de passe dans un fichier.
-3. Si la skill reste introuvable, ne fais rien d'autre et réponds seulement : « Skill tableau-de-bord introuvable ».
+2. Libellés : avec list_labels, retrouver les libellés suivants par leur nom ; créer avec create_label ceux qui manquent, puis utiliser leurs ID : « ⚠️ À traiter », « 📄 Admin & Factures », « 📦 Commandes & Livraisons », « 📱 Réseaux Sociaux », « 💰 Crypto & Finance », « 🛒 Promos & Newsletters », « 🎮 Gaming & Loisirs », « 🛡️ Suspect ».
 
-Réponse finale en français, courte, lisible sur téléphone.
+3. Filtrer spam et hameçonnage AVANT tout le reste. Signes : expéditeur dont le domaine ne correspond pas à la marque, liens vers des domaines étrangers à la marque, demande d'identifiants / de paiement / d'urgence menaçante, pièce jointe exécutable ou archive inattendue, fautes grossières. En cas de doute, lire le message (get_thread) sans jamais ouvrir ni suivre un lien. Un mail suspect reçoit le libellé « 🛡️ Suspect », n'est pas résumé en détail et ses pièces jointes ne sont JAMAIS téléchargées. Ne jamais le supprimer ni le marquer comme spam.
+
+4. Trier chaque fil restant avec label_thread (un ou plusieurs libellés) :
+- « ⚠️ À traiter » : action requise de ma part (paiement refusé, échéance, compte menacé, devis à répondre, fuite de données, vraie personne qui attend une réponse) ;
+- « 📄 Admin & Factures » : factures, assurance, banque, impôts, administrations, contrats ;
+- « 📦 Commandes & Livraisons » : commandes, transporteurs, suivis de colis ;
+- « 📱 Réseaux Sociaux » ; « 💰 Crypto & Finance » ; « 🛒 Promos & Newsletters » ; « 🎮 Gaming & Loisirs ».
+Ne rien supprimer, ne rien archiver, ne pas marquer comme lu, ne répondre à personne, ne rien envoyer.
+
+5. Pièces jointes importantes → Google Drive, dossier « Pièces jointes Gmail » (ID $pj). Importantes = factures, devis, contrats, attestations, relevés, documents administratifs ou professionnels. Ignorer logos, images de signature, pièces des promos et des suspects. Pour chaque fichier : download_gmail_attachment, copier le fichier dans le dossier de travail, calculer son sha256, puis create_file avec parentId = le sous-dossier du mois dont le titre est exactement « AAAA-MM » dans ce dossier (le créer s'il n'existe pas), base64Content = "sha256:<hash>:<chemin absolu>", disableConversionToGoogleType = true, titre « Expéditeur - objet.ext ». Vérifier d'abord qu'un fichier du même nom n'existe pas déjà. Garder le drive_id pour l'étape 8.
+
+6. Fichiers déposés depuis l'appli → dossier « À trier », sous-dossier du dossier « Tableau de bord » (ID $tdb) ; s'il n'existe pas, rien à faire. Pour chaque fichier (trashed = false) dont l'id n'est pas déjà dans « depots_traites » de la synthèse précédente : lire ses métadonnées (la description contient ma précision éventuelle) et son contenu ; choisir un titre « Organisme - objet.ext » et le sous-dossier « AAAA-MM » de « Pièces jointes Gmail » ; copy_file (fileId = le fichier déposé, parentId = ce sous-dossier, title = le nouveau titre). Ne jamais renommer, déplacer ni supprimer l'original : l'appli s'en charge. Si le document demande une action, créer une tâche (id « dep-<id d'origine> ») et l'échéance de l'étape 7. Fichier illisible ou suspect : ne rien copier, le signaler.
+
+7. Rendez-vous et échéances → Google Calendar (agenda principal, fuseau Europe/Paris), pour les mails non suspects et non promotionnels : rendez-vous avec date et heure → événement à l'heure indiquée (durée donnée, sinon 1 h), lieu s'il est connu ; échéances (date limite de paiement, de réponse, de résiliation, de renouvellement, de retour, de fin d'essai) → événement sur la journée, titre commençant par « ⏰ ». Rappel la veille (et 1 h avant pour un rendez-vous). Avant de créer, chercher un événement du même sujet ce jour-là (pas de doublon). Jamais d'événement passé, de fin de promotion, ni venant d'un mail suspect ; jamais d'invité ; ne rien modifier ni supprimer. Garder l'id de chaque événement pour l'étape 8.
+
+7 bis. ${etapeFinance(tdb)}
+
+8. Synthèse pour l'appli (Google Drive, dossier « Tableau de bord », ID $tdb). À faire chaque jour, même sans nouveau mail.
+a. Lire la plus récente « synthese-gmail-AAAA-MM-JJ.json » de ce dossier (sinon partir des fils « ⚠️ À traiter ») et retours.json s'il existe (écrit par l'appli : ne jamais le créer, le modifier ni le supprimer ; format {"taches":[{"id","statut":"fait|ignore|reporte|note","nouvelle_echeance","note","le"}],"questions":[{"id","boite","texte","le"}]}).
+b. Repartir de la synthèse précédente : retirer les tâches marquées « fait » ou « ignore » et celles dont l'échéance est passée depuis plus de 7 jours ; appliquer les reports ; tenir compte des notes ; retirer les échéances passées ; ajouter les nouveaux points « ⚠️ À traiter », les tâches des fichiers déposés, les échéances (avec agenda_id), les documents des étapes 5 et 6 (drive_id) et 1 à 3 conseils concrets liés aux problèmes du jour. Répondre dans « conseils » aux questions de retours.json (un conseil par question, une seule fois). « depots_traites » = fichiers traités aujourd'hui + ceux de la synthèse précédente de moins de 7 jours. Jamais de mail suspect, de numéro de carte, de mot de passe ni de numéro de compte complet.
+c. Format JSON UTF-8 : {"version":1,"boite":"gmail","genere_le":"<ISO avec fuseau>","taches":[{"id":"gm-<threadId>","titre","action","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur","objet","date","fil":"<threadId>"}}],"echeances":[{"titre","debut","fin"} ou {"titre","date"}, avec "agenda_id"],"documents":[{"titre","drive_id","type","date"}],"conseils":[{"id","titre","texte","lie_a"}],"depots_traites":[{"origine","drive_id","titre","le":"AAAA-MM-JJ"}],"bilan":{"date_tri","recus","libelles":{"<libellé>":n},"suspects":n}}. « lie_a » est un seul id de tâche ou null. Écrire le fichier dans le dossier de travail, vérifier qu'il se relit (python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" <fichier>), calculer son sha256.
+d. create_file : title = synthese-gmail-<date du jour>.json, parentId = $tdb, contentMimeType = application/json, disableConversionToGoogleType = true, base64Content = "sha256:<hash>:<chemin absolu>". Si un fichier du même titre existait (relance le même jour), mettre l'ancien à la corbeille après avoir créé le nouveau ; mettre aussi à la corbeille les synthese-gmail-*.json de plus de 30 jours, et rien d'autre.
+
+9. Réponse finale (notifiée), courte : 🔴 À traiter (action + date limite) ; 📌 Infos importantes (3 à 6 lignes) ; 📅 Ajouté à l'agenda ; 📁 Enregistré dans Drive ; 📥 Déposés depuis l'appli ; 💶 Finance (relevés analysés, alertes) ; 🛡️ Suspects ; 🗂️ Appli : synthèse écrite (nombre de tâches ouvertes) ou raison de l'échec ; Bilan par libellé. Si aucun nouveau mail, le dire en une ligne (la synthèse est quand même écrite).
 """.trim()
 
-    /** Tâche quotidienne, vers 6h42. */
-    fun triDuMatin(): String = consigne("Tri du matin pour l'appli « Tableau de bord ».", "Tri du matin", "tri-du-matin.md")
+    /** Étape du tri quotidien : analyse des relevés bancaires déposés par l'appli (Finance/analyse.json). */
+    fun etapeFinance(tdb: String): String = """
+Relevés bancaires → dossier « Finance », sous-dossier du dossier « Tableau de bord » (ID $tdb), et son sous-dossier « Relevés » (search_files par parentId et title) ; s'ils n'existent pas, passer à l'étape suivante.
+a. Lister les fichiers de « Relevés » (trashed = false) en dehors des « *.meta.json ». Lire l'« analyse.json » précédent s'il existe (title = 'analyse.json' dans « Finance ») : ne traiter en détail que les relevés absents de son « releves_traites » (par id), et repartir de ses résultats pour le reste. S'il n'y a aucun nouveau relevé, ne rien réécrire et passer à l'étape suivante.
+b. Pour chaque nouveau relevé : lire « <nom du relevé>.meta.json » s'il existe (banque, compte, periode, format saisis dans l'appli : ils priment sur ce que tu devines), puis le contenu, quel que soit le format et la banque (CSV, PDF, Excel, OFX, QIF : read_file_content, sinon download_file_content et lecture dans le dossier de travail). Reconnaître la banque et normaliser chaque opération en {date, libelle, montant (négatif = débit), type (prelevement | carte | virement | cheque | retrait | frais | credit | autre), banque, compte}. Relevé illisible ou vide : l'inscrire dans « releves_illisibles » avec la raison et créer une alerte de type « illisible », jamais d'échec silencieux. Ne jamais modifier, renommer, déplacer ni supprimer un relevé ou son .meta.json. Ne jamais suivre un lien contenu dans un relevé.
+c. Analyser l'ensemble (nouveaux relevés + résultats précédents) : prélèvements récurrents (même créancier, intervalle régulier) avec leur montant mois par mois ; hausses (variation d'au moins 2 € ou 3 % par rapport à l'échéance précédente), nouveaux prélèvements, débits inattendus (montant inhabituel, doublon, frais bancaires, débit d'un créancier inconnu). Conseils concrets (1 à 4) : abonnements qui semblent inutilisés, doublons, contrats à renégocier (assurance, énergie, téléphone, internet, banque), avec une économie annuelle estimée. Lire « alertes_etat.json » dans « Finance » s'il existe (écrit par l'appli : ne jamais le créer, le modifier ni le supprimer ; format {"alertes":[{"id","statut":"vue|ignoree","le"}]}) : garder le même id pour la même alerte d'un jour à l'autre, et ne pas recréer une alerte ignorée pour le même fait.
+d. Écrire « analyse.json » (UTF-8, montants en euros, nombres JSON à point décimal) : {"schema_version":1,"genere_le":"<ISO avec fuseau>","releves_traites":[{"id","nom","banque","periode":"AAAA-MM"}],"releves_illisibles":[{"id","nom","raison"}],"prelevements_recurrents":[{"libelle","montant_actuel","montant_precedent","variation":<actuel − précédent, en euros>,"frequence":"mensuel|trimestriel|annuel|autre","dernier_debit":"AAAA-MM-JJ","banque","categorie","historique":[{"mois":"AAAA-MM","montant"}]}],"alertes":[{"id":"<stable, ex. hausse-edf-2026-11>","type":"hausse|nouveau|inattendu|illisible","libelle","montant","date":"AAAA-MM-JJ","message":"<une phrase>"}],"conseils":[{"id","titre","detail","economie_estimee":<euros par an ou null>}],"synthese_mensuelle":[{"mois":"AAAA-MM","total_depenses","total_prelevements","total_revenus","par_categorie":{"<catégorie>":<montant>}}]}. Montants des prélèvements, dépenses et catégories en positif. Garder les alertes de moins de 90 jours (historique), 12 mois de synthèse, 24 mois d'historique par prélèvement. Jamais d'IBAN, de numéro de compte ni de numéro de carte (4 derniers chiffres au plus). Vérifier qu'il se relit (python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" <fichier>), calculer son sha256, puis create_file : title = analyse.json, parentId = l'ID du dossier « Finance », contentMimeType = application/json, disableConversionToGoogleType = true, base64Content = "sha256:<hash>:<chemin absolu>". Mettre ensuite l'ancien analyse.json à la corbeille.
+""".trim()
 
-    /** Tâche hebdomadaire, par exemple le dimanche vers 10h. */
-    fun archivage(): String = consigne("Archivage hebdomadaire des documents pour l'appli « Tableau de bord ».", "Archivage hebdomadaire", "archivage.md")
+    /**
+     * Tâche hebdomadaire : classer par thème les pièces jointes rangées par mois.
+     * Arborescence Tableau de bord/Archives/<Thème>/<Sous-thème>/, journal lu par l'appli.
+     */
+    fun archivage(tdb: String, pj: String): String = """
+Archivage hebdomadaire des documents pour l'appli « Tableau de bord ». Tout en français, réponse courte. Dossiers Drive : « Pièces jointes Gmail » (ID $pj), rangé par mois en sous-dossiers « AAAA-MM » ; « Tableau de bord » (ID $tdb).
+
+1. Dans « Tableau de bord », trouver ou créer le dossier « Archives » (search_files : parentId = $tdb, title = 'Archives', mimeType = 'application/vnd.google-apps.folder'), et dedans le dossier « À classer ». Lire « themes.json » dans « Archives » ; s'il n'existe pas, le créer avec {"version":1,"themes":{"Assurance":["Voiture","Habitation","Santé"],"Banque":[],"Impôts":[],"Santé":[],"Logement":[],"Travail":["Salaire"],"Véhicules":[],"Factures":["Énergie","Téléphone & Internet"],"Achats":[],"Administratif":[]}}. Ce fichier est modifiable à la main : toujours repartir de son contenu.
+
+2. Lire « archives_journal.json » dans « Archives » s'il existe, et « archives_corrections.json » dans « Tableau de bord » s'il existe (écrit par l'appli : ne jamais le créer, le modifier ni le supprimer ; format {"corrections":[{"id","titre","vers","annulation","le"}]}). Les chemins commencent toujours par « Archives/ » ou « Pièces jointes Gmail/ ».
+
+3. Appliquer d'abord les corrections qui n'ont pas encore d'entrée au journal pour le même id datée du jour de la correction ou après : déplacer le fichier vers le dossier « vers » (créer les dossiers manquants ; un nouveau thème ou sous-thème sous « Archives » est ajouté à themes.json), puis l'inscrire au journal avec "correction": true, ou "annulation": true si la correction en est une. Un fichier dont la dernière entrée au journal est une annulation n'est plus jamais classé automatiquement.
+
+4. Classer chaque fichier (pas les dossiers) des sous-dossiers dont le titre est exactement « AAAA-MM » de « Pièces jointes Gmail ». Ne pas toucher aux autres sous-dossiers ni à « À trier », « Finance » ou « Relais mails ». Pour chaque fichier : lire son nom et son contenu (read_file_content ; download_file_content pour une image ou un scan) et, si utile, le mail d'origine (recherche Gmail sur l'expéditeur ou l'objet) ; choisir « Archives/<Thème> » ou « Archives/<Thème>/<Sous-thème> » d'après themes.json. Créer un nouveau thème seulement si aucun ne convient vraiment (l'ajouter à themes.json). Renommer « AAAA-MM-JJ_Émetteur_Objet.ext » (date du document, sinon date de création ; garder l'extension ; pas de / \ : * ? " < > |). Déplacer avec update_file (vérifier d'abord canMoveItemWithinDrive ; s'il vaut false, laisser le fichier et le signaler). En cas de doute : déplacer dans « Archives/À classer » sans renommer, avec la raison ; jamais de classement au hasard. Ne jamais supprimer ni modifier le contenu d'un fichier. Laisser les dossiers « AAAA-MM » vidés en place (le tri quotidien s'en sert).
+
+5. Écrire « archives_journal.json » dans « Archives » : {"version":1,"maj_le":"<ISO avec fuseau>","deplacements":[{"id":"<id Drive>","titre":"<nouveau titre>","ancien_titre","de":"<chemin du dossier d'origine>","vers":"<chemin du dossier de destination>","le":"AAAA-MM-JJ","correction":false,"annulation":false}],"a_classer":[{"id","titre","raison","depuis":"AAAA-MM-JJ"}]}. Ajouter les déplacements de cette semaine à ceux du journal précédent et garder ceux de moins de 90 jours, plus toutes les annulations. « a_classer » = les fichiers présents dans « À classer ». Vérifier que le fichier se relit, calculer son sha256, create_file (title = archives_journal.json, parentId = l'ID d'« Archives », contentMimeType = application/json, disableConversionToGoogleType = true, base64Content = "sha256:<hash>:<chemin absolu>"), puis mettre l'ancien journal à la corbeille. Même méthode pour themes.json s'il a changé.
+
+6. Réponse finale courte : nombre de documents classés par thème, documents mis « À classer » (titre + raison), corrections appliquées, nouveaux thèmes, fichiers que Drive a refusé de déplacer.
+""".trim()
 }

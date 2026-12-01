@@ -92,25 +92,12 @@ class FinanceArchivesTest {
     }
 
     @Test
-    fun consignesCourtesQuiAppellentLaSkill() {
-        val tri = Consignes.triDuMatin()
-        assertTrue(tri.contains("procédure « Tri du matin »") && tri.contains("references/tri-du-matin.md"))
-        assertTrue(tri.contains("git clone --depth 1 https://github.com/"))
+    fun consignesRempliesAvecLesDossiers() {
+        val tri = Consignes.triGmail("TDB123", "PJ456")
+        assertTrue(tri.contains("TDB123") && tri.contains("PJ456"))
+        assertTrue(tri.contains("7 bis. Relevés bancaires"))
         assertFalse(tri.contains("\${"))
-        assertTrue(Consignes.archivage().contains("references/archivage.md"))
-    }
-
-    /** Les fichiers que citent les consignes existent bien dans la skill du dépôt. */
-    @Test
-    fun skillPresenteDansLeDepot() {
-        val racine = generateSequence(File("").absoluteFile) { it.parentFile }.firstOrNull { File(it, ".claude/skills/tableau-de-bord/SKILL.md").exists() }
-            ?: return // build hors du dépôt complet
-        val skill = File(racine, ".claude/skills/tableau-de-bord")
-        listOf("tri-du-matin.md", "releves-bancaires.md", "archivage.md", "formats.md").forEach {
-            assertTrue(it, File(skill, "references/$it").exists())
-        }
-        val tout = skill.walk().filter { it.isFile }.joinToString("\n") { it.readText() }
-        // Dépôt public : aucune donnée personnelle dans la skill.
-        assertFalse(Regex("@gmail\\.com|1VPyS80|1hjpan16|Label_\\d").containsMatchIn(tout))
+        val arch = Consignes.archivage("TDB123", "PJ456")
+        assertTrue(arch.contains("archives_corrections.json") && arch.contains("PJ456"))
     }
 }

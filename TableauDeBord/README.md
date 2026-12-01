@@ -137,20 +137,9 @@ Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont 
 
 Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testReleaseUnitTest`.
 
-## Claude et l'appli : la skill « tableau-de-bord »
+## Claude et l'appli
 
-Tout ce que Claude fait pour l'appli est décrit dans une seule skill, rangée dans ce dépôt :
-`.claude/skills/tableau-de-bord/` (à la racine du dépôt, pas dans `TableauDeBord/`).
-
-- `SKILL.md` : retrouver les dossiers Drive par leur nom, règles de sécurité, actions en conversation (ajouter une tâche, un rendez-vous, un conseil, ranger un document).
-- `references/tri-du-matin.md`, `references/releves-bancaires.md`, `references/archivage.md` : les procédures des tâches planifiées.
-- `references/formats.md` : les formats JSON que l'appli lit.
-
-Les tâches planifiées n'ont qu'une consigne courte (menu ⋮ → *Consignes pour Claude…*) qui appelle la skill. Si le dépôt est ajouté à la tâche sur claude.ai/code/routines, la skill est chargée d'office ; sinon la consigne la récupère par `git clone` (dépôt public). Changer le comportement de Claude = modifier la skill et la pousser sur `main`.
-
-Pour les conversations dans l'appli Claude (téléphone, claude.ai), téléverser la skill dans le compte (Paramètres → Capacités → Skills) : archive zip du dossier `.claude/skills/tableau-de-bord`.
-
-Le dépôt est public : la skill ne doit contenir aucune donnée personnelle (adresse, identifiant de dossier, numéro de compte). Un test le vérifie.
+Claude travaille pour l'appli par des tâches planifiées dont la consigne complète est dans la tâche elle-même (menu ⋮ → *Consignes pour Claude…* pour une autre personne : la consigne est remplie avec ses dossiers). En conversation, la skill « tableau-de-bord » téléversée dans le compte Claude permet d'ajouter une tâche, un rendez-vous ou un conseil : Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier « Tableau de bord ».
 
 ## Déposer des fichiers pour Claude
 
