@@ -116,7 +116,7 @@ interface FinanceDao {
     }
 }
 
-@Database(entities = [LigneFinance::class, MoisFinance::class], version = 1, exportSchema = true)
+@Database(entities = [LigneFinance::class, MoisFinance::class], version = 1, exportSchema = false)
 abstract class FinanceBase : RoomDatabase() {
     abstract fun dao(): FinanceDao
 

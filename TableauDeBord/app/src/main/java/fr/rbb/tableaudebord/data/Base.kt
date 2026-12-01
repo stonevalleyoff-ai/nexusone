@@ -96,7 +96,7 @@ interface TdbDao {
 @Database(
     entities = [SyntheseEntite::class, EtatTacheEntite::class, QuestionEntite::class],
     version = 1,
-    exportSchema = true,
+    exportSchema = false,
 )
 abstract class TdbBase : RoomDatabase() {
     abstract fun dao(): TdbDao
