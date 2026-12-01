@@ -28,6 +28,12 @@ class TdbApp : Application() {
     val analyse: fr.rbb.tableaudebord.data.DepotAnalyse by lazy { fr.rbb.tableaudebord.data.DepotAnalyse(this, coffre) }
     val suivi: fr.rbb.tableaudebord.data.DepotSuivi by lazy { fr.rbb.tableaudebord.data.DepotSuivi(this, coffre) }
     val energie: fr.rbb.tableaudebord.data.DepotEnergie by lazy { fr.rbb.tableaudebord.data.DepotEnergie(this, tempo) }
+    val maj: fr.rbb.tableaudebord.maj.MiseAJour by lazy { fr.rbb.tableaudebord.maj.MiseAJour(this) }
+
+    /** Une activité de l'appli est-elle à l'écran ? (pour ouvrir la confirmation d'installation). */
+    @Volatile
+    var auPremierPlan = false
+
     val archives: fr.rbb.tableaudebord.data.DepotArchives by lazy { fr.rbb.tableaudebord.data.DepotArchives(this) }
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
 
@@ -39,5 +45,8 @@ class TdbApp : Application() {
         // Notifications : catégories Android, résumé du matin et alerte Tempo.
         fr.rbb.tableaudebord.notif.Notifs.creerCanaux(this)
         fr.rbb.tableaudebord.notif.Travaux.planifier(this)
+        // Mises à jour publiées par GitHub (vérification toutes les 6 heures).
+        fr.rbb.tableaudebord.maj.MiseAJour.planifier(this)
+        maj.versionInstallee()?.let { fr.rbb.tableaudebord.notif.Notifs.envoyerMajInstallee(this, it) }
     }
 }

@@ -61,11 +61,13 @@ object Notifs {
     const val CANAL_TEMPO = "tempo"
     const val CANAL_RELEVE = "releve"
     const val CANAL_SUIVI = "suivi"
+    const val CANAL_MAJ = "maj"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
     private const val ID_RELEVE = 3
     private const val ID_SUIVI = 4
+    private const val ID_MAJ = 5
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -81,6 +83,11 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_TEMPO, "Jours Tempo EDF", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Couleur Tempo du lendemain, dès sa publication (vers 11h)."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_MAJ, "Mises à jour de l'appli", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Nouvelle version publiée par GitHub, installation à confirmer, version installée."
             },
         )
         nm.createNotificationChannel(
@@ -259,6 +266,46 @@ object Notifs {
                 .setContentTitle(titre)
                 .setContentText(if (rappels.size == 1) rappels[0].detail else rappels.joinToString(" · ") { it.titre })
                 .setStyle(if (rappels.size == 1) NotificationCompat.BigTextStyle().bigText(rappels[0].detail) else style)
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
+        )
+    }
+
+    // ---------------------------------------------------------------------------
+    // Mises à jour
+    // ---------------------------------------------------------------------------
+
+    /** Nouvelle version disponible ([numero]) ou installation à confirmer ([confirmer]). */
+    fun envoyerMaj(context: Context, numero: Int?, notes: String?, confirmer: Intent?) {
+        val titre = if (confirmer != null) "Mise à jour prête : touche pour installer" else "Nouvelle version n°$numero disponible"
+        val texte = if (confirmer != null) "Android demande ta confirmation pour installer la nouvelle version."
+        else (notes?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "Menu ⋮ → Mises à jour… pour l'installer.")
+        val action = if (confirmer != null) {
+            PendingIntent.getActivity(context, 7, confirmer, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        } else {
+            ouvrirAppli(context)
+        }
+        envoyer(
+            context,
+            ID_MAJ,
+            NotificationCompat.Builder(context, CANAL_MAJ)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(texte)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(texte))
+                .setContentIntent(action)
+                .setAutoCancel(true),
+        )
+    }
+
+    fun envoyerMajInstallee(context: Context, numero: Int) {
+        envoyer(
+            context,
+            ID_MAJ,
+            NotificationCompat.Builder(context, CANAL_MAJ)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle("Tableau de bord mis à jour")
+                .setContentText("Version n°$numero installée.")
                 .setContentIntent(ouvrirAppli(context))
                 .setAutoCancel(true),
         )

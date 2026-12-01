@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Mise à jour automatique depuis les versions publiées sur GitHub. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".TdbApp"
@@ -84,6 +86,11 @@
         <!-- Alarmes du matin (relève, résumé, Tempo) : programmées par l'appli elle-même. -->
         <receiver
             android:name=".notif.Reveil"
+            android:exported="false" />
+
+        <!-- Résultat de l'installation d'une mise à jour. -->
+        <receiver
+            android:name=".maj.ResultatInstallation"
             android:exported="false" />
 
         <!-- Après un redémarrage ou une mise à jour : relance l'appli pour reprogrammer les alarmes. -->

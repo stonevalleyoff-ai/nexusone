@@ -12,6 +12,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Publier les versions (Releases) lues par la mise à jour automatique de l'appli.
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: TableauDeBord
@@ -71,3 +74,28 @@ jobs:
           name: TableauDeBord-${{ github.run_number }}
           path: TableauDeBord/app/build/outputs/apk/*/release/*.apk
           retention-days: 30
+
+      # Version publique lue par l'appli (menu ⋮ → Mises à jour…) : seulement pour un build signé avec la vraie clé,
+      # poussé sur la branche principale ou sur la branche de travail. On garde les 5 dernières.
+      - name: Publier la version pour la mise à jour automatique
+        if: github.event_name == 'push' && env.TDB_KEYSTORE_FILE != '' && (github.ref_name == 'main' || github.ref_name == 'claude/cool-cannon-ik7hri')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/version"
+          for apk in app/build/outputs/apk/*/release/*.apk; do
+            cp "$apk" "$RUNNER_TEMP/version/"
+            ( cd "$RUNNER_TEMP/version" && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256" )
+          done
+          git log -1 --pretty=%B > "$RUNNER_TEMP/notes.txt"
+          TAG="tdb-${{ github.run_number }}"
+          gh release create "$TAG" "$RUNNER_TEMP"/version/* \
+            --target "${{ github.sha }}" \
+            --title "Tableau de bord n°${{ github.run_number }}" \
+            --notes-file "$RUNNER_TEMP/notes.txt" \
+            --latest
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^tdb-' | sort -t- -k2 -n -r | tail -n +6 | while read -r ancien; do
+            gh release delete "$ancien" --yes --cleanup-tag || true
+          done
+          echo "### Version publiée : $TAG" >> "$GITHUB_STEP_SUMMARY"

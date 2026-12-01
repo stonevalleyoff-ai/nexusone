@@ -187,6 +187,15 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
 - **Données bancaires :** l'analyse est gardée chiffrée sur le téléphone (Keystore). Rien ne sort du Drive de
   l'utilisateur, et l'appli n'a aucun identifiant bancaire.
 
+## Mise à jour automatique (menu ⋮ → Mises à jour…)
+
+Chaque build signé poussé sur `main` ou sur la branche de travail publie une **Release GitHub** `tdb-<n° de build>` : les deux APK, chacun avec son empreinte `.sha256`, et le message du commit en notes. Seules les 5 dernières sont gardées.
+- L'appli vérifie toutes les 6 heures et à l'ouverture (API publique de GitHub, sans jeton). Le n° de version de l'appli est le n° de build.
+- Si une version plus récente existe pour sa variante (`app-romain-release.apk` ou `app-deux-release.apk`), elle la télécharge, vérifie l'empreinte et l'installe avec l'installateur d'Android.
+- La première fois, Android demande d'autoriser « Installer des applis inconnues » pour Tableau de bord, puis de confirmer l'installation. Ensuite (Android 12 et plus), les mises à jour se font sans rien demander.
+- Le réglage « Installer automatiquement » peut être coupé : l'appli prévient alors seulement par une notification.
+- Lien direct vers la dernière version : `https://github.com/stonevalleyoff-ai/nexusone/releases/latest/download/app-romain-release.apk` (ou `app-deux-release.apk`).
+
 ## Suivi administratif (menu ⋮ → Suivi administratif)
 
 Claude tient à jour `Tableau de bord/suivi.json` : au tri du matin (mails et documents du jour), et à l'archivage du dimanche (passe complète ; la première fois, inventaire de tous les documents et de 18 mois de mails).

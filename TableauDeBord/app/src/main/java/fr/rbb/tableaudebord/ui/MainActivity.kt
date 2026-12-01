@@ -153,6 +153,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as fr.rbb.tableaudebord.TdbApp).auPremierPlan = true
         if (deverrouille && quitteA > 0 && SystemClock.elapsedRealtime() - quitteA > Config.VERROU_APRES_MS) {
             deverrouille = false
             premiereSynchroFaite = false // nouvelle ouverture = nouvelle synchro
@@ -167,6 +168,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        (application as fr.rbb.tableaudebord.TdbApp).auPremierPlan = false
         quitteA = SystemClock.elapsedRealtime()
     }
 }
@@ -202,6 +204,20 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         )
     }
     var consignes by remember { mutableStateOf(false) }
+    var reglageMaj by remember { mutableStateOf(false) }
+    val etatMaj by vm.maj.collectAsStateWithLifecycle()
+    if (reglageMaj) {
+        fr.rbb.tableaudebord.ui.screens.DialogueMaj(
+            etat = etatMaj,
+            versionActuelle = vm.versionActuelle,
+            automatique = vm.majAutomatique,
+            autorisee = vm.majAutorisee(),
+            verifier = vm::verifierMaj,
+            installer = vm::installerMaj,
+            changerAuto = vm::changerMajAuto,
+            fermer = { reglageMaj = false },
+        )
+    }
     if (consignes) DialogueConsignes(vm, fermer = { consignes = false })
     val infoBoite by vm.boite.collectAsStateWithLifecycle()
     val testBoite by vm.testBoite.collectAsStateWithLifecycle()
@@ -332,6 +348,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                 DropdownMenuItem(
                                     text = { Text("Consignes pour Claude…") },
                                     onClick = { menu = false; consignes = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (etatMaj.disponible != null) "Mises à jour… (n°${etatMaj.disponible!!.numero} dispo)" else "Mises à jour…") },
+                                    onClick = { menu = false; vm.verifierMaj(); reglageMaj = true },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Notifications…") },

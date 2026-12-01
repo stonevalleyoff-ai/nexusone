@@ -362,6 +362,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.analyse.synchroniser(api) }
             runCatching { app.archives.synchroniser(api) }
             runCatching { app.suivi.synchroniser(api) }
+            // Nouvelle version de l'appli ? (au plus une vérification par heure à l'ouverture)
+            if (System.currentTimeMillis() - app.maj.etat.value.verifieeLe > 3_600_000L) {
+                viewModelScope.launch {
+                    val m = app.maj.verifier()
+                    if (m != null && app.maj.automatique && app.maj.installationAutorisee()) app.maj.installer(m)
+                }
+            }
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
             // Boîte La Poste : toute la relève (et le lancement des tris) se fait en arrière-plan.
             if (app.boites.laposte != null) {
@@ -525,6 +532,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _docs.value = _docs.value.copy(chargement = false, erreur = messageErreur(e))
             }
         }
+    }
+
+    // ---------- Mises à jour (versions publiées par GitHub) ----------
+
+    val maj: StateFlow<fr.rbb.tableaudebord.maj.EtatMaj> = app.maj.etat
+    val versionActuelle: Int get() = app.maj.versionActuelle
+    val majAutomatique: Boolean get() = app.maj.automatique
+
+    fun majAutorisee(): Boolean = app.maj.installationAutorisee()
+
+    fun verifierMaj() {
+        viewModelScope.launch { app.maj.verifier() }
+    }
+
+    fun installerMaj() {
+        val m = app.maj.etat.value.disponible ?: return
+        viewModelScope.launch { app.maj.installer(m) }
+    }
+
+    fun changerMajAuto(auto: Boolean) {
+        app.maj.automatique = auto
     }
 
     // ---------- Suivi administratif (contrats, papiers, santé, colis, résiliations) ----------
