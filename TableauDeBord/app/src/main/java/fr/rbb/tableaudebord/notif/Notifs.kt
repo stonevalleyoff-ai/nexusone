@@ -24,7 +24,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Ce que Romain veut recevoir (menu ⋮ → Notifications…). */
+/** Ce que l'utilisateur veut recevoir (menu ⋮ → Notifications…). */
 class ReglagesNotifs(context: Context) {
     private val prefs = context.getSharedPreferences("tdb_notifs", Context.MODE_PRIVATE)
 

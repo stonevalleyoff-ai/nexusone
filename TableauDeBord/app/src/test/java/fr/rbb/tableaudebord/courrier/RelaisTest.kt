@@ -142,7 +142,7 @@ class RelaisTest {
 
         // Deux nouveaux mails arrivent.
         serveur.getManagers().userManager.getUser(adresse).deliver(mail("Avis d'échéance", "Payer avant le 15/12", pdf = "avis.pdf", de = "noreply@leocare.eu"))
-        serveur.getManagers().userManager.getUser(adresse).deliver(mail("Newsletter", "<p>Bonjour&nbsp;Romain</p>", html = true, de = "news@site.fr"))
+        serveur.getManagers().userManager.getUser(adresse).deliver(mail("Newsletter", "<p>Bonjour&nbsp;Camille</p>", html = true, de = "news@site.fr"))
 
         val c2 = relais.cycle(drive, null)
         val lotsMails = drive.lots("mails")
@@ -155,7 +155,7 @@ class RelaisTest {
         val pj = avis.pieces.single()
         assertNotNull(pj.driveId)
         assertTrue(drive.fichiers.getValue(pj.driveId!!).first.contains("avis.pdf"))
-        assertEquals("Bonjour Romain", lot.mails.first { it.objet == "Newsletter" }.texte!!.trim())
+        assertEquals("Bonjour Camille", lot.mails.first { it.objet == "Newsletter" }.texte!!.trim())
 
         // Cycle 3 sans rien de neuf : pas de nouveau lot.
         relais.cycle(drive, null)
@@ -212,7 +212,7 @@ class RelaisTest {
 
     @Test
     fun htmlEnTexte() {
-        assertEquals("Bonjour Romain\nFacture : 54,20 €", Imap.htmlEnTexte("<html><head><style>p{}</style></head><body><p>Bonjour&nbsp;Romain</p><div>Facture : 54,20&nbsp;&euro;</div></body></html>"))
+        assertEquals("Bonjour Camille\nFacture : 54,20 €", Imap.htmlEnTexte("<html><head><style>p{}</style></head><body><p>Bonjour&nbsp;Camille</p><div>Facture : 54,20&nbsp;&euro;</div></body></html>"))
     }
 
     @Test

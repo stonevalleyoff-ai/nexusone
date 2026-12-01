@@ -183,6 +183,8 @@ class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorke
             return Result.success()
         }
         runCatching { app.depot.synchroniser(app.api) } // dernière synthèse = dernières consignes
+        // Dossiers Drive retrouvés par leur nom (au premier passage) : sans eux, rien à relayer.
+        if (!fr.rbb.tableaudebord.data.Dossiers.prets) return Result.retry()
         val bilan = runCatching { app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true) }
         // Problème sérieux (mot de passe refusé, accès IMAP coupé) : on prévient, une fois par jour au plus.
         val msg = bilan.getOrNull().orEmpty()

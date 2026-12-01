@@ -5,7 +5,7 @@ import fr.rbb.tableaudebord.BuildConfig
 import fr.rbb.tableaudebord.net.GoogleApi
 
 /**
- * Dossiers Drive de l'appli. Pour Romain : fixés à la compilation. Pour une autre personne :
+ * Dossiers Drive de l'appli. Fixés à la compilation si on le souhaite (vides par défaut : le dépôt est public), sinon
  * trouvés (ou créés) dans son Drive au premier lancement, puis gardés.
  */
 object Dossiers {

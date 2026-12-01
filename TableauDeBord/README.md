@@ -29,9 +29,9 @@ Copie la ligne `SHA1: AA:BB:...`.
 
 ### 2. Projet Google Cloud
 
-1. Va sur https://console.cloud.google.com, connecté avec shinjiebi@gmail.com, et crée un projet « Tableau de bord ».
+1. Va sur https://console.cloud.google.com, connecté avec ton compte Google, et crée un projet « Tableau de bord ».
 2. **API et services → Bibliothèque** : active **Google Drive API** et **Google Calendar API**.
-3. **Écran de consentement OAuth** : type **Externe**, nom « Tableau de bord », ton adresse en contact. Dans **Utilisateurs test**, ajoute `shinjiebi@gmail.com`. Laisse l'appli en mode **Test**.
+3. **Écran de consentement OAuth** : type **Externe**, nom « Tableau de bord », ton adresse en contact. Dans **Utilisateurs test**, ajoute ton adresse Gmail. Laisse l'appli en mode **Test**.
 4. **Identifiants → Créer des identifiants → ID client OAuth** : type **Android**, nom de package `fr.rbb.tableaudebord`, empreinte SHA-1 de l'étape 1.
 
 En mode Test, Google peut redemander ton accord environ une fois par semaine : l'appli affiche alors l'écran de connexion Google, il suffit de valider.
@@ -137,19 +137,20 @@ Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont 
 
 Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testReleaseUnitTest`.
 
-## Ajouter une tâche depuis une conversation avec Claude
+## Claude et l'appli : la skill « tableau-de-bord »
 
-Dans n'importe quelle conversation qui a accès à Google Drive : « ajoute une tâche dans mon tableau de bord : … ». Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier Drive « Tableau de bord » (ID `1VPyS80MAIqZa9JpLlSm5PZyxaHtxg7aL`) ; l'appli l'affiche au prochain Actualiser, étiquetée « Claude ».
+Tout ce que Claude fait pour l'appli est décrit dans une seule skill, rangée dans ce dépôt :
+`.claude/skills/tableau-de-bord/` (à la racine du dépôt, pas dans `TableauDeBord/`).
 
-Marche à suivre pour Claude :
-1. Lire la plus récente `synthese-claude-*.json` du dossier (s'il y en a une) et `retours.json` (écrit par l'appli : ne jamais le modifier).
-2. Repartir de ses tâches, retirer celles que `retours.json` marque `fait` ou `ignore`, appliquer les reports (`reporte` + `nouvelle_echeance`), ajouter la nouvelle tâche.
-3. Écrire le fichier (même format que les autres synthèses) :
-   `{"version":1,"boite":"claude","genere_le":"<ISO avec fuseau>","taches":[{"id":"cl-<AAAAMMJJ-HHMMSS>","titre":"…","action":"…","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur":"Conversation avec Claude","objet":"<sujet de la conversation>","date":"AAAA-MM-JJ"}}]}`
-   (champs facultatifs possibles : `echeances` avec un rendez-vous, `conseils`).
-4. `create_file` : titre `synthese-claude-<date du jour>.json`, `contentMimeType` = `application/json`, `disableConversionToGoogleType` = true. Si un fichier du même titre existe déjà (même jour), mettre l'ancien à la corbeille après avoir créé le nouveau.
+- `SKILL.md` : retrouver les dossiers Drive par leur nom, règles de sécurité, actions en conversation (ajouter une tâche, un rendez-vous, un conseil, ranger un document).
+- `references/tri-du-matin.md`, `references/releves-bancaires.md`, `references/archivage.md` : les procédures des tâches planifiées.
+- `references/formats.md` : les formats JSON que l'appli lit.
 
-Cette source n'est jamais signalée « pas à jour » : elle ne change que quand tu ajoutes une tâche.
+Les tâches planifiées n'ont qu'une consigne courte (menu ⋮ → *Consignes pour Claude…*) qui appelle la skill. Si le dépôt est ajouté à la tâche sur claude.ai/code/routines, la skill est chargée d'office ; sinon la consigne la récupère par `git clone` (dépôt public). Changer le comportement de Claude = modifier la skill et la pousser sur `main`.
+
+Pour les conversations dans l'appli Claude (téléphone, claude.ai), téléverser la skill dans le compte (Paramètres → Capacités → Skills) : archive zip du dossier `.claude/skills/tableau-de-bord`.
+
+Le dépôt est public : la skill ne doit contenir aucune donnée personnelle (adresse, identifiant de dossier, numéro de compte). Un test le vérifie.
 
 ## Déposer des fichiers pour Claude
 

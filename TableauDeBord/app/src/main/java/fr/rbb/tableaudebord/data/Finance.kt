@@ -131,7 +131,7 @@ abstract class FinanceBase : RoomDatabase() {
 }
 
 // ---------------------------------------------------------------------------
-// Fichier d'import (tiré de l'Excel « Finance - Romain »)
+// Fichier d'import (tiré de l'Excel de suivi des finances)
 // ---------------------------------------------------------------------------
 
 @Serializable

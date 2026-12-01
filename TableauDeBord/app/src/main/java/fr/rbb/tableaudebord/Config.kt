@@ -8,7 +8,7 @@ object Config {
     /** Dossier Drive « Pièces jointes Gmail » : documents rangés par mois. */
     val DOSSIER_PIECES_JOINTES: String get() = fr.rbb.tableaudebord.data.Dossiers.pj
 
-    /** Appli de Romain (« romain ») ou d'une autre personne (« deux »). */
+    /** Première appli (« romain ») ou deuxième (« deux »). */
     val PROFIL: String get() = BuildConfig.PROFIL
 
     /** Préfixes des synthèses quotidiennes, une par boîte : synthese-gmail-AAAA-MM-JJ.json. */

@@ -41,6 +41,16 @@ Types :
 
 Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"organisme","domaine","classe":"priorite|a_changer|personne|inutile","categorie","nb","dernier"}]`, plus des consignes techniques pour l'appli (`relais_traites`, `pieces_demandees`, `rangements`) à ne pas toucher.
 
+## synthese-gmail (écrite par le tri du matin)
+
+`{"version":1,"boite":"gmail","genere_le":"<ISO avec fuseau>","taches":[{"id":"gm-<threadId>","titre","action","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur","objet","date","fil":"<threadId>"}}],"echeances":[{"titre","debut","fin"} ou {"titre","date"}, avec "agenda_id"],"documents":[{"titre","drive_id","type","date"}],"conseils":[{"id","titre","texte","lie_a"}],"depots_traites":[{"origine":"<id du fichier déposé>","drive_id":"<id de la copie>","titre","le":"AAAA-MM-JJ"}],"bilan":{"date_tri","recus","libelles":{"<libellé>":n},"suspects":n}}`
+
+## synthese-laposte (boîte relayée, écrite par le tri du matin)
+
+`{"version":1,"boite":"laposte","genere_le","taches":[… id "lp-<uid>", source {"expediteur","objet","date","uid"}],"echeances":[…],"documents":[…],"conseils":[…],"relais_traites":["<id des lots traités aujourd'hui>"],"pieces_demandees":[{"dossier","uid","partie"}],"rangements":[{"dossier","uid","vers"}],"expediteurs":[{"organisme","domaine","classe":"priorite|a_changer|personne|inutile","categorie","nb","dernier":"AAAA-MM-JJ"}],"bilan":{"date_tri","recus","ranges":{"<dossier>":n},"quarantaine":n,"rattrapage":"<lots index restants>"}}`
+
+Formats de `Finance/analyse.json` : `releves-bancaires.md`. Formats des archives (`themes.json`, `archives_journal.json`, `archives_corrections.json`) : `archivage.md`.
+
 ## retours.json (écrit par l'appli, lecture seule)
 
 ```json
@@ -56,7 +66,7 @@ Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"or
 }
 ```
 
-`statut` : `fait` et `ignore` = tâche terminée (ne plus l'afficher) ; `reporte` = nouvelle date ; `note` = tâche gardée, avec une remarque de Romain à prendre en compte.
+`statut` : `fait` et `ignore` = tâche terminée (ne plus l'afficher) ; `reporte` = nouvelle date ; `note` = tâche gardée, avec une remarque de l'utilisateur à prendre en compte.
 
 ## Noms et dossiers
 

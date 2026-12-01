@@ -72,8 +72,8 @@ android {
         create("romain") {
             dimension = "profil"
             buildConfigField("String", "PROFIL", "\"romain\"")
-            buildConfigField("String", "DOSSIER_TDB", "\"1VPyS80MAIqZa9JpLlSm5PZyxaHtxg7aL\"")
-            buildConfigField("String", "DOSSIER_PJ", "\"1hjpan16e1q9PohbBuPOf7Xj6Wy5X9YoR\"")
+            buildConfigField("String", "DOSSIER_TDB", "\"\"")
+            buildConfigField("String", "DOSSIER_PJ", "\"\"")
             buildConfigField("String", "TRI_GMAIL", "\"trig_01K2wqqyQ1tFpe8EbN8BzKXS\"")
         }
         create("deux") {
