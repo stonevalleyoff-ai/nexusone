@@ -1,7 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,13 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,10 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.rbb.tableaudebord.model.Echeance
 import fr.rbb.tableaudebord.net.EvenementAgenda
+import fr.rbb.tableaudebord.ui.Carte
 import fr.rbb.tableaudebord.ui.CarteVide
+import fr.rbb.tableaudebord.ui.EtatVide
+import fr.rbb.tableaudebord.ui.Filet
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.TitreSection
 import fr.rbb.tableaudebord.ui.ajouterEvenement
 import fr.rbb.tableaudebord.ui.heureLisible
 import fr.rbb.tableaudebord.ui.jourLisible
@@ -67,39 +73,58 @@ fun EcranAgenda(evenements: List<EvenementAgenda>?, echeancesClaude: List<Echean
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 104.dp),
         ) {
             if (evenements == null) {
                 item { CarteVide("Agenda hors ligne : seules les échéances repérées par Claude sont affichées.") }
             }
-            if (lignes.isEmpty()) item { CarteVide("Rien de prévu dans les 30 prochains jours.") }
-            lignes.groupBy { it.jour }.toSortedMap().forEach { (jour, duJour) ->
-                item(key = "j$jour") {
-                    Text(
-                        jourLisible(jour).replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 8.dp),
+            if (lignes.isEmpty()) {
+                item {
+                    EtatVide(
+                        Icons.Outlined.EventAvailable,
+                        "Rien de prévu",
+                        "Aucun rendez-vous dans les 30 prochains jours.",
                     )
                 }
-                duJour.forEachIndexed { i, l ->
-                    item(key = "e$jour#$i") {
-                        Card(
-                            Modifier.fillMaxWidth().clickable { ouvrirAgenda(contexte, l.jour, l.lien) },
-                            colors = if (l.deClaude) {
-                                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                            } else {
-                                CardDefaults.cardColors()
-                            },
-                        ) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(l.heure ?: "Journée", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(72.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(l.titre, fontWeight = FontWeight.Medium)
-                                    l.lieu?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                }
-                                if (l.deClaude) {
-                                    Icon(Icons.Outlined.AutoAwesome, contentDescription = "Ajouté par Claude")
+            }
+            lignes.groupBy { it.jour }.toSortedMap().forEach { (jour, duJour) ->
+                item(key = "j$jour") {
+                    Column(Modifier.padding(top = 8.dp)) {
+                        TitreSection(jourLisible(jour).replaceFirstChar { it.uppercase() })
+                        Carte(Modifier.fillMaxWidth()) {
+                            duJour.forEachIndexed { i, l ->
+                                if (i > 0) Filet(retrait = 84.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { ouvrirAgenda(contexte, l.jour, l.lien) }
+                                        .heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        l.heure ?: "Journée",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.width(70.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(l.titre.removePrefix("⏰").trim(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                                        l.lieu?.let {
+                                            Text(
+                                                it,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (l.deClaude) {
+                                        Icon(
+                                            Icons.Outlined.AutoAwesome,
+                                            contentDescription = "Ajouté par Claude",
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -111,6 +136,8 @@ fun EcranAgenda(evenements: List<EvenementAgenda>?, echeancesClaude: List<Echean
             onClick = { ajouterEvenement(contexte) },
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
             text = { Text("Événement") },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }

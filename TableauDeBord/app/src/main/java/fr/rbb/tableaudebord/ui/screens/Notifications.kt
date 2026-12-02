@@ -32,7 +32,7 @@ private val MODES_TEMPO = listOf(
     "aucune" to "Aucune",
 )
 
-/** Réglage des notifications (menu ⋮ → Notifications…). */
+/** Réglage des notifications (page Plus → Notifications). */
 @Composable
 fun DialogueNotifications(
     r: ReglagesNotifsVue,

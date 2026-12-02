@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fond">#FFFBFE</color>
-    <color name="icone_fond">#1F4E79</color>
-    <color name="icone_trait">#FFFFFF</color>
+    <!-- Fond crème de l'appli (mêmes teintes que ui/theme/Theme.kt). -->
+    <color name="fond">#FAF6EF</color>
+    <color name="icone_fond">#3F6652</color>
+    <color name="icone_trait">#FFFDF9</color>
 </resources>

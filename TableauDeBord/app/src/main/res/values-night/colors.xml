@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mode sombre : brun très foncé plutôt que noir. -->
+    <color name="fond">#1B1917</color>
+</resources>

@@ -1,5 +1,8 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import androidx.compose.ui.graphics.Color
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.theme.Sens
 import fr.rbb.tableaudebord.ui.itemsSurs
 import android.content.Intent
 import android.net.Uri
@@ -10,10 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.rbb.tableaudebord.data.Categorie
 import fr.rbb.tableaudebord.data.EtatSuiviVue
@@ -63,7 +62,7 @@ fun EcranSuivi(
         DialogueResiliation(organisme, fermer = { aResilier = null }, valider = { motif -> demanderResiliation(cible, organisme, motif); aResilier = null })
     }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         etat.probleme?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
         if (s == null) {
             item {
@@ -209,7 +208,7 @@ fun EcranSuivi(
 
 @Composable
 private fun Titre(t: String) {
-    Text(t, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+    fr.rbb.tableaudebord.ui.TitreSection(t, Modifier.padding(top = 4.dp))
 }
 
 @Composable
@@ -220,14 +219,22 @@ private fun Ligne(
     regle: Boolean = false,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = if (regle) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant) else CardDefaults.cardColors(),
-    ) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 2.dp)) {
-            Text(titre, fontWeight = FontWeight.Medium, color = if (alerte && !regle) RougeUrgent else androidx.compose.ui.graphics.Color.Unspecified)
-            lignes.filter { it.isNotBlank() }.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (regle) Text("Réglé", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+    Carte(Modifier.fillMaxWidth(), couleur = if (regle) MaterialTheme.colorScheme.surfaceContainer else Color.Unspecified) {
+        Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    titre,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (alerte && !regle) RougeUrgent else Color.Unspecified,
+                    modifier = Modifier.weight(1f),
+                )
+                if (regle) {
+                    fr.rbb.tableaudebord.ui.Pilule("Réglé", couleur = Sens.positif, fond = Sens.fondPositif, modifier = Modifier.padding(start = 8.dp, end = 8.dp))
+                }
+            }
+            lignes.filter { it.isNotBlank() }.forEach {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) { actions() }
         }
     }
@@ -245,12 +252,22 @@ private fun BoutonsRegle(id: String, regle: Boolean, marquer: (String, String?) 
 
 @Composable
 private fun CarteRappel(r: RappelSuivi, marquer: (String, String?) -> Unit, ouvrirGmail: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 2.dp)) {
-            Text(r.categorie.icone + " " + r.titre, fontWeight = FontWeight.Medium)
-            if (r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall)
+    Carte(Modifier.fillMaxWidth(), couleur = Sens.fondAttention) {
+        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(r.date?.let { jourLisible(it) }.orEmpty(), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                fr.rbb.tableaudebord.ui.PastilleEmoji(r.categorie.icone, Sens.attention, taille = 38.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                    Text(r.titre, style = MaterialTheme.typography.titleMedium)
+                    if (r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    r.date?.let { jourLisible(it).replaceFirstChar { c -> c.uppercase() } }.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Sens.attention,
+                    modifier = Modifier.weight(1f),
+                )
                 if (r.categorie == Categorie.RESILIATION) TextButton(onClick = ouvrirGmail) { Text("Gmail") }
                 TextButton(onClick = { marquer(r.id.removeSuffix("-remb"), "ignore") }) { Text("Ignorer") }
                 TextButton(onClick = { marquer(r.id.removeSuffix("-remb"), "fait") }) { Text("Fait") }

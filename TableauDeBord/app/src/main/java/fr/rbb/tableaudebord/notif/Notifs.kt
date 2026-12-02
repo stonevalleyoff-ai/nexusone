@@ -24,7 +24,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Ce que l'utilisateur veut recevoir (menu ⋮ → Notifications…). */
+/** Ce que l'utilisateur veut recevoir (page Plus → Notifications). */
 class ReglagesNotifs(context: Context) {
     private val prefs = context.getSharedPreferences("tdb_notifs", Context.MODE_PRIVATE)
 
@@ -265,7 +265,7 @@ object Notifs {
         val titre = if (rappels.size == 1) rappels[0].categorie.icone + " " + rappels[0].titre else "📋 ${rappels.size} choses à anticiper"
         val style = NotificationCompat.InboxStyle().setBigContentTitle(titre)
         rappels.take(6).forEach { style.addLine(it.categorie.icone + " " + it.titre + (it.date?.let { d -> " · " + jourLisible(d) } ?: "")) }
-        if (rappels.size > 6) style.addLine("… et ${rappels.size - 6} autre(s) : menu ⋮ → Suivi administratif")
+        if (rappels.size > 6) style.addLine("… et ${rappels.size - 6} autre(s) : page Plus → Suivi administratif")
         envoyer(
             context,
             ID_SUIVI,
@@ -287,7 +287,7 @@ object Notifs {
     fun envoyerMaj(context: Context, numero: Int?, notes: String?, confirmer: Intent?) {
         val titre = if (confirmer != null) "Mise à jour prête : touche pour installer" else "Nouvelle version n°$numero disponible"
         val texte = if (confirmer != null) "Android demande ta confirmation pour installer la nouvelle version."
-        else (notes?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "Menu ⋮ → Mises à jour… pour l'installer.")
+        else (notes?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "Page Plus → Mises à jour pour l'installer.")
         val action = if (confirmer != null) {
             PendingIntent.getActivity(context, 7, confirmer, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         } else {
@@ -324,7 +324,7 @@ object Notifs {
     // ---------------------------------------------------------------------------
 
     fun envoyerProblemeReleve(context: Context, detail: String) {
-        val texte = "$detail\nOuvre l'appli : menu ⋮ → Boîte La Poste… pour vérifier (journal de la relève)."
+        val texte = "$detail\nOuvre l'appli : page Plus → Boîte La Poste pour vérifier (journal de la relève)."
         envoyer(
             context,
             ID_RELEVE,

@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -28,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,7 +85,7 @@ class ActiviteReveil : ComponentActivity() {
 }
 
 @Composable
-private fun EcranReveil(
+internal fun EcranReveil(
     phase: ServiceReveil.Phase,
     texte: String?,
     repetition: Int,
@@ -97,41 +99,61 @@ private fun EcranReveil(
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            Modifier.fillMaxSize().padding(24.dp),
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Spacer(Modifier.height(48.dp))
-            Text("%d:%02d".format(maintenant.hour, maintenant.minute), fontSize = 72.sp, fontWeight = FontWeight.Light)
+            Spacer(Modifier.height(40.dp))
+            Text(
+                "%d:%02d".format(maintenant.hour, maintenant.minute),
+                style = MaterialTheme.typography.displayLarge,
+                fontSize = 84.sp,
+                lineHeight = 90.sp,
+            )
             Text(
                 LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
                 style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                when (phase) {
-                    ServiceReveil.Phase.SONNE -> "C'est l'heure !"
-                    ServiceReveil.Phase.PREPARE -> "Je prépare le récap du jour…"
-                    ServiceReveil.Phase.PARLE -> "Le récap du jour"
-                    ServiceReveil.Phase.AUCUNE -> ""
-                },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                if (texte != null) Text(texte, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Start)
+            val etat = when (phase) {
+                ServiceReveil.Phase.SONNE -> "C'est l'heure"
+                ServiceReveil.Phase.PREPARE -> "Je prépare le récap du jour…"
+                ServiceReveil.Phase.PARLE -> "Le récap du jour"
+                ServiceReveil.Phase.AUCUNE -> ""
+            }
+            if (etat.isNotEmpty()) {
+                Text(
+                    etat,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(top = 6.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState())) {
+                if (texte != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.large,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(texte, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Start, modifier = Modifier.padding(18.dp))
+                    }
+                }
             }
             if (phase == ServiceReveil.Phase.SONNE) {
-                Button(onClick = ecouter, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-                    Text("Écouter le récap", fontSize = 20.sp)
+                Button(onClick = ecouter, modifier = Modifier.fillMaxWidth().height(68.dp)) {
+                    Text("Écouter le récap", style = MaterialTheme.typography.titleLarge)
                 }
-                OutlinedButton(onClick = repeter, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                    Text("Répéter dans $repetition min")
+                FilledTonalButton(onClick = repeter, modifier = Modifier.fillMaxWidth().height(58.dp)) {
+                    Text("Répéter dans $repetition min", style = MaterialTheme.typography.titleMedium)
                 }
             }
-            OutlinedButton(onClick = arreter, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text(if (phase == ServiceReveil.Phase.PARLE) "Arrêter la lecture" else "Arrêter")
+            OutlinedButton(onClick = arreter, modifier = Modifier.fillMaxWidth().height(58.dp)) {
+                Text(if (phase == ServiceReveil.Phase.PARLE) "Arrêter la lecture" else "Arrêter", style = MaterialTheme.typography.titleMedium)
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

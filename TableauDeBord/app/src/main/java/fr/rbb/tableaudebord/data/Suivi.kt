@@ -178,7 +178,7 @@ fun rappels(s: SuiviAdmin?, regles: Set<String>, aujourdhui: LocalDate = LocalDa
                 c.id, Categorie.CONTRAT,
                 "Résilier ou garder : ${c.objet ?: c.organisme}",
                 listOfNotNull(
-                    "à décider avant le ${c.resiliationAvant}",
+                    "à décider avant le ${jourEnClair(c.resiliationAvant)}",
                     c.montant?.let { euros.format(it) + (c.frequence?.let { f -> " ($f)" } ?: "") },
                     c.hausse?.nouveau?.let { "en hausse" },
                 ).joinToString(" · "),
@@ -207,7 +207,7 @@ fun rappels(s: SuiviAdmin?, regles: Set<String>, aujourdhui: LocalDate = LocalDa
             r += RappelSuivi(
                 o.id, Categorie.ORDONNANCE,
                 "Renouveler l'ordonnance" + (o.medecin?.let { " ($it)" } ?: ""),
-                listOfNotNull(o.objet, "avant le ${o.renouvelerLe}").joinToString(" · "),
+                listOfNotNull(o.objet, "avant le ${jourEnClair(o.renouvelerLe)}").joinToString(" · "),
                 o.renouvelerLe,
             )
         }
@@ -226,7 +226,7 @@ fun rappels(s: SuiviAdmin?, regles: Set<String>, aujourdhui: LocalDate = LocalDa
             r += RappelSuivi(
                 t.id, Categorie.RETOUR,
                 "Dernier délai de retour : ${t.marchand}",
-                listOfNotNull(t.objet, "avant le ${t.retourAvant}").joinToString(" · "),
+                listOfNotNull(t.objet, "avant le ${jourEnClair(t.retourAvant)}").joinToString(" · "),
                 t.retourAvant,
             )
         }
@@ -377,4 +377,11 @@ class DepotSuivi(context: Context, private val coffre: Coffre) {
         private const val CLE_ID_DEMANDES = "id_demandes"
         private const val CLE_NOTIFIES = "notifies"
     }
+}
+
+/** « 11 décembre » (avec l'année si ce n'est pas celle en cours) : lisible à l'écran, en notification et à voix haute. */
+internal fun jourEnClair(iso: String?, aujourdhui: java.time.LocalDate = java.time.LocalDate.now()): String {
+    val d = iso?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() } ?: return iso.orEmpty()
+    val motif = if (d.year == aujourdhui.year) "d MMMM" else "d MMMM yyyy"
+    return d.format(java.time.format.DateTimeFormatter.ofPattern(motif, java.util.Locale.FRENCH))
 }

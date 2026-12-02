@@ -33,7 +33,7 @@ import fr.rbb.tableaudebord.maj.EtatMaj
 import java.text.DateFormat
 import java.util.Date
 
-/** Menu ⋮ → Mises à jour… : version installée, version disponible sur GitHub, installation. */
+/** Page Plus → Mises à jour : version installée, version disponible sur GitHub, installation. */
 @Composable
 fun DialogueMaj(
     etat: EtatMaj,

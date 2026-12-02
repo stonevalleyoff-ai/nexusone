@@ -7,9 +7,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextDecoration
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.EtatVide
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.TitreSection
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -145,51 +155,79 @@ fun EcranExpediteurs(
 ) {
     var voirInutiles by rememberSaveable { mutableStateOf(false) }
     val parClasse = expediteurs.distinctBy { it.organisme.lowercase() }.groupBy { it.classe ?: "a_changer" }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        item {
-            val aFaire = expediteurs.count { it.classe != "inutile" && it.organisme !in faits }
-            Text(
-                if (expediteurs.isEmpty()) {
-                    "La liste arrive après le rattrapage : Claude la remplit en triant l'index de ta boîte La Poste."
-                } else {
-                    "Remplace ton adresse laposte.net par ton adresse Gmail chez chacun, puis coche-le. Encore $aFaire à faire."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+    if (expediteurs.isEmpty()) {
+        EtatVide(
+            Icons.Outlined.MarkEmailRead,
+            "La liste arrive bientôt",
+            "Claude la remplit en triant ta boîte La Poste : tu y verras qui écrit encore à ton ancienne adresse.",
+        )
+        return
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "resume") {
+            val utiles = expediteurs.distinctBy { it.organisme.lowercase() }.filter { it.classe != "inutile" }
+            val faitsUtiles = utiles.count { it.organisme in faits }
+            val aFaire = utiles.size - faitsUtiles
+            Carte(Modifier.fillMaxWidth(), couleur = MaterialTheme.colorScheme.primaryContainer) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (aFaire == 0) "Tout le monde est prévenu" else "Encore $aFaire à prévenir",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    LinearProgressIndicator(
+                        progress = { if (utiles.isEmpty()) 1f else faitsUtiles.toFloat() / utiles.size },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        drawStopIndicator = {},
+                    )
+                    Text(
+                        "$faitsUtiles sur ${utiles.size} · remplace ton adresse laposte.net par ton adresse Gmail chez chacun, puis coche-le.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
         }
         CLASSES.forEach { (classe, titre) ->
             val liste = parClasse[classe].orEmpty().sortedByDescending { it.dernier ?: "" }
             if (liste.isEmpty()) return@forEach
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp)
-                        .then(if (classe == "inutile") Modifier.clickable { voirInutiles = !voirInutiles } else Modifier),
-                ) {
-                    Text(
-                        "$titre (${liste.size})" + if (classe == "inutile") (if (voirInutiles) " ▲" else " ▼") else "",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            item(key = "titre-$classe") {
+                if (classe == "inutile") {
+                    TitreSection("$titre · ${liste.size}", action = if (voirInutiles) "Masquer" else "Afficher", surAction = { voirInutiles = !voirInutiles })
+                } else {
+                    TitreSection("$titre · ${liste.size}")
                 }
             }
             if (classe != "inutile" || voirInutiles) {
                 itemsSurs(liste, cle = { classe + it.organisme }) { e ->
                     val fait = e.organisme in faits
-                    Row(Modifier.fillMaxWidth().clickable { cocher(e.organisme, !fait) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = fait, onCheckedChange = { cocher(e.organisme, it) })
-                        Column(Modifier.weight(1f)) {
-                            Text(e.organisme, fontWeight = FontWeight.Medium, color = if (fait) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                listOfNotNull(
-                                    e.categorie,
-                                    e.nb?.let { "$it mail(s)" },
-                                    e.dernier?.let { "dernier " + jourLisible(it) },
-                                    e.domaine,
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    Carte(Modifier.fillMaxWidth(), onClick = { cocher(e.organisme, !fait) }) {
+                        Row(Modifier.padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = fait, onCheckedChange = { cocher(e.organisme, it) })
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    e.organisme,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (fait) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    textDecoration = if (fait) TextDecoration.LineThrough else null,
+                                )
+                                Text(
+                                    listOfNotNull(
+                                        e.categorie,
+                                        e.nb?.let { "$it mail(s)" },
+                                        e.dernier?.let { "dernier " + jourLisible(it) },
+                                        e.domaine,
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

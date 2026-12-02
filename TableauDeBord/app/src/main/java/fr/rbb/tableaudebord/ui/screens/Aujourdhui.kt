@@ -1,45 +1,67 @@
 package fr.rbb.tableaudebord.ui.screens
 
-import fr.rbb.tableaudebord.ui.itemsSurs
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.EtatVide
+import fr.rbb.tableaudebord.ui.Filet
+import fr.rbb.tableaudebord.ui.LigneRepere
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.PastilleEmoji
+import fr.rbb.tableaudebord.ui.PastilleIcone
+import fr.rbb.tableaudebord.ui.Point
+import fr.rbb.tableaudebord.ui.TitreSection
+import fr.rbb.tableaudebord.ui.theme.Sens
 import fr.rbb.tableaudebord.data.BilanMois
 import fr.rbb.tableaudebord.data.QuestionEntite
 import fr.rbb.tableaudebord.data.TacheVue
@@ -59,12 +81,11 @@ import fr.rbb.tableaudebord.ui.joursRestants
 import fr.rbb.tableaudebord.ui.ouvrirAgenda
 import fr.rbb.tableaudebord.ui.theme.RougeUrgent
 import java.text.NumberFormat
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val formatDate = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 private val formatEuro = NumberFormat.getCurrencyInstance(Locale.FRANCE)
+private val formatEuroRond = NumberFormat.getCurrencyInstance(Locale.FRANCE).apply { maximumFractionDigits = 0 }
 
 /** Groupes du fil, dans l'ordre d'affichage. */
 private enum class Groupe(val titre: String) {
@@ -208,129 +229,76 @@ fun EcranAujourdhui(
     meteo: fr.rbb.tableaudebord.meteo.EtatMeteo? = null,
     rafraichirMeteo: () -> Unit = {},
     choisirVille: () -> Unit = {},
+    versAgenda: () -> Unit = {},
 ) {
-    val contexte = LocalContext.current
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
     var demander by remember { mutableStateOf(false) }
     val sansDate = fil.count { it.groupe == Groupe.SansDate }
 
-    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { EnTete(vue, tempo) }
-        if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 104.dp),
+        ) {
+            item(key = "resume") { Resume(vue, fil, finance, versTaches, versAgenda, versFinance) }
+            if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
+            if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }
 
-        if (fil.none { it.groupe != Groupe.SansDate }) {
-            item {
-                Text(
-                    "Rien de prévu. Profite de ta journée.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
+            if (fil.none { it.groupe != Groupe.SansDate }) {
+                item(key = "vide") {
+                    EtatVide(
+                        Icons.Outlined.Spa,
+                        "Rien de prévu",
+                        "Profite de ta journée : tout ce que Claude repère dans tes mails arrivera ici.",
+                    )
+                }
             }
-        }
 
-        Groupe.entries.forEach { g ->
-            val elements = fil.filter { it.groupe == g }.let { if (g == Groupe.SansDate) it.take(3) else it }
-            if (elements.isEmpty()) return@forEach
-            item(key = "g" + g.name) { TitreGroupe(g.titre) }
-            itemsSurs(elements, cle = { it.cle }) { e ->
-                when (e) {
-                    is Entree.Tache -> LigneTache(e, versTaches)
-                    is Entree.Evenement -> Ligne(
-                        icone = if (e.titre.startsWith("⏰")) "⏰" else "📅",
-                        titre = e.titre.removePrefix("⏰").trim(),
-                        detail = listOfNotNull(
-                            if (g == Groupe.Semaine) jourLisible(e.jour).replaceFirstChar { it.uppercase() } else null,
-                            e.heure ?: "Toute la journée",
-                        ).joinToString(" · "),
-                        onClick = { ouvrirAgenda(contexte, e.jour, e.lien) },
-                    )
-                    is Entree.Document -> Ligne(
-                        icone = "📄",
-                        titre = e.d.titre,
-                        detail = listOfNotNull("Nouveau document", e.d.type, AppViewModel.nomBoite(e.boite)).joinToString(" · "),
-                        onClick = { e.d.driveId?.let { ouvrirDocument(it, e.d.titre) } },
-                    )
-                    is Entree.Finance -> LigneFinance(e.b, versFinance)
-                    is Entree.Avis -> LigneConseil(e)
-                    is Entree.AlerteFin -> Ligne(
-                        icone = iconeAlerte(e.a.type),
-                        titre = e.a.libelle + (e.a.montant?.let { " · " + formatEuro.format(it) } ?: ""),
-                        detail = listOfNotNull(e.a.message, "Finance").joinToString(" · "),
-                        couleurTitre = if (e.a.type == "hausse" || e.a.type == "inattendu") RougeUrgent else Color.Unspecified,
-                        onClick = versAnalyse,
-                        suite = {
-                            Row {
-                                TextButton(onClick = { marquerAlerte(e.a, StatutsAlerte.VUE) }) { Text("Vu") }
-                                TextButton(onClick = { marquerAlerte(e.a, StatutsAlerte.IGNOREE) }) { Text("Ignorer") }
+            Groupe.entries.forEach { g ->
+                val elements = fil.filter { it.groupe == g }.let { if (g == Groupe.SansDate) it.take(3) else it }
+                if (elements.isEmpty()) return@forEach
+                item(key = "g" + g.name) {
+                    Column(Modifier.padding(top = 10.dp)) {
+                        TitreSection(
+                            g.titre,
+                            action = if (g == Groupe.SansDate && sansDate > 3) "Les ${vue.aTraiter.size} tâches" else null,
+                            surAction = versTaches,
+                        )
+                        Carte(Modifier.fillMaxWidth()) {
+                            elements.forEachIndexed { i, e ->
+                                if (i > 0) Filet()
+                                key(e.cle + "#" + i) {
+                                    LigneDuFil(
+                                        e, g, versTaches, versFinance, versAnalyse, versArchives, versSuivi, versSalaire,
+                                        ouvrirDocument, marquerAlerte,
+                                    )
+                                }
                             }
-                        },
-                    )
-                    is Entree.AutresAlertes -> Lien("${e.n} autre(s) alerte(s) finance →", versAnalyse)
-                    is Entree.ConseilFin -> Ligne(
-                        icone = "💡",
-                        titre = e.c.titre,
-                        detail = listOfNotNull(
-                            e.c.economieEstimee?.takeIf { it > 0 }?.let { "jusqu'à " + formatEuro.format(it) + " par an" },
-                            "Conseil finance",
-                        ).joinToString(" · "),
-                        onClick = versAnalyse,
-                    )
-                    is Entree.NouveauBulletin -> Ligne(
-                        icone = "💼",
-                        titre = "Bulletin de " + runCatching {
-                            java.time.YearMonth.parse(e.b.mois).format(DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH))
-                        }.getOrDefault(e.b.mois) + " : " + (e.b.netAPayer?.let { formatEuro.format(it) } ?: "analysé"),
-                        detail = listOfNotNull(
-                            e.variation?.takeIf { kotlin.math.abs(it) >= 0.01 }?.let { (if (it > 0) "+" else "−") + formatEuro.format(kotlin.math.abs(it)) + " par rapport au mois précédent" },
-                            e.b.commentaire?.take(140),
-                        ).joinToString(" · ").ifBlank { "Commentaire de Claude dans Finance → Salaire" },
-                        onClick = versSalaire,
-                    )
-                    is Entree.Rappel -> Ligne(
-                        icone = e.r.categorie.icone,
-                        titre = e.r.titre,
-                        detail = e.r.detail.ifBlank { null },
-                        couleurTitre = if (e.r.categorie == fr.rbb.tableaudebord.data.Categorie.REMBOURSEMENT) RougeUrgent else Color.Unspecified,
-                        onClick = versSuivi,
-                    )
-                    is Entree.AClasserDocs -> Ligne(
-                        icone = "📂",
-                        titre = "${e.n} document(s) à classer",
-                        detail = "Claude n'a pas su les archiver : choisis leur dossier",
-                        onClick = versArchives,
-                    )
-                    is Entree.Tempo -> Ligne(
-                        icone = e.couleur.pastille,
-                        titre = "Jour ${e.couleur.nom.uppercase()} Tempo",
-                        detail = "Heures pleines 6h–22h " +
-                            (if (e.couleur == fr.rbb.tableaudebord.tempo.Couleur.ROUGE) "au tarif le plus cher : décale lave-linge, sèche-linge et four après 22h" else "plus chères qu'un jour bleu") +
-                            (e.restants?.let { " · encore $it dans la saison" } ?: ""),
-                        couleurTitre = if (e.couleur == fr.rbb.tableaudebord.tempo.Couleur.ROUGE) RougeUrgent else Color.Unspecified,
-                        onClick = null,
-                    )
+                        }
+                    }
                 }
             }
-            if (g == Groupe.SansDate && sansDate > 3) {
-                item { Lien("Les ${vue.aTraiter.size} tâches →", versTaches) }
-            }
-        }
 
-        item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { demander = true }) { Text("Demander à Claude") }
-                }
-                if (questions.isNotEmpty()) {
+            if (questions.isNotEmpty()) {
+                item(key = "questions") {
                     Text(
                         "${questions.size} question(s) envoyée(s) à Claude" +
                             if (retoursEnAttente) ", en attente de connexion." else ". Réponse au prochain tri.",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 16.dp),
                     )
                 }
             }
         }
+        ExtendedFloatingActionButton(
+            onClick = { demander = true },
+            icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+            text = { Text("Demander à Claude") },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
     }
 
     if (demander) DialogueQuestion(fermer = { demander = false }, poser = { b, t -> poser(b, t); demander = false })
@@ -338,45 +306,55 @@ fun EcranAujourdhui(
 
 // ---------------------------------------------------------------------------
 
+/** Le coup d'œil du matin : une phrase, l'état du tri, et trois chiffres qui mènent aux onglets. */
 @Composable
-private fun EnTete(vue: VueTableau, tempo: fr.rbb.tableaudebord.tempo.EtatTempo?) {
+private fun Resume(
+    vue: VueTableau,
+    fil: List<Entree>,
+    finance: BilanMois?,
+    versTaches: () -> Unit,
+    versAgenda: () -> Unit,
+    versFinance: () -> Unit,
+) {
     val tris = vue.passages.filter { it.estUnTri }
     val perimes = tris.filter { it.perime }
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) {
-        Text(
-            formatDate.format(LocalDate.now()).replaceFirstChar { it.uppercase() },
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-        )
-        val texte = when {
-            tris.isEmpty() -> "Aucune synthèse reçue : touche Actualiser."
-            perimes.isNotEmpty() -> "Tri " + perimes.joinToString(" et ") { AppViewModel.nomBoite(it.boite) } + " pas à jour"
-            else -> "Mis à jour " + dateHeureLisible(tris.mapNotNull { it.genereLe }.maxOrNull())
-        }
-        Text(
-            texte,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (perimes.isNotEmpty()) RougeUrgent else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        tempo?.pourAujourdhui()?.let { (auj, dem) ->
-            if (auj == fr.rbb.tableaudebord.tempo.Couleur.INCONNUE) return@let
+    val duJour = fil.filter { it.groupe == Groupe.Aujourdhui }
+    val aFaire = duJour.count { it is Entree.Tache || it is Entree.Evenement || it is Entree.Rappel }
+    val rendezVous = fil.count { it is Entree.Evenement && it.groupe != Groupe.SansDate }
+    Carte(Modifier.fillMaxWidth(), couleur = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp)) {
             Text(
-                "⚡ Tempo : aujourd'hui ${auj.pastille} ${auj.nom}" +
-                    if (dem != fr.rbb.tableaudebord.tempo.Couleur.INCONNUE) " · demain ${dem.pastille} ${dem.nom}" else " · demain vers 11h",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 4.dp),
+                when (aFaire) {
+                    0 -> "Rien d'urgent aujourd'hui"
+                    1 -> "1 chose à faire aujourd'hui"
+                    else -> "$aFaire choses à faire aujourd'hui"
+                },
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            val r = listOfNotNull(
-                tempo.bleusRestants?.let { "$it bleus" },
-                tempo.blancsRestants?.let { "$it blancs" },
-                tempo.rougesRestants?.let { "$it rouges" },
-            )
-            if (r.isNotEmpty()) {
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Point(if (perimes.isNotEmpty() || tris.isEmpty()) Sens.urgent else Sens.positif, 8.dp)
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    "Restants dans la saison : " + r.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    when {
+                        tris.isEmpty() -> "Aucune synthèse reçue : touche Actualiser"
+                        perimes.isNotEmpty() -> "Tri " + perimes.joinToString(" et ") { AppViewModel.nomBoite(it.boite) } + " pas à jour"
+                        else -> "Mis à jour " + dateHeureLisible(tris.mapNotNull { it.genereLe }.maxOrNull())
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chiffre(vue.aTraiter.size.toString(), if (vue.aTraiter.size > 1) "tâches" else "tâche", versTaches, Modifier.weight(1f))
+                Chiffre(rendezVous.toString(), "rendez-vous\nsous 7 jours", versAgenda, Modifier.weight(1f))
+                val adp = finance?.argentDePoche
+                Chiffre(
+                    adp?.let { formatEuroRond.format(it) } ?: "—",
+                    "argent de poche",
+                    versFinance,
+                    Modifier.weight(1.25f),
+                    alerte = adp != null && adp < 0,
                 )
             }
         }
@@ -384,50 +362,189 @@ private fun EnTete(vue: VueTableau, tempo: fr.rbb.tableaudebord.tempo.EtatTempo?
 }
 
 @Composable
-private fun TitreGroupe(titre: String) {
-    Text(
-        titre,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp),
-    )
+private fun Chiffre(valeur: String, legende: String, onClick: () -> Unit, modifier: Modifier = Modifier, alerte: Boolean = false) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(76.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+            Text(
+                valeur,
+                style = MaterialTheme.typography.titleLarge,
+                color = if (alerte) Sens.urgent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                legende,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                lineHeight = 13.sp,
+            )
+        }
+    }
+}
+
+/** Couleur d'un jour Tempo. */
+@Composable
+fun couleurTempo(c: fr.rbb.tableaudebord.tempo.Couleur): Color = when (c) {
+    fr.rbb.tableaudebord.tempo.Couleur.BLEU -> Sens.info
+    fr.rbb.tableaudebord.tempo.Couleur.ROUGE -> Sens.urgent
+    else -> MaterialTheme.colorScheme.outline
 }
 
 @Composable
-private fun Ligne(
-    icone: String,
-    titre: String,
-    detail: String?,
-    couleurTitre: Color = Color.Unspecified,
-    maxLignes: Int = 3,
-    onClick: (() -> Unit)?,
-    suite: @Composable (() -> Unit)? = null,
-) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Text(icone, fontSize = 18.sp, modifier = Modifier.width(32.dp))
+private fun CarteTempo(tempo: fr.rbb.tableaudebord.tempo.EtatTempo) {
+    val (auj, dem) = tempo.pourAujourdhui()
+    if (auj == fr.rbb.tableaudebord.tempo.Couleur.INCONNUE) return
+    val restants = listOfNotNull(
+        tempo.bleusRestants?.let { "$it bleus" },
+        tempo.blancsRestants?.let { "$it blancs" },
+        tempo.rougesRestants?.let { "$it rouges" },
+    )
+    Carte(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            PastilleIcone(Icons.Outlined.Bolt, couleurTempo(auj))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    titre,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = couleurTitre,
-                    maxLines = maxLignes,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!detail.isNullOrBlank()) {
-                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tempo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(10.dp))
+                    JourTempo("Aujourd'hui", auj)
+                    Spacer(Modifier.width(6.dp))
+                    JourTempo("Demain", dem)
                 }
-                suite?.invoke()
+                if (restants.isNotEmpty()) {
+                    Text(
+                        "Restants dans la saison : " + restants.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
-        HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 0.5.dp)
+    }
+}
+
+@Composable
+private fun JourTempo(quand: String, c: fr.rbb.tableaudebord.tempo.Couleur) {
+    val inconnue = c == fr.rbb.tableaudebord.tempo.Couleur.INCONNUE
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!inconnue) {
+            Point(couleurTempo(c), 8.dp)
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            if (inconnue) "$quand : vers 11h" else "$quand ${c.nom.lowercase()}",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Une ligne du fil, selon sa nature. */
+@Composable
+private fun LigneDuFil(
+    e: Entree,
+    g: Groupe,
+    versTaches: () -> Unit,
+    versFinance: () -> Unit,
+    versAnalyse: () -> Unit,
+    versArchives: () -> Unit,
+    versSuivi: () -> Unit,
+    versSalaire: () -> Unit,
+    ouvrirDocument: (driveId: String, titre: String) -> Unit,
+    marquerAlerte: (AlerteFinance, String?) -> Unit,
+) {
+    val contexte = LocalContext.current
+    when (e) {
+        is Entree.Tache -> LigneTache(e, versTaches)
+        is Entree.Evenement -> {
+            val rappel = e.titre.startsWith("⏰")
+            LigneRepere(
+                titre = e.titre.removePrefix("⏰").trim(),
+                detail = listOfNotNull(
+                    if (g == Groupe.Semaine) jourLisible(e.jour).replaceFirstChar { it.uppercase() } else null,
+                    e.heure ?: "Toute la journée",
+                ).joinToString(" · "),
+                repere = { PastilleIcone(if (rappel) Icons.Outlined.Alarm else Icons.Outlined.Event, MaterialTheme.colorScheme.primary) },
+                onClick = { ouvrirAgenda(contexte, e.jour, e.lien) },
+            )
+        }
+        is Entree.Document -> LigneRepere(
+            titre = e.d.titre,
+            detail = listOfNotNull("Nouveau document", e.d.type, AppViewModel.nomBoite(e.boite)).joinToString(" · "),
+            repere = { PastilleIcone(Icons.Outlined.Description, Sens.info) },
+            onClick = { e.d.driveId?.let { ouvrirDocument(it, e.d.titre) } },
+        )
+        is Entree.Finance -> LigneFinance(e.b, versFinance)
+        is Entree.Avis -> LigneConseil(e)
+        is Entree.AlerteFin -> LigneRepere(
+            titre = e.a.libelle + (e.a.montant?.let { " · " + formatEuro.format(it) } ?: ""),
+            detail = listOfNotNull(e.a.message, "Finance").joinToString(" · "),
+            repere = { PastilleEmoji(iconeAlerte(e.a.type), MaterialTheme.colorScheme.tertiary) },
+            couleurTitre = if (e.a.type == "hausse" || e.a.type == "inattendu") RougeUrgent else Color.Unspecified,
+            onClick = versAnalyse,
+            chevron = false,
+            suite = {
+                Row {
+                    TextButton(onClick = { marquerAlerte(e.a, StatutsAlerte.VUE) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Vu") }
+                    TextButton(onClick = { marquerAlerte(e.a, StatutsAlerte.IGNOREE) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Ignorer") }
+                }
+            },
+        )
+        is Entree.AutresAlertes -> LigneRepere(
+            titre = "${e.n} autre(s) alerte(s) finance",
+            repere = { PastilleIcone(Icons.Outlined.MoreHoriz, MaterialTheme.colorScheme.tertiary) },
+            onClick = versAnalyse,
+        )
+        is Entree.ConseilFin -> LigneRepere(
+            titre = e.c.titre,
+            detail = listOfNotNull(
+                e.c.economieEstimee?.takeIf { it > 0 }?.let { "jusqu'à " + formatEuro.format(it) + " par an" },
+                "Conseil finance",
+            ).joinToString(" · "),
+            repere = { PastilleIcone(Icons.Outlined.Lightbulb, MaterialTheme.colorScheme.secondary) },
+            onClick = versAnalyse,
+        )
+        is Entree.NouveauBulletin -> LigneRepere(
+            titre = "Bulletin de " + runCatching {
+                java.time.YearMonth.parse(e.b.mois).format(DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH))
+            }.getOrDefault(e.b.mois) + " : " + (e.b.netAPayer?.let { formatEuro.format(it) } ?: "analysé"),
+            detail = listOfNotNull(
+                e.variation?.takeIf { kotlin.math.abs(it) >= 0.01 }?.let { (if (it > 0) "+" else "−") + formatEuro.format(kotlin.math.abs(it)) + " par rapport au mois précédent" },
+                e.b.commentaire?.take(140),
+            ).joinToString(" · ").ifBlank { "Commentaire de Claude dans Finance → Salaire" },
+            repere = { PastilleIcone(Icons.Outlined.WorkOutline, Sens.info) },
+            onClick = versSalaire,
+        )
+        is Entree.Rappel -> LigneRepere(
+            titre = e.r.titre,
+            detail = e.r.detail.ifBlank { null },
+            repere = { PastilleEmoji(e.r.categorie.icone, MaterialTheme.colorScheme.secondary) },
+            couleurTitre = if (e.r.categorie == fr.rbb.tableaudebord.data.Categorie.REMBOURSEMENT) RougeUrgent else Color.Unspecified,
+            onClick = versSuivi,
+        )
+        is Entree.AClasserDocs -> LigneRepere(
+            titre = "${e.n} document(s) à classer",
+            detail = "Claude n'a pas su les archiver : choisis leur dossier",
+            repere = { PastilleIcone(Icons.Outlined.FolderOpen, Sens.attention) },
+            onClick = versArchives,
+        )
+        is Entree.Tempo -> LigneRepere(
+            titre = "Jour ${e.couleur.nom.lowercase()} Tempo",
+            detail = "Heures pleines 6h–22h " +
+                (if (e.couleur == fr.rbb.tableaudebord.tempo.Couleur.ROUGE) "au tarif le plus cher : décale lave-linge, sèche-linge et four après 22h" else "plus chères qu'un jour bleu") +
+                (e.restants?.let { " · encore $it dans la saison" } ?: ""),
+            repere = { PastilleIcone(Icons.Outlined.Bolt, couleurTempo(e.couleur)) },
+            couleurTitre = if (e.couleur == fr.rbb.tableaudebord.tempo.Couleur.ROUGE) RougeUrgent else Color.Unspecified,
+        )
     }
 }
 
@@ -435,16 +552,17 @@ private fun Ligne(
 private fun LigneTache(e: Entree.Tache, versTaches: () -> Unit) {
     val t = e.t
     val restants = joursRestants(t.echeanceEffective)
+    val retard = restants != null && restants < 0
     val quand = when {
         restants == null -> null
-        restants < 0 -> "En retard (" + jourLisible(t.echeanceEffective) + ")"
+        retard -> "En retard (" + jourLisible(t.echeanceEffective) + ")"
         else -> "Avant " + jourLisible(t.echeanceEffective)
     }
-    Ligne(
-        icone = if (e.urgent) "🔴" else "🟠",
+    LigneRepere(
         titre = t.tache.titre,
         detail = listOfNotNull(quand, t.tache.action, AppViewModel.nomBoite(t.boite)).joinToString(" · "),
-        couleurTitre = if (restants != null && restants < 0) RougeUrgent else Color.Unspecified,
+        repere = { PastilleIcone(Icons.Outlined.TaskAlt, if (e.urgent) Sens.urgent else Sens.attention) },
+        couleurTitre = if (retard) RougeUrgent else Color.Unspecified,
         onClick = versTaches,
     )
 }
@@ -454,11 +572,11 @@ private fun LigneFinance(b: BilanMois, versFinance: () -> Unit) {
     val mois = java.time.YearMonth.parse(b.mois)
         .format(DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH))
     val adp = b.argentDePoche
-    Ligne(
-        icone = "💶",
+    LigneRepere(
         titre = "Argent de poche de $mois : " + (adp?.let { formatEuro.format(it) } ?: "salaire à saisir"),
         detail = "Dépensé " + formatEuro.format(b.depense) + (b.salaire?.let { " sur " + formatEuro.format(it) } ?: "") +
             " · épargne " + formatEuro.format(b.epargne),
+        repere = { PastilleIcone(Icons.Outlined.Savings, if (adp != null && adp < 0) Sens.urgent else Sens.positif) },
         couleurTitre = if (adp != null && adp < 0) RougeUrgent else Color.Unspecified,
         onClick = versFinance,
     )
@@ -467,12 +585,13 @@ private fun LigneFinance(b: BilanMois, versFinance: () -> Unit) {
 @Composable
 private fun LigneConseil(e: Entree.Avis) {
     var ouvert by rememberSaveable(e.cle) { mutableStateOf(false) }
-    Ligne(
-        icone = "💡",
+    LigneRepere(
         titre = e.c.titre,
         detail = if (ouvert) null else "Conseil de Claude · toucher pour lire",
-        maxLignes = if (ouvert) 6 else 2,
+        repere = { PastilleIcone(Icons.Outlined.Lightbulb, MaterialTheme.colorScheme.secondary) },
+        maxLignesTitre = if (ouvert) 6 else 2,
         onClick = { ouvert = !ouvert },
+        chevron = false,
         suite = {
             if (ouvert) {
                 Text(
@@ -482,16 +601,6 @@ private fun LigneConseil(e: Entree.Avis) {
                 )
             }
         },
-    )
-}
-
-@Composable
-private fun Lien(texte: String, onClick: () -> Unit) {
-    Text(
-        texte,
-        color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
     )
 }
 

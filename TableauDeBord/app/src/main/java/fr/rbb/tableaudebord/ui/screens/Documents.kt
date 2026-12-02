@@ -1,5 +1,19 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.style.TextOverflow
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.EtatVide
+import fr.rbb.tableaudebord.ui.LigneRepere
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.PastilleIcone
+import fr.rbb.tableaudebord.ui.Segments
+import fr.rbb.tableaudebord.ui.TitreSection
+import fr.rbb.tableaudebord.ui.theme.Sens
 import fr.rbb.tableaudebord.ui.itemsSurs
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,9 +42,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,13 +62,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import fr.rbb.tableaudebord.data.Depot
 import fr.rbb.tableaudebord.net.DriveFichier
-import fr.rbb.tableaudebord.ui.CarteVide
 import fr.rbb.tableaudebord.ui.EtatDocuments
 import fr.rbb.tableaudebord.ui.jourLisible
 import fr.rbb.tableaudebord.ui.ouvrirAvecAutreAppli
 import fr.rbb.tableaudebord.ui.partager
 import java.io.File
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.foundation.rememberScrollState
@@ -105,48 +114,60 @@ fun EcranDocuments(
         OutlinedTextField(
             value = saisie,
             onValueChange = { saisie = it },
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 10.dp),
             singleLine = true,
-            placeholder = { Text("Chercher un document (ex. GMF, facture)") },
+            shape = RoundedCornerShape(50),
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
+            placeholder = { Text("Chercher un document") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { chercher(saisie) }),
         )
 
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !etat.enArchives, onClick = { if (etat.enArchives) afficherArchives(false) }, label = { Text("Par mois") })
-            FilterChip(selected = etat.enArchives, onClick = { if (!etat.enArchives) afficherArchives(true) }, label = { Text("Archives par thème") })
-        }
+        Segments(
+            listOf("Par mois", "Archives par thème"),
+            choisi = if (etat.enArchives) 1 else 0,
+            modifier = Modifier.padding(horizontal = MargeEcran),
+        ) { i -> if ((i == 1) != etat.enArchives) afficherArchives(i == 1) }
 
-        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (etat.pile.size > 1 || etat.recherche.isNotEmpty()) {
+        if (!racine) {
+            Row(Modifier.padding(start = 4.dp, end = MargeEcran, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { saisie = ""; remonter() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
                 }
+                Text(
+                    if (etat.recherche.isNotEmpty()) "Résultats pour « ${etat.recherche} »"
+                    else etat.pile.drop(1).joinToString(" › ") { it.second },
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                if (etat.recherche.isNotEmpty()) "Résultats pour « ${etat.recherche} »"
-                else etat.pile.joinToString(" › ") { it.second },
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
         }
 
         if (racine && !etat.enArchives) {
-            FilledTonalButton(
-                onClick = { choisir.launch(arrayOf("*/*")) },
-                enabled = etat.envoi == null,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Carte(
+                Modifier.fillMaxWidth().padding(start = MargeEcran, end = MargeEcran, top = 12.dp),
+                couleur = MaterialTheme.colorScheme.primaryContainer,
+                onClick = if (etat.envoi == null) ({ choisir.launch(arrayOf("*/*")) }) else null,
             ) {
-                Icon(Icons.Outlined.UploadFile, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (etat.envoi != null) "Envoi de ${etat.envoi}…" else "Déposer des fichiers pour Claude")
+                LigneRepere(
+                    titre = if (etat.envoi != null) "Envoi de ${etat.envoi}…" else "Déposer des fichiers pour Claude",
+                    detail = "Photo, PDF, relevé, bulletin : Claude les reconnaît, les renomme et les range",
+                    repere = { PastilleIcone(Icons.Outlined.UploadFile, MaterialTheme.colorScheme.onPrimaryContainer) },
+                    maxLignesDetail = 2,
+                    chevron = etat.envoi == null,
+                )
+                if (etat.envoi != null) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            if (etat.envoi != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         }
 
         if (etat.chargement || etat.telechargement != null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(start = MargeEcran, end = MargeEcran, top = 10.dp))
             etat.telechargement?.let {
                 Text("Téléchargement de $it…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
             }
@@ -156,7 +177,7 @@ fun EcranDocuments(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (racine && etat.enArchives) {
@@ -195,47 +216,35 @@ fun EcranDocuments(
                 item { TitreListe("Dossiers", null) }
             }
             if (racine && !etat.enArchives && etat.aTrier.isNotEmpty()) {
-                item {
-                    Text(
-                        "À trier par Claude (${etat.aTrier.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "Renommés et rangés dans le dossier du mois au tri de 6h42.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                item { TitreListe("À trier par Claude (${etat.aTrier.size})", "Renommés et rangés dans le dossier du mois au prochain tri.") }
                 items(etat.aTrier, key = { "t" + it.id }) { f ->
-                    Card(
-                        Modifier.fillMaxWidth().clickable {
+                    Carte(
+                        Modifier.fillMaxWidth(),
+                        couleur = MaterialTheme.colorScheme.secondaryContainer,
+                        onClick = {
                             if (f.estPdf) telecharger(f) { fichier -> ouvrirPdf(fichier, f.name) }
                             else telecharger(f) { fichier -> ouvrirAvecAutreAppli(contexte, fichier) }
                         },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.HourglassTop, contentDescription = "En attente")
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(f.name, fontWeight = FontWeight.Medium)
-                                f.modifiedTime?.let { Text("Déposé " + jourLisible(it), style = MaterialTheme.typography.bodySmall) }
-                            }
-                        }
+                        LigneRepere(
+                            titre = f.name,
+                            detail = f.modifiedTime?.let { "Déposé " + jourLisible(it) + " · en attente du tri" },
+                            repere = { PastilleIcone(Icons.Outlined.HourglassTop, MaterialTheme.colorScheme.onSecondaryContainer) },
+                            maxLignesTitre = 2,
+                            chevron = false,
+                        )
                     }
                 }
-                item {
-                    Text(
-                        "Rangés",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
+                item { TitreListe("Rangés", null) }
             }
             if (!etat.chargement && etat.contenu.isEmpty() && etat.erreur == null) {
-                item { CarteVide("Aucun document ici. Touche Actualiser si tu viens d'ouvrir l'appli.") }
+                item {
+                    EtatVide(
+                        Icons.Outlined.Folder,
+                        "Aucun document ici",
+                        "Touche Actualiser si tu viens d'ouvrir l'appli.",
+                    )
+                }
             }
             items(etat.contenu, key = { it.id }) { f ->
                 LigneFichier(
@@ -264,29 +273,37 @@ private fun LigneFichier(
     reclasser: (() -> Unit)? = null,
     note: String? = null,
 ) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = ouvrir)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                when {
-                    f.estDossier -> Icons.Outlined.Folder
-                    f.estPdf -> Icons.Outlined.PictureAsPdf
-                    else -> Icons.Outlined.Description
-                },
-                contentDescription = null,
-            )
+    Carte(Modifier.fillMaxWidth(), onClick = ouvrir) {
+        Row(Modifier.heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                f.estDossier -> PastilleIcone(Icons.Outlined.Folder, MaterialTheme.colorScheme.secondary)
+                f.estPdf -> PastilleIcone(Icons.Outlined.PictureAsPdf, MaterialTheme.colorScheme.tertiary)
+                else -> PastilleIcone(Icons.Outlined.Description, Sens.info)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(f.name, fontWeight = FontWeight.Medium)
+                Text(f.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 f.modifiedTime?.let {
-                    Text("Modifié " + jourLisible(it), style = MaterialTheme.typography.bodySmall)
+                    Text("Modifié " + jourLisible(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
             }
             if (reclasser != null) {
-                IconButton(onClick = reclasser) { Icon(Icons.Outlined.DriveFileMove, contentDescription = "Reclasser") }
+                IconButton(onClick = reclasser) {
+                    Icon(Icons.Outlined.DriveFileMove, contentDescription = "Reclasser", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (!f.estDossier) {
-                IconButton(onClick = partager) { Icon(Icons.Outlined.Share, contentDescription = "Partager") }
+                IconButton(onClick = partager) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Partager", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(end = 10.dp).size(20.dp),
+                )
             }
         }
     }
@@ -344,10 +361,15 @@ private fun taille(octets: Long): String = when {
 
 @Composable
 private fun TitreListe(titre: String, sousTitre: String?) {
-    Column(Modifier.padding(top = 8.dp)) {
-        Text(titre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.padding(top = 6.dp)) {
+        TitreSection(titre)
         sousTitre?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
         }
     }
 }

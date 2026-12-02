@@ -22,6 +22,7 @@ androidMail = "1.6.7"
 work = "2.9.1"
 junit = "4.13.2"
 greenmail = "1.6.15"
+paparazzi = "1.3.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -64,3 +65,5 @@ kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+# Captures d'écran des écrans Compose sans téléphone (./gradlew recordPaparazziRomainDebug -Pcaptures).
+paparazzi = { id = "app.cash.paparazzi", version.ref = "paparazzi" }

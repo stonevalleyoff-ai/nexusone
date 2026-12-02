@@ -1,5 +1,7 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.theme.Sens
 import fr.rbb.tableaudebord.ui.itemsSurs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -58,7 +58,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 private val euro = NumberFormat.getCurrencyInstance(Locale.FRANCE)
-private val VertHausse = Color(0xFF2E7D32)
+private val VertHausse: Color
+    @Composable @androidx.compose.runtime.ReadOnlyComposable get() = Sens.positif
 private fun e(v: Double?) = v?.let { euro.format(it) } ?: "—"
 private fun moisLong(m: String) = runCatching {
     YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)).replaceFirstChar { it.uppercase() }
@@ -77,7 +78,7 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
     var moisChoisi by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(a?.dernier?.mois) { marquerVu() }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             FilledTonalButton(onClick = { choisir.launch(arrayOf("application/pdf", "image/*", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.UploadFile, contentDescription = null)
@@ -131,8 +132,8 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
         if (alertes.isNotEmpty()) {
             item { Titre("Points à vérifier") }
             itemsSurs(alertes, cle = { "a" + (it.id ?: (it.type + it.libelle + it.mois)) }) { al ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Column(Modifier.padding(12.dp)) {
+                Carte(Modifier.fillMaxWidth(), couleur = Sens.fondAttention) {
+                    Column(Modifier.padding(16.dp)) {
                         Row {
                             Text("⚠️ " + al.libelle, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             al.montant?.let { Text(e(it), fontWeight = FontWeight.SemiBold) }
@@ -151,8 +152,8 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
         if (a.commentaires.isNotEmpty()) {
             item { Titre("Commentaires de Claude") }
             itemsSurs(a.commentaires, cle = { "c" + (it.id ?: it.titre) }) { c ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
+                Carte(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
                         Text("💬 " + c.titre, fontWeight = FontWeight.Medium)
                         c.texte?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }
                     }
@@ -162,7 +163,7 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
         if (a.annees.isNotEmpty()) {
             item { Titre("Par année") }
             itemsSurs(a.annees.sortedByDescending { it.annee }, cle = { "y" + it.annee }) { y ->
-                Card(Modifier.fillMaxWidth()) {
+                Carte(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${y.annee}", fontWeight = FontWeight.SemiBold)
                         Ligne("Brut", y.brut)
@@ -178,7 +179,7 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
 
 @Composable
 private fun Titre(t: String) {
-    Text(t, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+    fr.rbb.tableaudebord.ui.TitreSection(t, Modifier.padding(top = 4.dp))
 }
 
 @Composable
@@ -192,8 +193,8 @@ private fun Ligne(nom: String, v: Double?, gras: Boolean = false, detail: String
 
 @Composable
 private fun CarteBulletin(a: AnalyseSalaires, b: Bulletin) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Carte(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(moisLong(b.mois) + (b.employeur?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(e(b.netAPayer), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -255,8 +256,8 @@ private fun Courbes(mois: List<fr.rbb.tableaudebord.data.TotalMois>) {
     if (valeurs.isEmpty()) return
     val couleurNet = MaterialTheme.colorScheme.primary
     val couleurBrut = MaterialTheme.colorScheme.outline
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
+    Carte(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
             Canvas(Modifier.fillMaxWidth().height(140.dp)) {
                 val mini = valeurs.min() * 0.95
                 val maxi = valeurs.max() * 1.02

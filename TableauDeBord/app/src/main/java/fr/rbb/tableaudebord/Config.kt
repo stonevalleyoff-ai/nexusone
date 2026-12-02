@@ -25,7 +25,7 @@ object Config {
 
     /**
      * Tâches planifiées de Claude lancées par le bouton Actualiser (boîte → id de la tâche).
-     * Le jeton de chaque tâche se colle dans l'appli (menu ⋮) ; il n'est jamais dans le code.
+     * Le jeton de chaque tâche se colle dans l'appli (page Plus) ; il n'est jamais dans le code.
      */
     val TRIS = linkedMapOf(
         // Ce tri traite aussi la boîte laposte.net relayée par l'appli (l'ancien tri La Poste sur le PC est arrêté).

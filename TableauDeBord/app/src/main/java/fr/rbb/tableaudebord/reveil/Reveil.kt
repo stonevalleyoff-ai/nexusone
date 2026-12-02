@@ -12,7 +12,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** Ce que le réveil peut dire, dans cet ordre ; chacun se coche dans menu ⋮ → Réveil…. */
+/** Ce que le réveil peut dire, dans cet ordre ; chacun se coche dans page Plus → Réveil. */
 enum class SectionRecap(val libelle: String, val detail: String? = null) {
     HEURE("Bonjour, heure et date"),
     METEO("Météo du jour", "Ville à choisir sur la carte Météo de la page Aujourd'hui."),
@@ -35,7 +35,7 @@ enum class SectionRecap(val libelle: String, val detail: String? = null) {
     }
 }
 
-/** Réglages du réveil parlant (menu ⋮ → Réveil…). */
+/** Réglages du réveil parlant (page Plus → Réveil). */
 data class ConfigReveil(
     val actif: Boolean = false,
     val heure: LocalTime = LocalTime.of(7, 0),

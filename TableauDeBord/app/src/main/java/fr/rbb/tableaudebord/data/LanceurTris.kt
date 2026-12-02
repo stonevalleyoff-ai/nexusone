@@ -73,7 +73,7 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
     suspend fun envoyer(cle: String, texte: String, attendus: List<String>): String {
         val id = idTache(RELAIS)
         val jeton = coffre.lire(cleJeton(RELAIS))
-        if (id.isEmpty() || jeton == null) return "Relais Claude non configuré (menu ⋮ → Tris de Claude…)"
+        if (id.isEmpty() || jeton == null) return "Relais Claude non configuré (page Plus → Tris de Claude)"
         val maintenant = System.currentTimeMillis()
         if (maintenant - prefs.getLong("envoi_$cle", 0L) < 2 * 60_000L) return "Déjà envoyé il y a moins de 2 minutes"
         return try {

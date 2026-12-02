@@ -1,6 +1,8 @@
 package fr.rbb.tableaudebord.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Schedule
+import fr.rbb.tableaudebord.ui.Carte
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,8 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -51,7 +51,7 @@ import java.util.Date
 
 private val LETTRES = listOf("L", "M", "M", "J", "V", "S", "D")
 
-/** Menu ⋮ → Tâches planifiées : ce que Claude fait, et quand, réglé dans l'appli. */
+/** Page Plus → Tâches planifiées : ce que Claude fait, et quand, réglé dans l'appli. */
 @Composable
 fun EcranProgrammes(
     etat: EtatProgrammes,
@@ -75,7 +75,7 @@ fun EcranProgrammes(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Modele.entries.forEach { m ->
-                        Card(Modifier.fillMaxWidth().clickable { ajout = false; edite = nouveau(m) }) {
+                        Carte(Modifier.fillMaxWidth(), onClick = { ajout = false; edite = nouveau(m) }) {
                             Column(Modifier.padding(10.dp)) {
                                 Text(m.nom, fontWeight = FontWeight.Medium)
                                 Text(m.description, style = MaterialTheme.typography.bodySmall)
@@ -88,14 +88,14 @@ fun EcranProgrammes(
         )
     }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             if (!relaisPret) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Column(Modifier.padding(12.dp)) {
+                Carte(couleur = MaterialTheme.colorScheme.errorContainer) {
+                    Column(Modifier.padding(16.dp)) {
                         Text("Relais Claude pas encore réglé", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Les tâches tournent grâce à une seule tâche Claude « relais », sans horaire. Menu ⋮ → Consignes pour Claude… pour la créer, puis colle son adresse et son jeton.",
+                            "Les tâches tournent grâce à une seule tâche Claude « relais », sans horaire. Page Plus → Consignes pour Claude pour la créer, puis colle son adresse et son jeton.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         TextButton(onClick = configurerRelais) { Text("Régler l'adresse et le jeton") }
@@ -111,12 +111,16 @@ fun EcranProgrammes(
         }
         if (etat.programmes.isEmpty()) item { CarteVide("Aucune tâche. Ajoute le tri de la boîte mail pour commencer.") }
         items(etat.programmes, key = { it.id }) { p ->
-            Card(Modifier.fillMaxWidth().clickable { edite = p }) {
-                Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {
+            Carte(Modifier.fillMaxWidth(), onClick = { edite = p }) {
+                Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.nom, fontWeight = FontWeight.Medium)
-                            Text(Planning.texte(p), style = MaterialTheme.typography.bodySmall)
+                        fr.rbb.tableaudebord.ui.PastilleIcone(
+                            androidx.compose.material.icons.Icons.Outlined.Schedule,
+                            if (p.actif) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        )
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(p.nom, style = MaterialTheme.typography.titleMedium)
+                            Text(Planning.texte(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (Modele.de(p.modele) == Modele.PERSO) {
                                 Text(p.consigne.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -137,15 +141,20 @@ fun EcranProgrammes(
             }
         }
         item {
-            FilledTonalButton(onClick = { ajout = true }, modifier = Modifier.fillMaxWidth()) { Text("Ajouter une tâche") }
+            FilledTonalButton(onClick = { ajout = true }, modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Add, contentDescription = null)
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+                Text("Ajouter une tâche")
+            }
         }
         if (etat.historique.isNotEmpty()) {
-            item { Text("Derniers lancements", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
+            item { fr.rbb.tableaudebord.ui.TitreSection("Derniers lancements", Modifier.padding(top = 4.dp)) }
             items(etat.historique.take(15), key = { "h" + it.le + it.programme }) { l ->
                 Text(
                     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(l.le)) + " · " + l.nom +
                         (if (l.manuel) " (à la main)" else "") + " · " + l.resultat,
                     style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 4.dp),
                 )
             }
         }

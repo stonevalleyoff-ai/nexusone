@@ -47,7 +47,7 @@ import java.util.Locale
 private val JOURS = listOf(1 to "L", 2 to "M", 3 to "M", 4 to "J", 5 to "V", 6 to "S", 7 to "D")
 private val VITESSES = listOf(0.85f to "Lente", 1.0f to "Normale", 1.15f to "Rapide")
 
-/** Menu ⋮ → Réveil… : heure, jours, voix. Le réveil sonne puis lit le récap du jour à voix haute. */
+/** Page Plus → Réveil : heure, jours, voix. Le réveil sonne puis lit le récap du jour à voix haute. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DialogueReveil(fermer: () -> Unit) {

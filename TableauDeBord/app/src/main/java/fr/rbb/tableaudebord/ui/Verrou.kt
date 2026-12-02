@@ -4,7 +4,17 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -55,13 +65,43 @@ fun demanderDeverrouillage(activity: FragmentActivity, reussi: () -> Unit) {
 @Composable
 fun EcranVerrou(activity: FragmentActivity, deverrouiller: () -> Unit) {
     LaunchedEffect(Unit) { demanderDeverrouillage(activity, deverrouiller) }
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(64.dp))
-        Text("Tableau de bord verrouillé", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
-        Button(onClick = { demanderDeverrouillage(activity, deverrouiller) }) { Text("Déverrouiller") }
+    EcranVerrouille { demanderDeverrouillage(activity, deverrouiller) }
+}
+
+/** L'écran lui-même, sans la demande d'empreinte (aussi utilisé pour les captures d'écran). */
+@Composable
+internal fun EcranVerrouille(demander: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("Tableau de bord", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Tes tâches, tes papiers et tes comptes sont à l'abri.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp, bottom = 28.dp),
+            )
+            Button(onClick = demander, modifier = Modifier.height(52.dp)) {
+                Icon(Icons.Outlined.Fingerprint, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Déverrouiller")
+            }
+        }
     }
 }

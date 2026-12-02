@@ -62,7 +62,7 @@ class TdbApp : Application() {
             )
         }
         fr.rbb.tableaudebord.notif.Programmation.armer(this)
-        // Réveil parlant (menu ⋮ → Réveil…).
+        // Réveil parlant (page Plus → Réveil).
         fr.rbb.tableaudebord.reveil.ServiceReveil.creerCanal(this)
         fr.rbb.tableaudebord.reveil.PlanReveil.armer(this)
         maj.versionInstallee()?.let { fr.rbb.tableaudebord.notif.Notifs.envoyerMajInstallee(this, it) }

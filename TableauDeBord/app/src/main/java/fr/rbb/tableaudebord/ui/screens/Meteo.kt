@@ -1,7 +1,7 @@
 package fr.rbb.tableaudebord.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,15 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,11 +31,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.rbb.tableaudebord.meteo.EtatMeteo
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.LigneRepere
+import fr.rbb.tableaudebord.ui.PastilleIcone
+import fr.rbb.tableaudebord.ui.theme.Sens
 import fr.rbb.tableaudebord.meteo.PhraseMeteo
 import fr.rbb.tableaudebord.meteo.Ville
 import fr.rbb.tableaudebord.meteo.Wmo
@@ -56,22 +58,20 @@ fun CarteMeteo(etat: EtatMeteo, rafraichir: () -> Unit, choisirVille: () -> Unit
     LaunchedEffect(etat.ville) { rafraichir() }
     val ville = etat.ville
     if (ville == null) {
-        OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable(onClick = choisirVille)) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("🌤️", fontSize = 22.sp)
-                Spacer(Modifier.width(10.dp))
-                Text("Ajouter la météo : choisis ta ville", style = MaterialTheme.typography.bodyMedium)
-            }
+        Carte(Modifier.fillMaxWidth().padding(top = 10.dp), onClick = choisirVille) {
+            LigneRepere(
+                titre = "Ajouter la météo",
+                detail = "Choisis ta ville : prévisions du jour ici et dans le réveil",
+                repere = { PastilleIcone(Icons.Outlined.WbSunny, MaterialTheme.colorScheme.secondary) },
+                chevron = true,
+            )
         }
         return
     }
     val p = etat.prevision
     val auj = LocalDate.now()
-    Card(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable(onClick = choisirVille),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Carte(Modifier.fillMaxWidth().padding(top = 10.dp), onClick = choisirVille) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (etat.chargement && p == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (p == null) {
                 Text(etat.erreur ?: "Météo de ${ville.nom} en cours de chargement…", style = MaterialTheme.typography.bodySmall)
@@ -80,21 +80,25 @@ fun CarteMeteo(etat: EtatMeteo, rafraichir: () -> Unit, choisirVille: () -> Unit
             val j = p.jour(auj)
             val a = p.actuel
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Wmo.emoji(a?.code ?: j?.code ?: 0, a?.jour ?: true), fontSize = 34.sp)
-                Spacer(Modifier.width(10.dp))
+                Text(Wmo.emoji(a?.code ?: j?.code ?: 0, a?.jour ?: true), fontSize = 38.sp)
+                Spacer(Modifier.width(12.dp))
+                a?.let {
+                    Text(deg(it.temp), style = MaterialTheme.typography.displaySmall)
+                    Spacer(Modifier.width(12.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        (a?.let { deg(it.temp) + " · " } ?: "") + Wmo.libelle(a?.code ?: j?.code ?: 0, a?.jour ?: true).replaceFirstChar { it.uppercase() },
+                        Wmo.libelle(a?.code ?: j?.code ?: 0, a?.jour ?: true).replaceFirstChar { it.uppercase() },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         listOfNotNull(
-                            j?.let { "Min ${deg(it.min)} · max ${deg(it.max)}" },
+                            j?.let { "${deg(it.min)} à ${deg(it.max)}" },
                             j?.pluie?.takeIf { it > 0 }?.let { "pluie $it %" },
                             a?.ressenti?.let { "ressenti ${deg(it)}" },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -102,18 +106,27 @@ fun CarteMeteo(etat: EtatMeteo, rafraichir: () -> Unit, choisirVille: () -> Unit
             val maintenant = LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)
             val prochaines = p.heures.filter { !it.heure.isBefore(maintenant) }.filterIndexed { i, _ -> i % 3 == 0 }.take(6)
             if (prochaines.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
                     prochaines.forEach { h ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${h.heure.hour}h", style = MaterialTheme.typography.labelSmall)
+                            Text("${h.heure.hour}h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Wmo.emoji(h.code, h.heure.hour in 7..19), fontSize = 18.sp)
-                            Text(deg(h.temp), style = MaterialTheme.typography.labelMedium)
-                            Text(h.pluie?.takeIf { it >= 20 }?.let { "$it %" } ?: " ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(deg(h.temp), style = MaterialTheme.typography.labelLarge)
+                            Text(h.pluie?.takeIf { it >= 20 }?.let { "$it %" } ?: " ", style = MaterialTheme.typography.labelSmall, color = Sens.info)
                         }
                     }
                 }
             }
-            PhraseMeteo.points(p, auj, LocalTime.now()).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            val points = PhraseMeteo.points(p, auj, LocalTime.now())
+            if (points.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    points.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                }
+            }
             p.jour(auj.plusDays(1))?.let { d ->
                 Text(
                     "Demain : ${Wmo.emoji(d.code)} ${Wmo.libelle(d.code)}, ${deg(d.min)} à ${deg(d.max)}" + (d.pluie?.takeIf { it >= 20 }?.let { ", pluie $it %" } ?: ""),
