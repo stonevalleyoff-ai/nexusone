@@ -237,7 +237,13 @@ La première fois, l'archivage du dimanche reprend les bulletins et relevés dé
 
 ## Énergie (Finance → Énergie)
 
-Import d'un export Linky (site Enedis, « Mes données », CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
+Import d'un export Linky (site Enedis, « Mes données » : le classeur Excel .xlsx tel quel, ou un CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
+
+## Réveil parlant (menu ⋮ → Réveil…)
+
+Heure, jours de la semaine, vitesse de la voix, durée de répétition. À l'heure dite, l'appli fait sonner la sonnerie d'alarme du téléphone (volume progressif, vibration) et affiche un écran par-dessus le verrouillage : « Écouter le récap », « Répéter dans 10 min », « Arrêter ». Avec « Parler tout seul », la voix prend le relais après 30 secondes de sonnerie.
+
+Pendant la sonnerie, l'appli se synchronise (Drive, agenda, Tempo), puis lit le récap avec la synthèse vocale d'Android, sur le volume « Alarme » : date et heure, couleur Tempo du jour et du lendemain, rendez-vous du jour, puis le paragraphe écrit par Claude au tri (`recap-AAAA-MM-JJ.json`, étape 8 ter) s'il existe pour aujourd'hui. Sinon, l'appli dit elle-même les tâches en retard, du jour et du lendemain, les alertes finance, les choses à anticiper, le nouveau bulletin de salaire et le conseil du jour. Le texte n'est pas affiché sur l'écran verrouillé. Si le tri passe après l'heure du réveil, c'est la version de l'appli qui est lue. Le bouton « Écouter le récap maintenant » sert à tester.
 
 ## Archivage hebdomadaire (Documents → Archives par thème)
 

@@ -225,6 +225,8 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val releve by vm.etatReleve.collectAsStateWithLifecycle()
     var reglageBoite by remember { mutableStateOf(false) }
     var reglageNotifs by remember { mutableStateOf(false) }
+    var reglageReveil by remember { mutableStateOf(false) }
+    if (reglageReveil) fr.rbb.tableaudebord.ui.screens.DialogueReveil(fermer = { reglageReveil = false })
     val notifs by vm.notifs.collectAsStateWithLifecycle()
     val tempo by vm.tempo.collectAsStateWithLifecycle()
 
@@ -358,6 +360,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                 DropdownMenuItem(
                                     text = { Text(if (etatMaj.disponible != null) "Mises à jour… (n°${etatMaj.disponible!!.numero} dispo)" else "Mises à jour…") },
                                     onClick = { menu = false; vm.verifierMaj(); reglageMaj = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Réveil…") },
+                                    onClick = { menu = false; reglageReveil = true },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Notifications…") },

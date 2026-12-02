@@ -232,6 +232,17 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
         _etat.value = EtatEnergie(jours, tarifs)
     }
 
+    /** Export Linky en octets : classeur Excel (.xlsx, format actuel d'Enedis) ou CSV. */
+    suspend fun importerFichier(octets: ByteArray): String {
+        val texte = if (Xlsx.estXlsx(octets)) {
+            withContext(Dispatchers.IO) { runCatching { Xlsx.versLinky(Xlsx.lignes(octets)) } }
+                .getOrElse { return "Classeur Excel illisible : ${it.message}" }
+        } else {
+            octets.toString(Charsets.UTF_8)
+        }
+        return importer(texte)
+    }
+
     /** Ajoute un export Linky (les jours déjà connus sont remplacés). Renvoie le message à afficher. */
     suspend fun importer(texte: String): String = withContext(Dispatchers.IO) {
         val mesures = Linky.lire(texte).getOrElse { return@withContext "Fichier Linky illisible : ${it.message}" }

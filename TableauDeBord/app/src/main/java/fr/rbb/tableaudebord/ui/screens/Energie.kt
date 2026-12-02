@@ -65,14 +65,14 @@ fun VueEnergie(
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            FilledTonalButton(onClick = { choisir.launch(arrayOf("text/*", "application/octet-stream", "application/vnd.ms-excel")) }, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(onClick = { choisir.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/*", "application/octet-stream", "application/vnd.ms-excel")) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.UploadFile, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Importer un export Linky (CSV)")
+                Text("Importer un export Linky (Excel ou CSV)")
             }
             Text(
-                "Sur le site d'Enedis (compte particulier) : Mes données → Télécharger. Prends de préférence la consommation " +
-                    "horaire (courbe de charge, à activer une fois) : elle permet de séparer heures pleines et creuses. " +
+                "Sur le site d'Enedis (compte particulier) : Mes données → Télécharger : le fichier Excel (.xlsx) convient tel quel. " +
+                    "Prends de préférence la consommation horaire (courbe de charge, à activer une fois) : elle permet de séparer heures pleines et creuses. " +
                     "Le calcul se fait sur le téléphone, rien n'est envoyé.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

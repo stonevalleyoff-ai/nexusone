@@ -243,14 +243,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun importerLinky(uri: Uri) {
         viewModelScope.launch {
-            val texte = withContext(Dispatchers.IO) {
+            val octets = withContext(Dispatchers.IO) {
                 runCatching {
                     app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                         .also { require(it.size < 40 * 1024 * 1024) { "fichier trop gros" } }
-                        .toString(Charsets.UTF_8)
                 }
             }
-            _message.value = texte.fold({ app.energie.importer(it) }, { "Lecture impossible : ${it.message}" })
+            _message.value = octets.fold({ app.energie.importerFichier(it) }, { "Lecture impossible : ${it.message}" })
         }
     }
 
