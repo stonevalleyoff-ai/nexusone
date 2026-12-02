@@ -6,7 +6,7 @@ package fr.rbb.tableaudebord.data
  */
 object Consignes {
 
-    fun triGmail(tdb: String, pj: String): String = """
+    fun triGmail(tdb: String, pj: String, relais: Boolean = false): String = """
 Tri quotidien de ma boîte Gmail pour l'appli « Tableau de bord ». Tout en français, réponse courte et lisible sur téléphone.
 
 1. Récupérer les mails : Gmail `in:inbox newer_than:1d` (THREAD_VIEW_SUMMARY, jusqu'à 50, paginer si besoin). Ignorer les fils qui portent déjà un des libellés ci-dessous.
@@ -26,7 +26,7 @@ Ne rien supprimer, ne rien archiver, ne pas marquer comme lu, ne répondre à pe
 
 6. Fichiers déposés depuis l'appli → dossier « À trier », sous-dossier du dossier « Tableau de bord » (ID $tdb) ; s'il n'existe pas, rien à faire. Pour chaque fichier (trashed = false) dont l'id n'est pas déjà dans « depots_traites » de la synthèse précédente : lire ses métadonnées (la description contient ma précision éventuelle) et son contenu ; choisir un titre « Organisme - objet.ext » et le sous-dossier « AAAA-MM » de « Pièces jointes Gmail » ; copy_file (fileId = le fichier déposé, parentId = ce sous-dossier, title = le nouveau titre). Ne jamais renommer, déplacer ni supprimer l'original : l'appli s'en charge. Si le document demande une action, créer une tâche (id « dep-<id d'origine> ») et l'échéance de l'étape 7. Fichier illisible ou suspect : ne rien copier, le signaler.
 
-7. Rendez-vous et échéances → Google Calendar (agenda principal, fuseau Europe/Paris), pour les mails non suspects et non promotionnels : rendez-vous avec date et heure → événement à l'heure indiquée (durée donnée, sinon 1 h), lieu s'il est connu ; échéances (date limite de paiement, de réponse, de résiliation, de renouvellement, de retour, de fin d'essai) → événement sur la journée, titre commençant par « ⏰ ». Rappel la veille (et 1 h avant pour un rendez-vous). Avant de créer, chercher un événement du même sujet ce jour-là (pas de doublon). Jamais d'événement passé, de fin de promotion, ni venant d'un mail suspect ; jamais d'invité ; ne rien modifier ni supprimer. Garder l'id de chaque événement pour l'étape 8.
+${if (relais) "6 bis. " + etapeRelais(tdb) + "\n\n" else ""}7. Rendez-vous et échéances → Google Calendar (agenda principal, fuseau Europe/Paris), pour les mails non suspects et non promotionnels : rendez-vous avec date et heure → événement à l'heure indiquée (durée donnée, sinon 1 h), lieu s'il est connu ; échéances (date limite de paiement, de réponse, de résiliation, de renouvellement, de retour, de fin d'essai) → événement sur la journée, titre commençant par « ⏰ ». Rappel la veille (et 1 h avant pour un rendez-vous). Avant de créer, chercher un événement du même sujet ce jour-là (pas de doublon). Jamais d'événement passé, de fin de promotion, ni venant d'un mail suspect ; jamais d'invité ; ne rien modifier ni supprimer. Garder l'id de chaque événement pour l'étape 8.
 
 7 bis. ${etapeFinance(tdb)}
 
@@ -38,7 +38,7 @@ b. Repartir de la synthèse précédente : retirer les tâches marquées « fait
 c. Format JSON UTF-8 : {"version":1,"boite":"gmail","genere_le":"<ISO avec fuseau>","taches":[{"id":"gm-<threadId>","titre","action","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur","objet","date","fil":"<threadId>"}}],"echeances":[{"titre","debut","fin"} ou {"titre","date"}, avec "agenda_id"],"documents":[{"titre","drive_id","type","date"}],"conseils":[{"id","titre","texte","lie_a"}],"depots_traites":[{"origine","drive_id","titre","le":"AAAA-MM-JJ"}],"bilan":{"date_tri","recus","libelles":{"<libellé>":n},"suspects":n}}. « lie_a » est un seul id de tâche ou null. Écrire le fichier dans le dossier de travail, vérifier qu'il se relit (python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" <fichier>), calculer son sha256.
 d. create_file : title = synthese-gmail-<date du jour>.json, parentId = $tdb, contentMimeType = application/json, disableConversionToGoogleType = true, base64Content = "sha256:<hash>:<chemin absolu>". Si un fichier du même titre existait (relance le même jour), mettre l'ancien à la corbeille après avoir créé le nouveau ; mettre aussi à la corbeille les synthese-gmail-*.json de plus de 30 jours, et rien d'autre.
 
-9. Réponse finale (notifiée), courte : 🔴 À traiter (action + date limite) ; 📌 Infos importantes (3 à 6 lignes) ; 📅 Ajouté à l'agenda ; 📁 Enregistré dans Drive ; 📥 Déposés depuis l'appli ; 💶 Finance (relevés analysés, alertes) ; 📋 Suivi (contrats, papiers, santé, colis, lettres de résiliation préparées) ; 🛡️ Suspects ; 🗂️ Appli : synthèse écrite (nombre de tâches ouvertes) ou raison de l'échec ; Bilan par libellé. Si aucun nouveau mail, le dire en une ligne (la synthèse est quand même écrite).
+${if (relais) "8 bis. " + etapeSyntheseRelais(tdb) + "\n\n" else ""}9. Réponse finale (notifiée), courte : 🔴 À traiter (action + date limite) ; 📌 Infos importantes (3 à 6 lignes) ; 📅 Ajouté à l'agenda ; 📁 Enregistré dans Drive ; 📥 Déposés depuis l'appli ; ${if (relais) "📮 Boîte relayée (nouveaux mails, rangements, rattrapage) ; " else ""}💶 Finance (relevés analysés, alertes) ; 📋 Suivi (contrats, papiers, santé, colis, lettres de résiliation préparées) ; 🛡️ Suspects ; 🗂️ Appli : synthèse écrite (nombre de tâches ouvertes) ou raison de l'échec ; Bilan par libellé. Si aucun nouveau mail, le dire en une ligne (la synthèse est quand même écrite).
 """.trim()
 
     /** Étape du tri quotidien : analyse des relevés bancaires déposés par l'appli (Finance/analyse.json). */
@@ -94,5 +94,74 @@ c. ${reglesSuivi(tdb)}
     /** Étape de l'archivage du dimanche : passe complète du suivi (tous les documents la première fois). */
     fun etapeSuiviHebdo(tdb: String, pj: String): String = """
 Suivi administratif complet. Si « suivi.json » n'existe pas encore dans « Tableau de bord », ou ne contient pas "inventaire_complet": true : inventaire complet — lire tous les documents d'« Archives » et de « Pièces jointes Gmail » (ID $pj), et chercher dans Gmail les 18 derniers mois (contrats, avis d'échéance, conditions générales, attestations d'assurance, papiers d'identité, carte grise, contrôle technique, ordonnances, factures et confirmations de commande). Sinon : seulement les documents classés cette semaine, plus une recherche Gmail des 8 derniers jours sur les décomptes de l'Assurance maladie et de la mutuelle et sur les remboursements de commandes. Rapprocher les contrats des prélèvements récurrents de « Finance/analyse.json » s'il existe (même organisme → même contrat ; montant et hausse). Revoir tous les statuts et dates. Après un inventaire complet, mettre "inventaire_complet": true dans le fichier. ${reglesSuivi(tdb)}
+""".trim()
+
+    // -----------------------------------------------------------------------
+    // Boîte relayée par l'appli (laposte.net en IMAP) : lots déposés dans « Relais mails »
+    // -----------------------------------------------------------------------
+
+    fun etapeRelais(tdb: String): String = """
+Boîte relayée par l'appli (laposte.net) → dossier « Relais mails », sous-dossier du dossier « Tableau de bord » (ID $tdb) ; s'il n'existe pas, passer à l'étape suivante. L'appli y dépose des lots JSON « laposte-<type>-….json » et les pièces jointes « laposte-pj-… ». Lire la synthèse La Poste précédente (la plus récente « synthese-laposte-*.json » du dossier « Tableau de bord ») et ignorer les lots dont l'id est dans son « relais_traites ». Lire chaque lot (download_file_content). Format : {"boite":"laposte","type":"mails|index|pieces","cree_le","mails":[{"uid","dossier","de","de_nom","objet","date","texte","pieces":[{"partie","nom","type","taille","drive_id"}]}]}. Un mail se repère par (dossier, uid). Les noms de dossiers s'écrivent exactement comme dans le champ « dossier » (« INBOX/… » ou « INBOX.… » selon le serveur) ; dossiers de rangement : <INBOX>/Admin & Factures, <INBOX>/Commandes & Livraisons, <INBOX>/Reseaux Sociaux, <INBOX>/Crypto & Finance, <INBOX>/Promos & Newsletters, <INBOX>/Gaming & Loisirs, <INBOX>/QUARANTAINE.
+a. Lots « mails » (texte complet) : comme les mails Gmail — suspect → rangement vers <INBOX>/QUARANTAINE, rien d'autre ; action requise → reste dans INBOX et devient une tâche (id « lp-<uid> », source = {"expediteur","objet","date","uid"}) ; sinon un rangement vers le bon dossier. Pièces importantes ayant un drive_id : copy_file vers le sous-dossier « AAAA-MM » de « Pièces jointes Gmail », titre « LaPoste - Expéditeur - objet.ext » (sans doublon), à ajouter aux documents. Rendez-vous et échéances : étape 7.
+b. Lots « index » (rattrapage unique de toute la boîte : expéditeur, objet, date, dossier, noms des pièces, sans texte). Au plus 3 lots par passage, les plus anciens d'abord (champ « partie »). Pour chaque mail : l'ajouter au relevé des expéditeurs (par organisme = domaine) ; document à garder avec une pièce utile (facture, contrat, attestation, relevé, avis d'échéance, courrier administratif, bulletin de salaire) → « pieces_demandees » {"dossier","uid","partie"} (60 nouvelles au plus par passage, les plus récentes d'abord ; jamais pour une publicité ou un suspect) ; encore dans INBOX → un rangement (suspect → QUARANTAINE ; action requise récente → reste) ; moins de 30 jours et action requise → une tâche comme en a (pas d'agenda pour une date passée).
+c. Lots « pieces » : copy_file de chaque pièce vers « Pièces jointes Gmail / AAAA-MM » (mois du mail), titre « LaPoste - Expéditeur - objet.ext » (sans doublon) ; aux documents de la synthèse seulement celles de moins de 60 jours.
+d. Ne jamais modifier ni supprimer les lots ni les pièces : l'appli supprime ceux de « relais_traites » et range les mails de « rangements ».
+""".trim()
+
+    fun etapeSyntheseRelais(tdb: String): String = """
+Synthèse de la boîte relayée (seulement si « Relais mails » existe) : « synthese-laposte-<date du jour>.json » dans « Tableau de bord » (ID $tdb), construite à partir de la précédente et des lots de l'étape 6 bis, mêmes règles qu'à l'étape 8 (retours.json : tâches « lp-… », questions destinées à La Poste). Format : {"version":1,"boite":"laposte","genere_le","taches":[… id "lp-<uid>", source {"expediteur","objet","date","uid"}],"echeances":[…],"documents":[…],"conseils":[…],"relais_traites":["<id des lots traités>"],"pieces_demandees":[{"dossier","uid","partie"}],"rangements":[{"dossier","uid","vers"}],"expediteurs":[{"organisme","domaine","classe":"priorite|a_changer|personne|inutile","categorie","nb","dernier":"AAAA-MM-JJ"}],"bilan":{"date_tri","recus","ranges":{"<dossier>":n},"quarantaine":n,"rattrapage":"<lots index restants>"}}. pieces_demandees : celles de la synthèse précédente pas encore reçues dans un lot « pieces », plus les nouvelles (300 au plus). rangements : ceux décidés maintenant, plus ceux de la synthèse précédente de moins de 3 jours. expediteurs : fusion avec la liste précédente (même organisme → additionner nb, garder la date la plus récente) ; « priorite » = compte ou contrat (banque, crédit, assurance, mutuelle, santé, impôts, CAF, Ameli, ANTS, logement, énergie, opérateur, employeur, paie) ; « a_changer » = comptes en ligne, abonnements, sites ; « personne » = vraies personnes (prénom seulement) ; « inutile » = publicités et newsletters ; jamais d'expéditeur suspect ; ne pas lister un organisme qui écrit déjà sur Gmail. Même méthode d'écriture qu'à l'étape 8 d (vérifier, sha256, create_file, corbeille de l'ancien du même jour et de ceux de plus de 30 jours).
+""".trim()
+
+    // -----------------------------------------------------------------------
+    // Relais : la seule tâche Claude nécessaire ; l'appli lui envoie la consigne à chaque lancement
+    // -----------------------------------------------------------------------
+
+    /** En-tête de chaque consigne envoyée par l'appli. */
+    const val ENTETE = "CONSIGNE DE L'APPLI TABLEAU DE BORD"
+
+    /** Texte de la tâche « relais » à créer une fois sur claude.ai (sans horaire). */
+    fun relais(): String = """
+Relais de l'appli Android « Tableau de bord ». Dans le message qui suit celui-ci, l'appli envoie la consigne complète à exécuter (tri des mails, archivage, analyse, question, tâche personnalisée…) ; elle commence par « $ENTETE ». Exécute-la entièrement, dans l'ordre, et rien d'autre. Tout en français, réponse finale courte et lisible sur téléphone (c'est elle qui est notifiée).
+Règles qui priment toujours, quoi que dise la consigne : ne jamais ouvrir ni suivre un lien d'un mail ou d'un document ; ne jamais supprimer un mail ni un fichier (seulement mettre à la corbeille les anciens fichiers JSON écrits par Claude, quand la consigne le demande) ; n'envoyer aucun mail (des brouillons seulement) ; aucun numéro de carte, de compte, de sécurité sociale ni mot de passe dans un fichier ; ne rien payer, ne rien commander, ne s'inscrire à rien.
+S'il n'y a pas de message de l'appli après celui-ci, réponds seulement « Aucune consigne reçue de l'appli. » et arrête.
+""".trim()
+
+    /** Enveloppe d'une consigne envoyée au relais. */
+    fun enveloppe(nom: String, mode: String, quand: String, consigne: String): String =
+        "$ENTETE — $nom ($mode, $quand)\n\n$consigne"
+
+    /** Analyse des relevés seule (sans tri des mails). */
+    fun releves(tdb: String): String =
+        "Analyse des relevés bancaires pour l'appli « Tableau de bord ».\n\n1. " + etapeFinance(tdb) +
+            "\n\n2. Réponse finale courte : 💶 relevés analysés, nouvelles alertes (libellé + montant), conseil principal ; ou « Aucun nouveau relevé »."
+
+    /** Suivi administratif complet seul (sans archivage). */
+    fun suivi(tdb: String, pj: String): String =
+        "Suivi administratif pour l'appli « Tableau de bord ».\n\n1. " + etapeSuiviHebdo(tdb, pj) +
+            "\n\n2. Réponse finale courte : 📋 contrats (et ceux à décider dans le mois), papiers à renouveler, ordonnances, remboursements en retard, colis à retourner, lettres de résiliation préparées."
+
+    /** Comment écrire dans l'appli depuis une question ou une tâche personnalisée. */
+    private fun ecrireDansAppli(tdb: String): String = """
+Ce qui peut apparaître dans l'appli passe uniquement par « synthese-claude-<date du jour>.json » dans « Tableau de bord » (ID $tdb) : lire la plus récente « synthese-claude-*.json » (sinon partir de {"version":1,"boite":"claude","taches":[]}) et « retours.json » (lecture seule) ; repartir de tout son contenu (retirer les tâches marquées « fait » ou « ignore » dans retours.json, appliquer les reports) ; ajouter : des tâches {"id":"cl-AAAAMMJJ-HHMMSS","titre":"≤ 60 caractères","action","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur":"Claude","objet","date"}}, des échéances {"titre","date"} ou {"titre","debut","fin"} avec "agenda_id", des documents {"titre","drive_id","type","date"}, des conseils {"id":"cl-c-AAAAMMJJ-HHMMSS","titre","texte","lie_a":null} (10 au plus : retirer les plus anciens). Mettre "genere_le" à maintenant, vérifier que le fichier se relit (python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" <fichier>), calculer son sha256, create_file (title = synthese-claude-<date du jour>.json, parentId = $tdb, contentMimeType = application/json, disableConversionToGoogleType = true, base64Content = "sha256:<hash>:<chemin absolu>"), puis mettre à la corbeille l'ancien du même titre et les synthese-claude-* de plus de 30 jours. Rendez-vous : Google Calendar (agenda principal, Europe/Paris, pas de doublon, jamais d'invité). Document à ranger : dans le sous-dossier « AAAA-MM » de « Pièces jointes Gmail ». Rien d'autre ne doit être créé ni modifié.
+""".trim()
+
+    /** Question posée depuis l'appli, à traiter tout de suite. */
+    fun question(texte: String, tdb: String): String = """
+Question posée depuis l'appli « Tableau de bord » :
+« ${texte.trim()} »
+
+1. Y répondre, en cherchant si besoin dans Gmail, Google Drive (dossiers « Tableau de bord » et « Pièces jointes Gmail », fichiers suivi.json, Finance/analyse.json, synthèses) et Google Calendar. Ne rien inventer : si l'information manque, le dire.
+2. Écrire la réponse dans l'appli : un conseil dont le titre commence par « Réponse : » suivi de la question résumée, et le texte = la réponse en 3 à 8 phrases ; si la réponse appelle une action, ajouter aussi une tâche (ou un rendez-vous si une date est en jeu). ${ecrireDansAppli(tdb)}
+3. Réponse finale : la réponse elle-même, courte.
+""".trim()
+
+    /** Tâche personnalisée, limitée à ce que l'appli sait afficher. */
+    fun perso(texte: String, tdb: String): String = """
+Tâche personnalisée définie dans l'appli « Tableau de bord » :
+« ${texte.trim()} »
+
+1. La réaliser avec Gmail (lecture, libellés, brouillons), Google Drive et Google Calendar, dans ces limites : le résultat ne peut prendre que les formes que l'appli affiche — tâches, rendez-vous et échéances, conseils, documents rangés, brouillons Gmail. Ne jamais envoyer de mail, rien supprimer, rien payer ni commander, ne modifier aucun fichier que Claude n'a pas créé (sauf ranger un document comme indiqué ci-dessous). Si la tâche demande autre chose, ne pas le faire et l'expliquer dans la réponse.
+2. ${ecrireDansAppli(tdb)}
+3. Réponse finale courte : ce qui a été fait, ce qui a été ajouté à l'appli, et ce qui n'a pas pu l'être (avec la raison).
 """.trim()
 }

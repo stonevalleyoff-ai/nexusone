@@ -34,6 +34,7 @@ class TdbApp : Application() {
     @Volatile
     var auPremierPlan = false
 
+    val programmes: fr.rbb.tableaudebord.data.DepotProgrammes by lazy { fr.rbb.tableaudebord.data.DepotProgrammes(this) }
     val archives: fr.rbb.tableaudebord.data.DepotArchives by lazy { fr.rbb.tableaudebord.data.DepotArchives(this) }
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
 
@@ -47,6 +48,18 @@ class TdbApp : Application() {
         fr.rbb.tableaudebord.notif.Travaux.planifier(this)
         // Mises à jour publiées par GitHub (vérification toutes les 6 heures).
         fr.rbb.tableaudebord.maj.MiseAJour.planifier(this)
+        // Tâches planifiées de l'appli : le relais Claude reçoit la consigne complète à chaque lancement.
+        lanceur.consigneTri = {
+            if (!fr.rbb.tableaudebord.data.Dossiers.prets) null
+            else fr.rbb.tableaudebord.data.Consignes.enveloppe(
+                fr.rbb.tableaudebord.data.Modele.TRI.nom, "lancé depuis l'appli",
+                java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")),
+                fr.rbb.tableaudebord.data.Consignes.triGmail(
+                    fr.rbb.tableaudebord.data.Dossiers.tdb, fr.rbb.tableaudebord.data.Dossiers.pj, relais = boites.laposte != null,
+                ),
+            )
+        }
+        fr.rbb.tableaudebord.notif.Programmation.armer(this)
         maj.versionInstallee()?.let { fr.rbb.tableaudebord.notif.Notifs.envoyerMajInstallee(this, it) }
     }
 }

@@ -187,6 +187,21 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
 - **Données bancaires :** l'analyse est gardée chiffrée sur le téléphone (Keystore). Rien ne sort du Drive de
   l'utilisateur, et l'appli n'a aucun identifiant bancaire.
 
+## Tâches planifiées dans l'appli (menu ⋮ → Tâches planifiées)
+
+L'appli décide quand Claude travaille. Sur claude.ai, il ne reste qu'**une tâche « relais »**, sans horaire. Sa consigne est le texte de *Consignes pour Claude… → Relais à coller*. À l'heure dite, l'appli la lance par son déclencheur API et lui envoie la consigne complète du programme. Le message commence par `CONSIGNE DE L'APPLI TABLEAU DE BORD`.
+- **Modèles :**
+  - Tri de la boîte mail : Gmail, la boîte relayée si elle est configurée, dépôts, agenda, relevés, suivi, synthèse.
+  - Archivage des documents.
+  - Analyse des relevés.
+  - Suivi administratif.
+  - **Tâche personnalisée** : ta propre consigne, encadrée par l'appli. Le résultat ne peut être que des tâches, rendez-vous, conseils, documents rangés ou brouillons Gmail, écrits dans `synthese-claude-*.json`.
+- **Horaires :** jours au choix (raccourcis Tous les jours, Jours ouvrés, Week-end) et une ou plusieurs heures. Une alarme Android réveille le téléphone à l'heure du prochain programme, même verrouillé. Les programmes manqués de moins de 20 minutes sont rattrapés.
+- **Tri avec boîte relayée :** l'appli fait d'abord la relève IMAP, puis envoie le tri.
+- **« Demander à Claude »** (page Aujourd'hui) : la question part tout de suite au relais. La réponse revient en conseil « Réponse : … ».
+- **Bouton Actualiser :** il envoie aussi la consigne du tri.
+- **Écran Tâches planifiées :** « Lancer » exécute un programme tout de suite. L'écran garde l'historique des 30 derniers lancements.
+
 ## Mise à jour automatique (menu ⋮ → Mises à jour…)
 
 Chaque build signé poussé sur `main` ou sur la branche de travail publie une **Release GitHub** `tdb-<n° de build>` : les deux APK, chacun avec son empreinte `.sha256`, et le message du commit en notes. Seules les 5 dernières sont gardées.

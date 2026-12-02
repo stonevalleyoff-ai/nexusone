@@ -60,6 +60,34 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
         _jetons.value = lireJetons()
     }
 
+    /** Consigne complète du tri, fournie par l'appli (null : ancien texte, la tâche Claude porte sa consigne). */
+    var consigneTri: (() -> String?)? = null
+
+    /** Le relais (tâche Claude du tri Gmail) est-il prêt : id et jeton ? */
+    val relaisPret: Boolean get() = idTache(RELAIS).isNotEmpty() && coffre.lire(cleJeton(RELAIS)) != null
+
+    /**
+     * Envoie une consigne au relais Claude. [cle] évite un double envoi à moins de 2 minutes ;
+     * [attendus] = synthèses que l'appli guettera ensuite. Renvoie le message à afficher.
+     */
+    suspend fun envoyer(cle: String, texte: String, attendus: List<String>): String {
+        val id = idTache(RELAIS)
+        val jeton = coffre.lire(cleJeton(RELAIS))
+        if (id.isEmpty() || jeton == null) return "Relais Claude non configuré (menu ⋮ → Tris de Claude…)"
+        val maintenant = System.currentTimeMillis()
+        if (maintenant - prefs.getLong("envoi_$cle", 0L) < 2 * 60_000L) return "Déjà envoyé il y a moins de 2 minutes"
+        return try {
+            taches.lancer(id, jeton, texte)
+            prefs.edit().putLong("envoi_$cle", maintenant).apply()
+            if (attendus.isNotEmpty()) _lances.tryEmit(attendus)
+            "Envoyé à Claude"
+        } catch (e: ErreurTache) {
+            "Refusé : ${e.message}"
+        } catch (e: IOException) {
+            "Pas de connexion"
+        }
+    }
+
     fun definirMessage(m: String?) {
         _message.value = m
     }
@@ -81,7 +109,8 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
                 continue
             }
             try {
-                taches.lancer(id, jeton, "Lancé à la demande depuis l'appli Tableau de bord (bouton Actualiser).")
+                val consigne = if (b == RELAIS) runCatching { consigneTri?.invoke() }.getOrNull() else null
+                taches.lancer(id, jeton, consigne ?: "Lancé à la demande depuis l'appli Tableau de bord (bouton Actualiser).")
                 prefs.edit().putLong("lance_$b", maintenant).apply()
                 lances += b
             } catch (e: ErreurTache) {
@@ -97,5 +126,10 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
         _message.value = parties.joinToString(" · ")
         val attendus = lances + dejaEnCours
         if (attendus.isNotEmpty()) _lances.tryEmit(attendus)
+    }
+
+    companion object {
+        /** La tâche Claude qui sert de relais : celle du tri Gmail. */
+        const val RELAIS = "gmail"
     }
 }

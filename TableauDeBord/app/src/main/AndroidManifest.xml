@@ -88,6 +88,11 @@
             android:name=".notif.Reveil"
             android:exported="false" />
 
+        <!-- Tâches planifiées de l'appli (heure du prochain programme). -->
+        <receiver
+            android:name=".notif.PassageProgrammes"
+            android:exported="false" />
+
         <!-- Résultat de l'installation d'une mise à jour. -->
         <receiver
             android:name=".maj.ResultatInstallation"

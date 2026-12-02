@@ -83,6 +83,7 @@ private enum class Onglet(val route: String, val titre: String, val icone: Image
 /** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
 private const val ROUTE_EXPEDITEURS = "expediteurs"
 private const val ROUTE_SUIVI = "suivi"
+private const val ROUTE_PROGRAMMES = "programmes"
 
 class MainActivity : FragmentActivity() {
 
@@ -327,6 +328,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         Text(
                             if (routeCourante == ROUTE_EXPEDITEURS) "Expéditeurs à prévenir"
                             else if (routeCourante == ROUTE_SUIVI) "Suivi administratif"
+                            else if (routeCourante == ROUTE_PROGRAMMES) "Tâches planifiées"
                             else Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord",
                         )
                     },
@@ -340,6 +342,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                 DropdownMenuItem(
                                     text = { Text("Suivi administratif" + if (etatSuivi.rappels.isNotEmpty()) " (${etatSuivi.rappels.size})" else "") },
                                     onClick = { menu = false; nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Tâches planifiées") },
+                                    onClick = { menu = false; nav.navigate(ROUTE_PROGRAMMES) { launchSingleTop = true } },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Tris de Claude…") },
@@ -448,6 +454,20 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
                     },
                     marquerAlerte = vmFinance::marquerAlerte,
+                )
+            }
+            composable(ROUTE_PROGRAMMES) {
+                val etatProgrammes by vm.programmes.collectAsStateWithLifecycle()
+                val jetonsTris by vm.jetons.collectAsStateWithLifecycle()
+                fr.rbb.tableaudebord.ui.screens.EcranProgrammes(
+                    etat = etatProgrammes,
+                    relaisPret = jetonsTris.isNotEmpty() && vm.relaisPret,
+                    prochain = remember(etatProgrammes.programmes) { vm.prochainProgramme() },
+                    nouveau = vm::nouveauProgramme,
+                    sauver = vm::sauverProgramme,
+                    supprimer = vm::supprimerProgramme,
+                    lancer = vm::lancerProgramme,
+                    configurerRelais = { reglagesTris = true },
                 )
             }
             composable(ROUTE_SUIVI) {
@@ -602,15 +622,18 @@ private fun DialogueConsignes(vm: AppViewModel, fermer: () -> Unit) {
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
             ) {
                 androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.FilterChip(selected = !archivage, onClick = { archivage = false }, label = { Text("Tri du matin") })
-                    androidx.compose.material3.FilterChip(selected = archivage, onClick = { archivage = true }, label = { Text("Archivage") })
+                    androidx.compose.material3.FilterChip(selected = !archivage, onClick = { archivage = false }, label = { Text("Relais à coller") })
+                    androidx.compose.material3.FilterChip(selected = archivage, onClick = { archivage = true }, label = { Text("Aperçu du tri") })
                 }
                 Text(
-                    "Sur claude.ai/code/routines (avec les connecteurs Gmail, Google Drive et Google Calendar) : Nouvelle tâche, " +
-                        (if (archivage) "toutes les semaines (par exemple le dimanche vers 10h), "
-                        else "tous les jours à 6h42, ") +
-                        "puis colle ce texte comme consigne." +
-                        (if (archivage) "" else " Ensuite menu ⋮ → Tris de Claude… pour le jeton et l'adresse de lancement."),
+                    if (archivage) {
+                        "Ce que l'appli envoie au relais quand le tri de la boîte mail se lance (lecture seule : les consignes sont dans l'appli)."
+                    } else {
+                        "Une seule tâche Claude suffit, sans horaire : l'appli décide quand elle tourne et lui envoie la consigne. " +
+                            "Sur claude.ai/code/routines : Nouvelle tâche, connecteurs Gmail, Google Drive et Google Calendar, colle ce texte comme consigne, " +
+                            "sans horaire. Puis Déclencheur → + → API → générer un jeton, et dans l'appli menu ⋮ → Tris de Claude… pour coller l'adresse et le jeton. " +
+                            "Les horaires se règlent ensuite dans menu ⋮ → Tâches planifiées."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 when {

@@ -151,8 +151,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun consignes(): Pair<String, String>? {
         runCatching { Dossiers.assurer(api) }
         if (!Dossiers.prets) return null
-        return fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj) to
-            fr.rbb.tableaudebord.data.Consignes.archivage(Dossiers.tdb, Dossiers.pj)
+        return fr.rbb.tableaudebord.data.Consignes.relais() to
+            fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj, relais = app.boites.laposte != null)
     }
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
@@ -424,6 +424,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun poserQuestion(boite: String?, texte: String) {
         if (texte.isBlank()) return
+        // Relais Claude prêt : la question part tout de suite (réponse en quelques minutes) ;
+        // sinon elle attend le prochain tri dans retours.json.
+        if (app.lanceur.relaisPret && auth.jeton != null) {
+            viewModelScope.launch {
+                runCatching { Dossiers.assurer(api) }
+                val msg = if (!Dossiers.prets) {
+                    "Dossiers Drive introuvables : question gardée pour le prochain tri."
+                        .also { depot.poserQuestion(boite, texte); envoyerSiConnecte() }
+                } else {
+                    val quand = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                    val r = app.lanceur.envoyer(
+                        "question-" + texte.hashCode(),
+                        fr.rbb.tableaudebord.data.Consignes.enveloppe("Question", "posée depuis l'appli", quand, fr.rbb.tableaudebord.data.Consignes.question(texte, Dossiers.tdb)),
+                        listOf("claude"),
+                    )
+                    if (r == "Envoyé à Claude") "Question envoyée : réponse dans quelques minutes (notification de Claude, puis dans Aujourd'hui)." else r
+                }
+                _synchro.value = _synchro.value.copy(message = msg)
+            }
+            return
+        }
         viewModelScope.launch {
             depot.poserQuestion(boite, texte)
             envoyerSiConnecte()
@@ -531,6 +552,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _docs.value = _docs.value.copy(chargement = false, erreur = messageErreur(e))
             }
+        }
+    }
+
+    // ---------- Tâches planifiées de l'appli (envoyées au relais Claude) ----------
+
+    val programmes: StateFlow<fr.rbb.tableaudebord.data.EtatProgrammes> = app.programmes.etat
+    val relaisPret: Boolean get() = app.lanceur.relaisPret
+
+    fun prochainProgramme(): String? = fr.rbb.tableaudebord.notif.Programmation.prochainTexte(app)
+
+    fun sauverProgramme(p: fr.rbb.tableaudebord.data.Programme) {
+        app.programmes.sauver(p)
+        fr.rbb.tableaudebord.notif.Programmation.armer(app)
+    }
+
+    fun supprimerProgramme(id: String) {
+        app.programmes.supprimer(id)
+        fr.rbb.tableaudebord.notif.Programmation.armer(app)
+    }
+
+    fun nouveauProgramme(m: fr.rbb.tableaudebord.data.Modele) = app.programmes.nouveau(m)
+
+    fun lancerProgramme(p: fr.rbb.tableaudebord.data.Programme) {
+        viewModelScope.launch {
+            val r = fr.rbb.tableaudebord.notif.Programmation.lancer(app, p, manuel = true)
+            _synchro.value = _synchro.value.copy(message = "${p.nom} : $r")
         }
     }
 
