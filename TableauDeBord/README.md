@@ -165,9 +165,10 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
 
 ## Analyse des relevés bancaires (Finance → Analyse)
 
-- **Import :** bouton *Importer un relevé* (onglet Finance → Analyse), ou depuis n'importe quelle appli : Partager →
-  *Importer un relevé*. Formats acceptés : CSV, PDF, Excel, OFX ou QIF, de n'importe quelle banque, plusieurs à la
-  fois, 20 Mo au plus.
+- **Dépôt unique :** relevés, bulletins de salaire, contrats, factures… passent tous par le même dépôt (Documents,
+  Finance, ou Partager → *Déposer pour Claude*). Claude lit chaque document, reconnaît son type et le range : relevés dans
+  `Finance/Relevés` (`banque_AAAA-MM.ext`), bulletins dans `Finance/Bulletins de salaire` (`AAAA-MM_Employeur_bulletin.ext`),
+  le reste dans `Pièces jointes Gmail/AAAA-MM`. Même règle pour les pièces jointes reçues par mail.
 - **Dépôt dans Drive :** l'appli devine la banque et le mois d'après le nom du fichier, et on peut les corriger avant
   l'envoi. Le relevé part tel quel dans `Tableau de bord/Finance/Relevés/banque_AAAA-MM.ext`, avec un fichier
   `….meta.json` (banque, compte, mois, format). L'appli ne lit pas les relevés : elle les transporte.
@@ -221,6 +222,18 @@ Claude tient à jour `Tableau de bord/suivi.json` : au tri du matin (mails et do
 - **Résiliation assistée** : depuis un contrat (Suivi) ou un prélèvement récurrent (Finance → Analyse), « Préparer la résiliation » ; au tri suivant, Claude écrit la lettre en **brouillon Gmail**, jamais envoyée.
 
 Les éléments à anticiper apparaissent dans Aujourd'hui, dans le résumé du matin et dans une notification « À anticiper » (une fois par élément). « Fait » / « Ignorer » sont envoyés à Claude via `demandes.json`. Le suivi (données de santé) est gardé chiffré sur le téléphone.
+
+## Bulletins de salaire (Finance → Salaire)
+
+Au tri, Claude relève chaque nouveau bulletin et écrit `Finance/salaires.json` (chiffré ensuite sur le téléphone). Il y met :
+- **les chiffres du bulletin :** brut, primes, cotisations, net imposable, prélèvement à la source et son taux, net à payer, heures, congés et RTT ;
+- **un commentaire** de 2 à 4 phrases par bulletin : ce qui a changé et pourquoi ;
+- **des points à vérifier :** baisse inexpliquée, taux de prélèvement, heures supplémentaires, prime absente, congés à perdre, erreur apparente ;
+- **des commentaires généraux.**
+
+L'onglet Salaire montre le bulletin du mois choisi avec la variation, le commentaire de Claude, la courbe net/brut, les points à vérifier et les cumuls par année. Un nouveau bulletin apparaît aussi dans Aujourd'hui.
+
+La première fois, l'archivage du dimanche reprend les bulletins et relevés déjà présents dans les archives et dans Gmail (24 derniers mois).
 
 ## Énergie (Finance → Énergie)
 

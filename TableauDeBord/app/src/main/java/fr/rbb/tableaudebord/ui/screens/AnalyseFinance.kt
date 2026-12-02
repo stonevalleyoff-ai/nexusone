@@ -114,12 +114,12 @@ fun VueAnalyse(
             FilledTonalButton(onClick = { choisir.launch(Releves.TYPES_SELECTEUR) }, enabled = !envoi, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.UploadFile, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (envoi) "Envoi des relevés…" else "Importer un relevé")
+                Text(if (envoi) "Envoi…" else "Déposer des relevés ou documents")
             }
             if (envoi) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             Text(
-                "N'importe quelle banque : CSV, PDF, Excel, OFX ou QIF. Aussi depuis une autre appli : Partager → « Importer un relevé ». " +
-                    "Claude les analyse au tri du matin (ou après Actualiser).",
+                "Même dépôt que dans Documents (et Partager → « Déposer pour Claude ») : n'importe quelle banque, CSV, PDF, Excel, OFX ou QIF. " +
+                    "Claude reconnaît les relevés, les range dans Finance/Relevés et les analyse au prochain tri (ou après Actualiser).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),

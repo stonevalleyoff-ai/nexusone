@@ -114,7 +114,8 @@ private fun nomType(t: String) = when (t) {
 // ---------------------------------------------------------------------------
 
 @Composable
-fun EcranFinance(vm: FinanceViewModel) {
+fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit = vm::preparerImport) {
+    val salaires by vm.salaires.collectAsStateWithLifecycle()
     val etat by vm.etat.collectAsStateWithLifecycle()
     val mois by vm.mois.collectAsStateWithLifecycle()
     val annee by vm.annee.collectAsStateWithLifecycle()
@@ -165,7 +166,7 @@ fun EcranFinance(vm: FinanceViewModel) {
             Column(Modifier.fillMaxSize()) {
                 val nonLues = analyse.nonLues.size
                 androidx.compose.material3.ScrollableTabRow(selectedTabIndex = onglet, edgePadding = 8.dp) {
-                    listOf("Mois", "Année", "Prélèvements", if (nonLues > 0) "Analyse ($nonLues)" else "Analyse", "Énergie").forEachIndexed { i, t ->
+                    listOf("Mois", "Année", "Prélèvements", if (nonLues > 0) "Analyse ($nonLues)" else "Analyse", "Énergie", if (salaires.nouveau != null) "Salaire (1)" else "Salaire").forEachIndexed { i, t ->
                         Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(t) })
                     }
                 }
@@ -173,12 +174,13 @@ fun EcranFinance(vm: FinanceViewModel) {
                     onglet == FinanceViewModel.ONGLET_ANALYSE -> VueAnalyse(
                         etat = analyse,
                         envoi = envoiReleves,
-                        importer = vm::preparerImport,
+                        importer = deposer,
                         marquer = vm::marquerAlerte,
                         toutVu = vm::toutVu,
                         resilier = { aResilier = it },
                         demandee = { r -> suivi.demandeEnCours("prel:" + r.libelle) != null },
                     )
+                    onglet == FinanceViewModel.ONGLET_SALAIRE -> VueSalaires(salaires, deposer, vm::salaireVu)
                     onglet == FinanceViewModel.ONGLET_ENERGIE -> VueEnergie(
                         etat = energie,
                         importer = vm::importerLinky,

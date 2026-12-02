@@ -362,6 +362,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.analyse.synchroniser(api) }
             runCatching { app.archives.synchroniser(api) }
             runCatching { app.suivi.synchroniser(api) }
+            runCatching { app.salaires.synchroniser(api) }
             // Nouvelle version de l'appli ? (au plus une vérification par heure à l'ouverture)
             if (System.currentTimeMillis() - app.maj.etat.value.verifieeLe > 3_600_000L) {
                 viewModelScope.launch {

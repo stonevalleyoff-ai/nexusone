@@ -39,29 +39,6 @@
             </intent-filter>
         </activity>
 
-        <!-- « Partager → Importer un relevé » : relevé bancaire envoyé dans Drive pour l'analyse de Claude. -->
-        <activity-alias
-            android:name=".ui.ImporterReleve"
-            android:exported="true"
-            android:label="Importer un relevé"
-            android:targetActivity=".ui.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/csv" />
-                <data android:mimeType="text/comma-separated-values" />
-                <data android:mimeType="text/plain" />
-                <data android:mimeType="application/pdf" />
-                <data android:mimeType="application/vnd.ms-excel" />
-                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
-                <data android:mimeType="application/x-ofx" />
-                <data android:mimeType="application/vnd.intu.qfx" />
-                <data android:mimeType="application/x-qif" />
-                <data android:mimeType="application/octet-stream" />
-            </intent-filter>
-        </activity-alias>
-
         <receiver
             android:name=".widget.TdbWidgetReceiver"
             android:exported="true"

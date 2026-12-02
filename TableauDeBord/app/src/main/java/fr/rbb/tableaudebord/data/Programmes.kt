@@ -21,13 +21,13 @@ import java.util.Locale
 enum class Modele(val cle: String, val nom: String, val description: String) {
     TRI(
         "tri", "Tri de la boîte mail",
-        "Gmail (et boîte relayée), pièces jointes, fichiers déposés, agenda, relevés bancaires, suivi administratif, synthèse.",
+        "Gmail (et boîte relayée), documents reçus et déposés rangés selon leur type, agenda, relevés, bulletins de salaire, suivi administratif, synthèse.",
     ),
     ARCHIVAGE(
         "archivage", "Archivage des documents (Drive)",
         "Classe les pièces jointes par thème, applique tes corrections, passe complète du suivi administratif.",
     ),
-    RELEVES("releves", "Analyse des relevés bancaires", "Seulement l'analyse des relevés importés (alertes, prélèvements, conseils)."),
+    RELEVES("releves", "Analyse des relevés et des salaires", "Relevés bancaires (alertes, prélèvements, conseils) et bulletins de salaire (commentaires, points à vérifier)."),
     SUIVI("suivi", "Suivi administratif", "Contrats, papiers, santé, colis, résiliations : passe complète (sans archivage)."),
     PERSO("perso", "Tâche personnalisée", "Ta propre consigne : le résultat s'affiche en tâches, rendez-vous, conseils ou documents."),
     ;

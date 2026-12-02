@@ -34,6 +34,7 @@ object Travaux {
             runCatching { app.depot.synchroniser(app.api) }
             runCatching { app.analyse.synchroniser(app.api) }
             runCatching { app.suivi.synchroniser(app.api) }
+            runCatching { app.salaires.synchroniser(app.api) }
             agenda = runCatching {
                 val zone = ZoneId.systemDefault()
                 val debut = LocalDate.now().atStartOfDay(zone).toOffsetDateTime()

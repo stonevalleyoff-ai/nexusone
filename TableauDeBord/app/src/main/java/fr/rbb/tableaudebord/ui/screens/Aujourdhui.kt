@@ -90,6 +90,7 @@ private sealed class Entree(val groupe: Groupe, val rang: Int, val tri: String, 
     class ConseilFin(val c: ConseilFinance) : Entree(Groupe.Aujourdhui, 5, "~", "cf" + (c.id ?: c.titre))
     class AClasserDocs(val n: Int) : Entree(Groupe.Aujourdhui, 4, "~", "aclasser")
     class Rappel(val r: RappelSuivi, g: Groupe) : Entree(g, 1, r.date ?: "", "rs" + r.id)
+    class NouveauBulletin(val b: fr.rbb.tableaudebord.data.Bulletin, val variation: Double?) : Entree(Groupe.Aujourdhui, 3, "~", "bulletin" + b.mois)
 }
 
 /** Ce que l'analyse des relevés et l'archivage ajoutent au fil. */
@@ -98,6 +99,9 @@ data class FilFinance(
     val conseils: List<ConseilFinance> = emptyList(),
     val aClasser: Int = 0,
     val rappels: List<RappelSuivi> = emptyList(),
+    /** Dernier bulletin de salaire analysé et pas encore regardé. */
+    val bulletin: fr.rbb.tableaudebord.data.Bulletin? = null,
+    val variationBulletin: Double? = null,
 )
 
 private fun groupeDuJour(jour: String?): Groupe? {
@@ -173,6 +177,7 @@ private fun construireFil(
     if (extra.alertes.size > 3) fil += Entree.AutresAlertes(extra.alertes.size - 3)
     extra.conseils.firstOrNull()?.let { fil += Entree.ConseilFin(it) }
     if (extra.aClasser > 0) fil += Entree.AClasserDocs(extra.aClasser)
+    extra.bulletin?.let { fil += Entree.NouveauBulletin(it, extra.variationBulletin) }
     // À anticiper (suivi administratif) : à sa date limite, sinon aujourd'hui.
     extra.rappels.forEach { r -> fil += Entree.Rappel(r, groupeDuJour(r.date)?.takeIf { it != Groupe.SansDate } ?: Groupe.Aujourdhui) }
 
@@ -197,6 +202,7 @@ fun EcranAujourdhui(
     versAnalyse: () -> Unit = versFinance,
     versArchives: () -> Unit = {},
     versSuivi: () -> Unit = {},
+    versSalaire: () -> Unit = {},
     marquerAlerte: (AlerteFinance, String?) -> Unit = { _, _ -> },
 ) {
     val contexte = LocalContext.current
@@ -264,6 +270,17 @@ fun EcranAujourdhui(
                             "Conseil finance",
                         ).joinToString(" · "),
                         onClick = versAnalyse,
+                    )
+                    is Entree.NouveauBulletin -> Ligne(
+                        icone = "💼",
+                        titre = "Bulletin de " + runCatching {
+                            java.time.YearMonth.parse(e.b.mois).format(DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH))
+                        }.getOrDefault(e.b.mois) + " : " + (e.b.netAPayer?.let { formatEuro.format(it) } ?: "analysé"),
+                        detail = listOfNotNull(
+                            e.variation?.takeIf { kotlin.math.abs(it) >= 0.01 }?.let { (if (it > 0) "+" else "−") + formatEuro.format(kotlin.math.abs(it)) + " par rapport au mois précédent" },
+                            e.b.commentaire?.take(140),
+                        ).joinToString(" · ").ifBlank { "Commentaire de Claude dans Finance → Salaire" },
+                        onClick = versSalaire,
                     )
                     is Entree.Rappel -> Ligne(
                         icone = e.r.categorie.icone,

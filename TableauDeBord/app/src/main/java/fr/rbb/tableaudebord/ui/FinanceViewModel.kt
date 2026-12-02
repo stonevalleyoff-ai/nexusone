@@ -227,6 +227,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // ---------- Bulletins de salaire (analysés par Claude) ----------
+
+    val salaires: StateFlow<fr.rbb.tableaudebord.data.EtatSalaires> = app.salaires.etat
+
+    fun salaireVu() = app.salaires.marquerVu()
+
+    fun ouvrirSalaire() {
+        _ongletDemande.value = ONGLET_SALAIRE
+    }
+
     // ---------- Énergie (Linky × Tempo) ----------
 
     val energie: StateFlow<fr.rbb.tableaudebord.data.EtatEnergie> = app.energie.etat
@@ -264,5 +274,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         const val ONGLET_ANALYSE = 3
         const val ONGLET_ENERGIE = 4
+        const val ONGLET_SALAIRE = 5
     }
 }

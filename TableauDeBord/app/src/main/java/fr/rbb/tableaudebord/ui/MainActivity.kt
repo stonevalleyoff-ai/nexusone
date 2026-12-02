@@ -140,8 +140,7 @@ class MainActivity : FragmentActivity() {
         }
         if (uris.isEmpty()) return
         // Même écran, deux entrées dans « Partager » : relevé bancaire ou dépôt pour Claude.
-        if (intent?.component?.className?.endsWith(".ImporterReleve") == true) vmFinance.preparerImport(uris)
-        else vm.preparerDepot(uris)
+        vm.preparerDepot(uris)
     }
 
     private fun surDeverrouillage() {
@@ -191,6 +190,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
     val etatSuivi by vm.suiviAdmin.collectAsStateWithLifecycle()
+    val salairesFin by vmFinance.salaires.collectAsStateWithLifecycle()
     val themes by vm.themes.collectAsStateWithLifecycle()
     val jetons by vm.jetons.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
@@ -443,7 +443,13 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         conseils = analyseFin.analyse?.conseils.orEmpty(),
                         aClasser = etatArchives.journal?.aClasser?.size ?: 0,
                         rappels = etatSuivi.rappels,
+                        bulletin = salairesFin.nouveau,
+                        variationBulletin = salairesFin.nouveau?.let { b -> salairesFin.analyse?.let { fr.rbb.tableaudebord.data.variationNet(it, b) } },
                     ),
+                    versSalaire = {
+                        vmFinance.ouvrirSalaire()
+                        nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+                    },
                     versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
@@ -512,7 +518,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 )
             }
             composable(Onglet.Finance.route) {
-                EcranFinance(vmFinance)
+                EcranFinance(vmFinance, deposer = { vm.preparerDepot(it) })
             }
         }
     }
