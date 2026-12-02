@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.itemsSurs
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -232,7 +233,7 @@ fun EcranAujourdhui(
             val elements = fil.filter { it.groupe == g }.let { if (g == Groupe.SansDate) it.take(3) else it }
             if (elements.isEmpty()) return@forEach
             item(key = "g" + g.name) { TitreGroupe(g.titre) }
-            items(elements, key = { it.cle }) { e ->
+            itemsSurs(elements, cle = { it.cle }) { e ->
                 when (e) {
                     is Entree.Tache -> LigneTache(e, versTaches)
                     is Entree.Evenement -> Ligne(

@@ -22,13 +22,33 @@ data class AnalyseSalaires(
     val commentaires: List<CommentaireSalaire> = emptyList(),
     val annees: List<AnneeSalaire> = emptyList(),
 ) {
-    /** Bulletins du plus ancien au plus récent. */
-    val parMois: List<Bulletin> get() = bulletins.sortedBy { it.mois }
+    /**
+     * Bulletins du plus ancien au plus récent. Un même mois peut en compter plusieurs (deux employeurs, rappel,
+     * bulletin rectificatif) : le principal (net le plus élevé) vient en dernier.
+     */
+    val parMois: List<Bulletin> get() = bulletins.sortedWith(compareBy<Bulletin>({ it.mois }, { it.netAPayer ?: 0.0 }))
+
+    /** Bulletin principal du mois le plus récent. */
     val dernier: Bulletin? get() = parMois.lastOrNull()
 
-    /** Bulletin précédent celui de [mois]. */
-    fun precedent(mois: String): Bulletin? = parMois.lastOrNull { it.mois < mois }
+    /** Autres bulletins du même mois que [b]. */
+    fun memeMois(b: Bulletin): List<Bulletin> = bulletins.filter { it.mois == b.mois && it !== b }
+
+    /** Bulletin précédent [b] chez le même employeur (sans employeur connu : le précédent tout court). */
+    fun precedent(b: Bulletin): Bulletin? {
+        val avant = parMois.filter { it.mois < b.mois }
+        val employeur = b.employeur?.trim()?.lowercase()
+        return if (employeur.isNullOrEmpty()) avant.lastOrNull() else avant.lastOrNull { it.employeur?.trim()?.lowercase() == employeur }
+    }
+
+    /** Totaux par mois, tous bulletins confondus (pour les courbes). */
+    val totauxParMois: List<TotalMois>
+        get() = bulletins.groupBy { it.mois }.toSortedMap().map { (m, l) ->
+            TotalMois(m, l.mapNotNull { it.netAPayer }.takeIf { it.isNotEmpty() }?.sum(), l.mapNotNull { it.brut }.takeIf { it.isNotEmpty() }?.sum(), l.size)
+        }
 }
+
+data class TotalMois(val mois: String, val net: Double?, val brut: Double?, val nb: Int)
 
 @Serializable
 data class Prime(val libelle: String = "", val montant: Double? = null)
@@ -83,7 +103,7 @@ fun lireSalaires(json: String): Result<AnalyseSalaires> = runCatching { JsonTdb.
 
 /** Variation du net à payer par rapport au bulletin précédent (null s'il manque une valeur). */
 fun variationNet(a: AnalyseSalaires, b: Bulletin): Double? {
-    val avant = a.precedent(b.mois)?.netAPayer ?: return null
+    val avant = a.precedent(b)?.netAPayer ?: return null
     return b.netAPayer?.minus(avant)
 }
 

@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.itemsSurs
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -161,7 +162,7 @@ fun EcranDocuments(
             if (racine && etat.enArchives) {
                 if (archives.enAttente.isNotEmpty()) {
                     item { TitreListe("Corrections en attente (${archives.enAttente.size})", "Appliquées par Claude au prochain archivage.") }
-                    items(archives.enAttente, key = { "c" + it.id }) { c ->
+                    itemsSurs(archives.enAttente, cle = { "c" + it.id }) { c ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 c.titre + " → " + c.vers.removePrefix("Archives/") + if (c.annulation) " (annulation)" else "",
@@ -175,7 +176,7 @@ fun EcranDocuments(
                 val derniers = archives.derniers.filter { !it.annulation }.take(8)
                 if (derniers.isNotEmpty()) {
                     item { TitreListe("Derniers classements", archives.journal?.majLe?.let { "Archivage du " + jourLisible(it) }) }
-                    items(derniers, key = { "j" + it.id + it.le }) { d ->
+                    itemsSurs(derniers, cle = { "j" + it.id + it.le }) { d ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(d.titre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)

@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.itemsSurs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -170,13 +171,13 @@ fun VueAnalyse(
                     TextButton(onClick = toutVu) { Text("Tout marquer vu") }
                 }
             }
-            items(nonLues, key = { "a" + it.cle }) { al -> CarteAlerte(al, null, marquer) }
+            itemsSurs(nonLues, cle = { "a" + it.cle }) { al -> CarteAlerte(al, null, marquer) }
         }
 
         // Conseils
         if (a.conseils.isNotEmpty()) {
             item { TitreSection("Conseils") }
-            items(a.conseils, key = { "c" + (it.id ?: it.titre) }) { c ->
+            itemsSurs(a.conseils, cle = { "c" + (it.id ?: it.titre) }) { c ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("💡 " + c.titre, fontWeight = FontWeight.Medium)
@@ -205,7 +206,7 @@ fun VueAnalyse(
                 )
             }
             val tries = a.recurrents.sortedWith(compareByDescending<Recurrent> { (it.variation ?: 0.0) > 0.005 }.thenByDescending { it.montantActuel ?: 0.0 })
-            items(tries, key = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r, demandee(r)) { resilier(r) } }
+            itemsSurs(tries, cle = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r, demandee(r)) { resilier(r) } }
         }
 
         // Synthèse mensuelle
@@ -216,7 +217,7 @@ fun VueAnalyse(
             if (liste.size > 1) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(liste, key = { it.mois }) { s ->
+                        itemsSurs(liste, cle = { it.mois }) { s ->
                             FilterChip(selected = s.mois == choisi.mois, onClick = { moisChoisi = s.mois }, label = { Text(moisLisible(s.mois)) })
                         }
                     }
@@ -229,7 +230,7 @@ fun VueAnalyse(
         val traitees = a.alertes.filter { etat.statut(it) != null }.sortedByDescending { it.date.orEmpty() }
         if (traitees.isNotEmpty()) {
             item { TitreSection("Historique des alertes") }
-            items(traitees, key = { "h" + it.cle }) { al -> CarteAlerte(al, etat.statut(al), marquer) }
+            itemsSurs(traitees, cle = { "h" + it.cle }) { al -> CarteAlerte(al, etat.statut(al), marquer) }
         }
     }
 }

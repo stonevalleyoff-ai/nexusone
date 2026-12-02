@@ -129,3 +129,27 @@ fun partager(context: Context, f: File, titre: String) {
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     lancer(context, Intent.createChooser(envoi, "Partager"), "Partage impossible")
 }
+
+/** Clés rendues uniques : une clé déjà vue reçoit un suffixe « #2 », « #3 »… */
+fun <T> clesUniques(liste: List<T>, cle: (T) -> Any): List<Any> {
+    val vues = HashMap<Any, Int>()
+    return liste.map { x ->
+        val k = cle(x)
+        val n = (vues[k] ?: 0) + 1
+        vues[k] = n
+        if (n == 1) k else "$k#$n"
+    }
+}
+
+/**
+ * Comme `items(liste, key = …)`, mais une clé en double ne fait pas planter l'écran (Compose refuse deux fois
+ * la même clé). Indispensable pour les listes lues dans les fichiers écrits par Claude.
+ */
+fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsSurs(
+    liste: List<T>,
+    cle: (T) -> Any,
+    contenu: @Composable androidx.compose.foundation.lazy.LazyItemScope.(T) -> Unit,
+) {
+    val cles = clesUniques(liste, cle)
+    items(liste.size, key = { cles[it] }) { i -> contenu(liste[i]) }
+}

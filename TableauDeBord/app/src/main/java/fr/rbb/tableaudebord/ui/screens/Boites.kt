@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.itemsSurs
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -173,7 +174,7 @@ fun EcranExpediteurs(
                 }
             }
             if (classe != "inutile" || voirInutiles) {
-                items(liste, key = { classe + it.organisme }) { e ->
+                itemsSurs(liste, cle = { classe + it.organisme }) { e ->
                     val fait = e.organisme in faits
                     Row(Modifier.fillMaxWidth().clickable { cocher(e.organisme, !fait) }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = fait, onCheckedChange = { cocher(e.organisme, it) })

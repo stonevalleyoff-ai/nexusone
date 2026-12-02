@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.itemsSurs
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -84,14 +85,14 @@ fun EcranSuivi(
         val rappels = etat.rappels
         if (rappels.isNotEmpty()) {
             item { Titre("À anticiper (${rappels.size})") }
-            items(rappels, key = { "r" + it.id }) { r ->
+            itemsSurs(rappels, cle = { "r" + it.id }) { r ->
                 CarteRappel(r, marquer, ouvrirGmail = { ouvrirBrouillonsGmail(contexte) })
             }
         }
 
         if (s.contrats.isNotEmpty()) {
             item { Titre("Contrats (${s.contrats.count { it.statut == "actif" }})") }
-            items(s.contrats.sortedBy { it.resiliationAvant ?: it.dateEcheance ?: "9999" }, key = { "c" + it.id }) { c ->
+            itemsSurs(s.contrats.sortedBy { it.resiliationAvant ?: it.dateEcheance ?: "9999" }, cle = { "c" + it.id }) { c ->
                 val demande = etat.demandeEnCours(c.id)
                 val faite = s.resiliations.firstOrNull { it.organisme.equals(c.organisme, true) }
                 Ligne(
@@ -122,7 +123,7 @@ fun EcranSuivi(
 
         if (s.papiers.isNotEmpty()) {
             item { Titre("Papiers") }
-            items(s.papiers.sortedBy { it.expireLe ?: "9999" }, key = { "p" + it.id }) { p ->
+            itemsSurs(s.papiers.sortedBy { it.expireLe ?: "9999" }, cle = { "p" + it.id }) { p ->
                 Ligne(
                     titre = p.type + (p.titulaire?.let { " · $it" } ?: ""),
                     lignes = listOfNotNull(p.expireLe?.let { "Expire " + jourLisible(it) }, p.prevoirLe?.let { "Démarche à lancer " + jourLisible(it) }, p.conseil),
@@ -133,14 +134,14 @@ fun EcranSuivi(
 
         if (s.ordonnances.isNotEmpty() || s.remboursements.isNotEmpty()) {
             item { Titre("Santé") }
-            items(s.ordonnances, key = { "o" + it.id }) { o ->
+            itemsSurs(s.ordonnances, cle = { "o" + it.id }) { o ->
                 Ligne(
                     titre = "Ordonnance" + (o.medecin?.let { " · $it" } ?: ""),
                     lignes = listOfNotNull(o.objet, o.date?.let { "Du " + jourLisible(it) }, o.renouvelerLe?.let { "À renouveler " + jourLisible(it) }),
                     regle = o.id in regles,
                 ) { BoutonsRegle(o.id, o.id in regles, marquer) }
             }
-            items(s.remboursements, key = { "b" + it.id }) { b ->
+            itemsSurs(s.remboursements, cle = { "b" + it.id }) { b ->
                 Ligne(
                     titre = "Remboursement · ${b.acte}",
                     lignes = listOfNotNull(
@@ -160,7 +161,7 @@ fun EcranSuivi(
 
         if (s.retours.isNotEmpty()) {
             item { Titre("Colis et retours") }
-            items(s.retours.sortedBy { it.retourAvant ?: "9999" }, key = { "t" + it.id }) { t ->
+            itemsSurs(s.retours.sortedBy { it.retourAvant ?: "9999" }, cle = { "t" + it.id }) { t ->
                 Ligne(
                     titre = t.marchand + (t.objet?.let { " · $it" } ?: ""),
                     lignes = listOfNotNull(
@@ -182,7 +183,7 @@ fun EcranSuivi(
 
         if (s.resiliations.isNotEmpty()) {
             item { Titre("Résiliations préparées") }
-            items(s.resiliations, key = { "x" + it.id }) { x ->
+            itemsSurs(s.resiliations, cle = { "x" + it.id }) { x ->
                 Ligne(
                     titre = x.organisme,
                     lignes = listOfNotNull(

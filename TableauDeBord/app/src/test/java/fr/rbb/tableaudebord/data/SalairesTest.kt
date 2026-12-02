@@ -51,4 +51,30 @@ class SalairesTest {
         assertTrue(Consignes.releves("TDB").contains("salaires.json"))
         listOf(tri, arch).forEach { assertFalse(it.contains("\${")) }
     }
+
+    @Test
+    fun deuxEmployeursLeMemeMois() {
+        val a = lireSalaires(
+            """
+            {"bulletins":[
+              {"mois":"2026-10","employeur":"Société A","brut":2800,"net_a_payer":2040},
+              {"mois":"2026-11","employeur":"Société A","brut":2810,"net_a_payer":2044},
+              {"mois":"2026-11","employeur":"Ministère des Armées","brut":600,"net_a_payer":595}]}
+            """.trimIndent(),
+        ).getOrThrow()
+        // Le bulletin principal (net le plus élevé) est le dernier du mois.
+        assertEquals("Société A", a.dernier!!.employeur)
+        assertEquals(listOf("Ministère des Armées"), a.memeMois(a.dernier!!).map { it.employeur })
+        // Variation comparée au même employeur ; pas de précédent pour le ministère.
+        assertEquals(4.0, variationNet(a, a.dernier!!)!!, 0.001)
+        assertNull(variationNet(a, a.bulletins[2]))
+        // Courbes : totaux par mois.
+        val t = a.totauxParMois
+        assertEquals(listOf("2026-10", "2026-11"), t.map { it.mois })
+        assertEquals(2639.0, t[1].net!!, 0.001)
+        assertEquals(2, t[1].nb)
+        // Clés d'écran uniques malgré deux bulletins du même mois.
+        val cles = fr.rbb.tableaudebord.ui.clesUniques(listOf("2026-11", "2026-11", "2026-10", "2026-11")) { it }
+        assertEquals(listOf<Any>("2026-11", "2026-11#2", "2026-10", "2026-11#3"), cles)
+    }
 }

@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.itemsSurs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -62,6 +63,10 @@ private fun e(v: Double?) = v?.let { euro.format(it) } ?: "—"
 private fun moisLong(m: String) = runCatching {
     YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)).replaceFirstChar { it.uppercase() }
 }.getOrDefault(m)
+/** « Ministère des Armées (Armée de l'air…) » → « Ministère ». */
+private fun employeurCourt(e: String?): String =
+    e?.trim()?.split(' ', '(', ',')?.firstOrNull { it.length >= 3 }?.take(14) ?: "autre"
+
 private fun moisCourt(m: String) = runCatching { YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM yy", Locale.FRENCH)) }.getOrDefault(m)
 
 /** Bulletins de salaire relevés et commentés par Claude. */
@@ -92,7 +97,10 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
             return@LazyColumn
         }
         val liste = a.parMois
-        val b = liste.firstOrNull { it.mois == moisChoisi } ?: liste.last()
+        // Identifiant de chaque bulletin : plusieurs peuvent tomber le même mois (deux employeurs, rappel…).
+        val cles = fr.rbb.tableaudebord.ui.clesUniques(liste) { it.mois + "|" + it.employeur.orEmpty() }.map { it.toString() }
+        val iChoisi = cles.indexOf(moisChoisi).takeIf { it >= 0 } ?: liste.lastIndex
+        val b = liste[iChoisi]
         item {
             Text(
                 "Analyse de Claude" + (a.genereLe?.let { " · " + jourLisible(it) } ?: "") + " · ${liste.size} bulletin(s)",
@@ -103,8 +111,17 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
         if (liste.size > 1) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), reverseLayout = true) {
-                    items(liste.reversed(), key = { it.mois }) { x ->
-                        FilterChip(selected = x.mois == b.mois, onClick = { moisChoisi = x.mois }, label = { Text(moisCourt(x.mois)) })
+                    // Du plus récent au plus ancien, le plus récent visible d'abord (comme avant).
+                    val ordre = liste.indices.reversed().toList()
+                    items(ordre.size, key = { cles[ordre[it]] }) { j ->
+                        val i = ordre[j]
+                        val x = liste[i]
+                        val plusieurs = liste.count { it.mois == x.mois } > 1
+                        FilterChip(
+                            selected = i == iChoisi,
+                            onClick = { moisChoisi = cles[i] },
+                            label = { Text(moisCourt(x.mois) + if (plusieurs) " · " + employeurCourt(x.employeur) else "") },
+                        )
                     }
                 }
             }
@@ -113,7 +130,7 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
         val alertes = a.alertes.sortedByDescending { it.mois.orEmpty() }
         if (alertes.isNotEmpty()) {
             item { Titre("Points à vérifier") }
-            items(alertes, key = { "a" + (it.id ?: (it.type + it.libelle + it.mois)) }) { al ->
+            itemsSurs(alertes, cle = { "a" + (it.id ?: (it.type + it.libelle + it.mois)) }) { al ->
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Column(Modifier.padding(12.dp)) {
                         Row {
@@ -126,13 +143,14 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
                 }
             }
         }
-        if (liste.size >= 2) {
+        val totaux = a.totauxParMois
+        if (totaux.size >= 2) {
             item { Titre("Évolution") }
-            item { Courbes(liste) }
+            item { Courbes(totaux) }
         }
         if (a.commentaires.isNotEmpty()) {
             item { Titre("Commentaires de Claude") }
-            items(a.commentaires, key = { "c" + (it.id ?: it.titre) }) { c ->
+            itemsSurs(a.commentaires, cle = { "c" + (it.id ?: it.titre) }) { c ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("💬 " + c.titre, fontWeight = FontWeight.Medium)
@@ -143,7 +161,7 @@ fun VueSalaires(etat: EtatSalaires, deposer: (List<android.net.Uri>) -> Unit, ma
         }
         if (a.annees.isNotEmpty()) {
             item { Titre("Par année") }
-            items(a.annees.sortedByDescending { it.annee }, key = { "y" + it.annee }) { y ->
+            itemsSurs(a.annees.sortedByDescending { it.annee }, cle = { "y" + it.annee }) { y ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${y.annee}", fontWeight = FontWeight.SemiBold)
@@ -190,6 +208,16 @@ private fun CarteBulletin(a: AnalyseSalaires, b: Bulletin) {
                     )
                 }
             }
+            val autres = a.memeMois(b)
+            if (autres.isNotEmpty()) {
+                val total = (listOf(b) + autres).mapNotNull { it.netAPayer }.sum()
+                Text(
+                    "Ce mois-ci aussi : " + autres.joinToString(", ") { (it.employeur ?: "autre bulletin") + " (" + e(it.netAPayer) + ")" } +
+                        " · total du mois ${e(total)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             b.commentaire?.let {
                 Text(
                     "💬 $it",
@@ -218,11 +246,11 @@ private fun CarteBulletin(a: AnalyseSalaires, b: Bulletin) {
     }
 }
 
-/** Net à payer (couleur principale) et brut (gris), mois par mois. */
+/** Net à payer (couleur principale) et brut (gris), mois par mois, tous bulletins du mois additionnés. */
 @Composable
-private fun Courbes(bulletins: List<Bulletin>) {
-    val net = bulletins.map { it.netAPayer }
-    val brut = bulletins.map { it.brut }
+private fun Courbes(mois: List<fr.rbb.tableaudebord.data.TotalMois>) {
+    val net = mois.map { it.net }
+    val brut = mois.map { it.brut }
     val valeurs = (net + brut).filterNotNull()
     if (valeurs.isEmpty()) return
     val couleurNet = MaterialTheme.colorScheme.primary
@@ -232,7 +260,7 @@ private fun Courbes(bulletins: List<Bulletin>) {
             Canvas(Modifier.fillMaxWidth().height(140.dp)) {
                 val mini = valeurs.min() * 0.95
                 val maxi = valeurs.max() * 1.02
-                val pas = if (bulletins.size > 1) size.width / (bulletins.size - 1) else 0f
+                val pas = if (mois.size > 1) size.width / (mois.size - 1) else 0f
                 fun y(v: Double) = (size.height - (v - mini) / (maxi - mini).coerceAtLeast(1.0) * size.height).toFloat()
                 listOf(brut to couleurBrut, net to couleurNet).forEach { (serie, couleur) ->
                     val chemin = Path()
@@ -252,7 +280,10 @@ private fun Courbes(bulletins: List<Bulletin>) {
                 Box(Modifier.size(10.dp).background(couleurBrut, CircleShape))
                 Text(" Brut", style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.weight(1f))
-                Text(moisCourt(bulletins.first().mois) + " → " + moisCourt(bulletins.last().mois), style = MaterialTheme.typography.labelSmall)
+                Text(moisCourt(mois.first().mois) + " → " + moisCourt(mois.last().mois), style = MaterialTheme.typography.labelSmall)
+            }
+            if (mois.any { it.nb > 1 }) {
+                Text("Mois à plusieurs bulletins : montants additionnés.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
