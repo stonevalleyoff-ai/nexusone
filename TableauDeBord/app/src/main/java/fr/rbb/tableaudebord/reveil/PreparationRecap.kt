@@ -34,6 +34,7 @@ object PreparationRecap {
             }
         }
         val tempo: EtatTempo? = withTimeoutOrNull(10_000) { runCatching { app.tempo.rafraichir() }.getOrNull() } ?: app.tempo.etat.value
+        withTimeoutOrNull(10_000) { runCatching { app.meteo.rafraichir() } }
         return construire(app, jour, agenda, tempo, claude)
     }
 
@@ -52,7 +53,14 @@ object PreparationRecap {
         val alertes = app.analyse.etat.value.nonLues
         val rappels = app.suivi.etat.value.rappels
         val bulletin = app.salaires.etat.value.nouveau
-        return { heure -> RecapParle.texte(jour, heure, vue, agenda, tempo, alertes, rappels, bulletin, claude) }
+        val meteo = app.meteo.etat.value.prevision
+        // Les cases à cocher sont relues au moment de parler (réglage changé pendant la sonnerie).
+        return { heure ->
+            RecapParle.texte(
+                jour, heure, vue, agenda, tempo, alertes, rappels, bulletin, claude, meteo,
+                ReglagesReveil(app).config.sections,
+            )
+        }
     }
 
     /** « recap-AAAA-MM-JJ.json » écrit par Claude au tri, s'il existe pour ce jour. */

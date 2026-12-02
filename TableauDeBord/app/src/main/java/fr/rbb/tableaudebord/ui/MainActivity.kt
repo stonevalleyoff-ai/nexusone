@@ -226,6 +226,16 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     var reglageBoite by remember { mutableStateOf(false) }
     var reglageNotifs by remember { mutableStateOf(false) }
     var reglageReveil by remember { mutableStateOf(false) }
+    val meteo by vm.meteo.collectAsStateWithLifecycle()
+    var choixVille by remember { mutableStateOf(false) }
+    if (choixVille) {
+        fr.rbb.tableaudebord.ui.screens.DialogueVille(
+            actuelle = meteo.ville,
+            chercher = vm::chercherVilles,
+            choisir = vm::choisirVille,
+            fermer = { choixVille = false },
+        )
+    }
     if (reglageReveil) fr.rbb.tableaudebord.ui.screens.DialogueReveil(fermer = { reglageReveil = false })
     val notifs by vm.notifs.collectAsStateWithLifecycle()
     val tempo by vm.tempo.collectAsStateWithLifecycle()
@@ -433,6 +443,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     agenda = agenda,
                     finance = fin?.bilan(fr.rbb.tableaudebord.data.DepotFinance.moisCourant()),
                     tempo = tempo,
+                    meteo = meteo,
+                    rafraichirMeteo = { vm.rafraichirMeteo() },
+                    choisirVille = { choixVille = true },
                     questions = questions,
                     retoursEnAttente = retoursEnAttente,
                     versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },

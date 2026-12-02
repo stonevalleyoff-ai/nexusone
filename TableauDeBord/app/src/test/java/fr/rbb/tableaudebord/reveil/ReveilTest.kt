@@ -72,6 +72,21 @@ class ReveilTest {
     }
 
     @Test
+    fun sectionsACocher() {
+        val vue = VueTableau(taches = listOf(tache("Rappeler le garage", jour)))
+        val tempo = EtatTempo(aujourdhui = "2026-12-02", couleurAujourdhui = 3, demain = "2026-12-03", couleurDemain = 1)
+        val claude = RecapClaude("2026-12-02", "Un mail de la banque à regarder.")
+        val sections = setOf(SectionRecap.TEMPO, SectionRecap.TACHES)
+        val t = RecapParle.texte(jour, LocalTime.of(7, 0), vue, emptyList(), tempo, claude = claude, sections = sections)
+        assertEquals("Bonjour. Jour Tempo rouge aujourd'hui, bleu demain. Évite les gros appareils entre 6 heures et 22 heures. " +
+            "À faire aujourd'hui : Rappeler le garage. Bonne journée !", t)
+        // Enregistrement des cases : ordre stable, valeur absente = tout coché.
+        assertEquals(SectionRecap.entries.toSet(), SectionRecap.lire(null))
+        assertEquals(setOf(SectionRecap.METEO, SectionRecap.CLAUDE), SectionRecap.lire("CLAUDE,METEO,INCONNUE"))
+        assertTrue(SectionRecap.lire("").isEmpty())
+    }
+
+    @Test
     fun outils() {
         assertEquals("minuit", RecapParle.heureParlee(LocalTime.MIDNIGHT))
         assertEquals("1 heure 10", RecapParle.heureParlee(LocalTime.of(1, 10)))

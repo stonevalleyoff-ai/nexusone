@@ -176,6 +176,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Dernières couleurs Tempo connues (aujourd'hui, demain, jours restants). */
     val tempo = app.tempo.etat
 
+    /** Météo de la ville choisie (carte d'Aujourd'hui, résumé du matin, réveil). */
+    val meteo = app.meteo.etat
+
+    fun rafraichirMeteo(force: Boolean = false) {
+        viewModelScope.launch { runCatching { app.meteo.rafraichir(force) } }
+    }
+
+    suspend fun chercherVilles(nom: String) = app.meteo.chercher(nom)
+
+    fun choisirVille(v: fr.rbb.tableaudebord.meteo.Ville?) {
+        app.meteo.choisir(v)
+        rafraichirMeteo(force = true)
+    }
+
     private val _notifs = MutableStateFlow(lireReglagesNotifs())
     val notifs: StateFlow<ReglagesNotifsVue> = _notifs.asStateFlow()
 
@@ -357,6 +371,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun faireSynchro() {
         try {
             viewModelScope.launch { runCatching { app.tempo.rafraichir() } }
+            viewModelScope.launch { runCatching { app.meteo.rafraichir() } }
             val bilan = depot.synchroniser(api)
             // Analyse des relevés et journal des archives (écrits par Claude) : jamais bloquants.
             runCatching { app.analyse.synchroniser(api) }

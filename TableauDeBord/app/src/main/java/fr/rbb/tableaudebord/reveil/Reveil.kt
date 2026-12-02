@@ -12,6 +12,29 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
+/** Ce que le réveil peut dire, dans cet ordre ; chacun se coche dans menu ⋮ → Réveil…. */
+enum class SectionRecap(val libelle: String, val detail: String? = null) {
+    HEURE("Bonjour, heure et date"),
+    METEO("Météo du jour", "Ville à choisir sur la carte Météo de la page Aujourd'hui."),
+    TEMPO("Couleur Tempo"),
+    AGENDA("Rendez-vous du jour"),
+    CLAUDE(
+        "Le point de Claude",
+        "Paragraphe écrit au tri du matin. Quand il existe, il remplace les tâches, la finance, le suivi, le bulletin et le conseil.",
+    ),
+    TACHES("Tâches en retard, du jour et de demain"),
+    FINANCE("Alertes finance"),
+    SUIVI("À anticiper (contrats, papiers, santé, colis)"),
+    SALAIRE("Nouveau bulletin de salaire"),
+    CONSEIL("Conseil du jour"),
+    ;
+
+    companion object {
+        fun lire(texte: String?): Set<SectionRecap> =
+            texte?.split(',')?.mapNotNull { n -> entries.firstOrNull { it.name == n.trim() } }?.toSet() ?: entries.toSet()
+    }
+}
+
 /** Réglages du réveil parlant (menu ⋮ → Réveil…). */
 data class ConfigReveil(
     val actif: Boolean = false,
@@ -23,6 +46,7 @@ data class ConfigReveil(
     /** Vitesse de la voix : 1.0 = normale. */
     val vitesse: Float = 1.0f,
     val repetitionMinutes: Int = 10,
+    val sections: Set<SectionRecap> = SectionRecap.entries.toSet(),
 )
 
 class ReglagesReveil(context: Context) {
@@ -36,6 +60,7 @@ class ReglagesReveil(context: Context) {
             parlerSeul = prefs.getBoolean("parler_seul", true),
             vitesse = prefs.getFloat("vitesse", 1.0f),
             repetitionMinutes = prefs.getInt("repetition", 10),
+            sections = SectionRecap.lire(prefs.getString("sections", null)),
         )
         set(c) = prefs.edit()
             .putBoolean("actif", c.actif)
@@ -44,6 +69,7 @@ class ReglagesReveil(context: Context) {
             .putBoolean("parler_seul", c.parlerSeul)
             .putFloat("vitesse", c.vitesse)
             .putInt("repetition", c.repetitionMinutes)
+            .putString("sections", SectionRecap.entries.filter { it in c.sections }.joinToString(",") { it.name })
             .apply()
 }
 

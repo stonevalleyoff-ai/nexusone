@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import fr.rbb.tableaudebord.notif.Notifs
 import fr.rbb.tableaudebord.reveil.ConfigReveil
 import fr.rbb.tableaudebord.reveil.PlanReveil
 import fr.rbb.tableaudebord.reveil.ReglagesReveil
+import fr.rbb.tableaudebord.reveil.SectionRecap
 import fr.rbb.tableaudebord.reveil.ServiceReveil
 import java.time.LocalDate
 import java.time.LocalTime
@@ -57,6 +60,7 @@ fun DialogueReveil(fermer: () -> Unit) {
         PlanReveil.armer(contexte)
     }
     val prochain = PlanReveil.prochain(c)
+    val villeMeteo = remember { (contexte.applicationContext as fr.rbb.tableaudebord.TdbApp).meteo.etat.value.ville?.nom }
     val pleinEcranOk = Build.VERSION.SDK_INT < 34 ||
         contexte.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
@@ -66,8 +70,7 @@ fun DialogueReveil(fermer: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Le réveil sonne, puis lit à voix haute le récap du jour : rendez-vous, Tempo, tâches, et le point " +
-                        "préparé par Claude au tri du matin s'il est déjà passé.",
+                    "Le réveil sonne, puis lit à voix haute le récap du jour. Coche ce qu'il doit dire.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,6 +114,33 @@ fun DialogueReveil(fermer: () -> Unit) {
                         )
                     }
                     Switch(checked = c.parlerSeul, onCheckedChange = { changer(c.copy(parlerSeul = it)) })
+                }
+                Text("Ce que le réveil dit", style = MaterialTheme.typography.titleSmall)
+                SectionRecap.entries.forEach { sec ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            changer(c.copy(sections = if (sec in c.sections) c.sections - sec else c.sections + sec))
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = sec in c.sections,
+                            onCheckedChange = { changer(c.copy(sections = if (it) c.sections + sec else c.sections - sec)) },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(sec.libelle, style = MaterialTheme.typography.bodyMedium)
+                            sec.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                }
+                if (SectionRecap.METEO in c.sections && villeMeteo == null) {
+                    Text(
+                        "Pas encore de ville pour la météo : touche « Ajouter la météo » sur la page Aujourd'hui.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (villeMeteo != null) {
+                    Text("Météo de $villeMeteo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Voix", style = MaterialTheme.typography.titleSmall)
                 VITESSES.forEach { (v, nom) ->

@@ -4,6 +4,8 @@ import fr.rbb.tableaudebord.data.AlerteFinance
 import fr.rbb.tableaudebord.data.Bulletin
 import fr.rbb.tableaudebord.data.RappelSuivi
 import fr.rbb.tableaudebord.data.VueTableau
+import fr.rbb.tableaudebord.meteo.PhraseMeteo
+import fr.rbb.tableaudebord.meteo.PrevisionMeteo
 import fr.rbb.tableaudebord.net.EvenementAgenda
 import fr.rbb.tableaudebord.tempo.Couleur
 import fr.rbb.tableaudebord.tempo.EtatTempo
@@ -38,11 +40,16 @@ object RecapParle {
         rappels: List<RappelSuivi> = emptyList(),
         bulletin: Bulletin? = null,
         claude: RecapClaude? = null,
+        meteo: PrevisionMeteo? = null,
+        sections: Set<SectionRecap> = SectionRecap.entries.toSet(),
     ): String {
         val p = mutableListOf<String>()
-        p += "${salut(heure)}. Il est ${heureParlee(heure)}, nous sommes ${formatJour.format(jour)}."
+        if (SectionRecap.HEURE in sections) p += "${salut(heure)}. Il est ${heureParlee(heure)}, nous sommes ${formatJour.format(jour)}."
+        else p += "${salut(heure)}."
 
-        tempo?.let { couleurs(it, jour) }?.let { (auj, dem) ->
+        if (SectionRecap.METEO in sections) meteo?.let { PhraseMeteo.parlee(it, jour, heure) }?.let { p += it }
+
+        if (SectionRecap.TEMPO in sections) tempo?.let { couleurs(it, jour) }?.let { (auj, dem) ->
             val t = StringBuilder()
             if (auj != Couleur.INCONNUE) t.append("Jour Tempo ${auj.nom.lowercase()} aujourd'hui")
             if (dem != Couleur.INCONNUE) t.append(if (t.isEmpty()) "Demain, jour Tempo ${dem.nom.lowercase()}" else ", ${dem.nom.lowercase()} demain")
@@ -56,7 +63,7 @@ object RecapParle {
 
         val rdv = agenda.filter { (it.start?.dateHeure?.take(10) ?: it.start?.date) == jour.toString() }
             .sortedBy { it.start?.dateHeure ?: "" }
-        p += when (rdv.size) {
+        if (SectionRecap.AGENDA in sections) p += when (rdv.size) {
             0 -> "Aucun rendez-vous à l'agenda aujourd'hui."
             else -> (if (rdv.size == 1) "Un rendez-vous aujourd'hui : " else "${rdv.size} rendez-vous aujourd'hui : ") +
                 rdv.take(5).joinToString(" ; ") { e ->
@@ -65,11 +72,11 @@ object RecapParle {
                 } + (if (rdv.size > 5) ", et d'autres." else ".")
         }
 
-        val mot = claude?.takeIf { it.date == jour.toString() }?.texte?.let(::propre)?.takeIf { it.isNotBlank() }
+        val mot = claude?.takeIf { SectionRecap.CLAUDE in sections }?.takeIf { it.date == jour.toString() }?.texte?.let(::propre)?.takeIf { it.isNotBlank() }
         if (mot != null) {
             p += "$mot."
         } else {
-            vue?.let { v ->
+            vue?.takeIf { SectionRecap.TACHES in sections }?.let { v ->
                 val restants = { iso: String? -> iso?.let { runCatching { ChronoUnit.DAYS.between(jour, LocalDate.parse(it.take(10))) }.getOrNull() } }
                 val aTraiter = v.aTraiter
                 val retard = aTraiter.filter { (restants(it.echeanceEffective) ?: 1) < 0 }.map { propre(it.tache.titre) }
@@ -82,15 +89,15 @@ object RecapParle {
                 if (demain.isNotEmpty()) p += enumeration("Pour demain", demain)
                 if (retard.isEmpty() && ajd.isEmpty()) p += "Rien d'urgent dans tes tâches."
             }
-            alertes.take(2).forEach { a ->
+            alertes.takeIf { SectionRecap.FINANCE in sections }.orEmpty().take(2).forEach { a ->
                 p += "Finance : " + propre(a.libelle) + (a.message?.let { ", " + propre(it) } ?: "") + "."
             }
-            rappels.take(2).forEach { r -> p += "À anticiper : " + propre(r.titre) + "." }
-            bulletin?.let { b ->
+            rappels.takeIf { SectionRecap.SUIVI in sections }.orEmpty().take(2).forEach { r -> p += "À anticiper : " + propre(r.titre) + "." }
+            bulletin?.takeIf { SectionRecap.SALAIRE in sections }?.let { b ->
                 val mois = runCatching { YearMonth.parse(b.mois).format(DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH)) }.getOrDefault(b.mois)
                 p += "Ton bulletin de salaire de $mois est arrivé" + (b.netAPayer?.let { ", ${euros(it)} net" } ?: "") + "."
             }
-            vue?.conseils?.firstOrNull()?.let { (c, _) -> p += "Le conseil du jour : " + propre(c.titre) + "." }
+            vue?.takeIf { SectionRecap.CONSEIL in sections }?.conseils?.firstOrNull()?.let { (c, _) -> p += "Le conseil du jour : " + propre(c.titre) + "." }
         }
         p += "Bonne journée !"
         return p.joinToString(" ").replace(Regex("\\.\\.+"), ".").replace(Regex(" {2,}"), " ")

@@ -204,6 +204,9 @@ fun EcranAujourdhui(
     versSuivi: () -> Unit = {},
     versSalaire: () -> Unit = {},
     marquerAlerte: (AlerteFinance, String?) -> Unit = { _, _ -> },
+    meteo: fr.rbb.tableaudebord.meteo.EtatMeteo? = null,
+    rafraichirMeteo: () -> Unit = {},
+    choisirVille: () -> Unit = {},
 ) {
     val contexte = LocalContext.current
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
@@ -212,6 +215,7 @@ fun EcranAujourdhui(
 
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { EnTete(vue, tempo) }
+        if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
 
         if (fil.none { it.groupe != Groupe.SansDate }) {
             item {

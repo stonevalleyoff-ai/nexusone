@@ -130,8 +130,15 @@ object Notifs {
         tempo: EtatTempo?,
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
         rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
+        meteo: fr.rbb.tableaudebord.meteo.PrevisionMeteo? = null,
     ): List<String> {
         val l = mutableListOf<String>()
+        meteo?.let { p ->
+            val j = p.jour(LocalDate.now()) ?: return@let
+            val point = fr.rbb.tableaudebord.meteo.PhraseMeteo.points(p, LocalDate.now(), java.time.LocalTime.now()).firstOrNull()
+            l += "${fr.rbb.tableaudebord.meteo.Wmo.emoji(j.code)} ${p.ville.nom} : ${fr.rbb.tableaudebord.meteo.Wmo.libelle(j.code)}, " +
+                "${Math.round(j.min)}° à ${Math.round(j.max)}°" + (point?.let { " — " + it.removeSuffix(".") } ?: "")
+        }
         val aTraiter = vue.aTraiter
         aTraiter.filter { (joursRestants(it.echeanceEffective) ?: 1) < 0 }.take(3).forEach {
             l += "🔴 En retard : ${it.tache.titre} (${jourLisible(it.echeanceEffective)})"
@@ -168,8 +175,9 @@ object Notifs {
         tempo: EtatTempo?,
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
         rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
+        meteo: fr.rbb.tableaudebord.meteo.PrevisionMeteo? = null,
     ) {
-        val lignes = lignesResume(vue, agenda, tempo, alertesFinance, rappels)
+        val lignes = lignesResume(vue, agenda, tempo, alertesFinance, rappels, meteo)
         val nbTaches = vue.aTraiter.count { (joursRestants(it.echeanceEffective) ?: 1) <= 0 }
         val nbRdv = agenda.count { (it.start?.dateHeure?.take(10) ?: it.start?.date) == LocalDate.now().toString() }
         val titre = "Ta journée · " + formatJour.format(LocalDate.now())

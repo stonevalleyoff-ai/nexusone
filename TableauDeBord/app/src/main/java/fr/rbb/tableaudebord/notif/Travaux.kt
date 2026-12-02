@@ -43,7 +43,8 @@ object Travaux {
             }.getOrDefault(emptyList())
         }
         val tempo = app.tempo.rafraichir()
-        Notifs.envoyerResume(app, app.depot.vueMaintenant(), agenda, tempo, app.analyse.etat.value.nonLues, app.suivi.etat.value.rappels)
+        val meteo = runCatching { app.meteo.rafraichir() }.getOrNull()
+        Notifs.envoyerResume(app, app.depot.vueMaintenant(), agenda, tempo, app.analyse.etat.value.nonLues, app.suivi.etat.value.rappels, meteo)
         reglages.resumeEnvoyeLe = aujourdhui
         // Nouveaux éléments à anticiper (contrat à résilier, papier, ordonnance, retour…) : une notification, une seule fois chacun.
         val nouveaux = app.suivi.nonNotifies()
