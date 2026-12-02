@@ -38,9 +38,9 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
     private val _lances = MutableSharedFlow<List<String>>(extraBufferCapacity = 4)
     val lances: SharedFlow<List<String>> = _lances.asSharedFlow()
 
-    /** Id de la tâche : celui de la compilation, sinon celui tiré de l'adresse de lancement collée. */
+    /** Id de la tâche : celui tiré de l'adresse de lancement collée dans l'appli, sinon celui de la compilation. */
     fun idTache(boite: String): String =
-        Config.TRIS[boite].orEmpty().ifEmpty { prefs.getString("trig_$boite", null).orEmpty() }
+        prefs.getString("trig_$boite", null).orEmpty().ifEmpty { Config.TRIS[boite].orEmpty() }
 
     private fun lireJetons() = Config.TRIS.keys.filter { coffre.lire(cleJeton(it)) != null && idTache(it).isNotEmpty() }.toSet()
 

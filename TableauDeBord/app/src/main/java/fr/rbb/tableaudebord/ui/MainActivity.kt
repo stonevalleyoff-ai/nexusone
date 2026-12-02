@@ -558,8 +558,8 @@ private fun DialogueTris(
                         "Tri ${AppViewModel.nomBoite(b)}" + if (b in jetons) " · jeton enregistré ✓" else "",
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    if (Config.TRIS[b].isNullOrEmpty()) {
-                        // Version sans tâche connue d'avance : on colle l'adresse de lancement affichée avec le jeton.
+                    run {
+                        // Adresse de lancement de la tâche relais (affichée avec le jeton) : remplace celle d'origine.
                         var adresse by remember { mutableStateOf("") }
                         var id by remember { mutableStateOf(idTri(b)) }
                         var refus by remember { mutableStateOf(false) }
