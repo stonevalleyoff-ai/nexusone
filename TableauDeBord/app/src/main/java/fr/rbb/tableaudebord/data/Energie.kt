@@ -45,13 +45,15 @@ object Linky {
 
     /**
      * Lit le fichier. Courbe de charge (pas de 10 à 60 min) : valeurs en W (puissance moyenne, cas d'Enedis), sauf si
-     * l'en-tête parle de Wh ou kWh ; l'horodate marque la fin de l'intervalle. Journalier : valeurs en Wh (ou kWh).
+     * l'en-tête parle de kW (export Excel), de Wh ou de kWh ; l'horodate marque la fin de l'intervalle. Journalier : valeurs en Wh (ou kWh).
      */
     fun lire(texte: String): Result<List<Mesure>> = runCatching {
         val lignes = texte.lineSequence().toList()
-        val entete = lignes.take(15).joinToString(" ").lowercase()
+        val entete = lignes.take(40).joinToString(" ").lowercase()
         val kwh = Regex("\\bkwh\\b").containsMatchIn(entete)
         val wh = kwh || Regex("\\bwh\\b").containsMatchIn(entete)
+        // Export Excel « Puissance moyenne soutirée » : valeurs en kW.
+        val kw = !wh && Regex("\\bkw\\b").containsMatchIn(entete)
         val points = lignes.mapNotNull { l ->
             iso.find(l)?.let { m -> dateHeure(m.groupValues[1])?.let { d -> nombre(m.groupValues[2])?.let { d to it } } }
                 ?: fr.find(l)?.let { m ->
@@ -69,6 +71,7 @@ object Linky {
                 val e = when {
                     kwh -> v * 1000
                     wh -> v
+                    kw -> v * 1000 * pas / 60.0
                     else -> v * pas / 60.0
                 }
                 Mesure(fin.minusMinutes(pas), pas, e)
@@ -235,7 +238,7 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
     /** Export Linky en octets : classeur Excel (.xlsx, format actuel d'Enedis) ou CSV. */
     suspend fun importerFichier(octets: ByteArray): String {
         val texte = if (Xlsx.estXlsx(octets)) {
-            withContext(Dispatchers.IO) { runCatching { Xlsx.versLinky(Xlsx.lignes(octets)) } }
+            withContext(Dispatchers.IO) { runCatching { Xlsx.texteLinky(octets) } }
                 .getOrElse { return "Classeur Excel illisible : ${it.message}" }
         } else {
             octets.toString(Charsets.UTF_8)

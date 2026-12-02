@@ -19,7 +19,17 @@ object Xlsx {
     fun estXlsx(octets: ByteArray): Boolean = octets.size > 4 && octets[0] == 'P'.code.toByte() && octets[1] == 'K'.code.toByte()
 
     /** Lignes de la première feuille, cellules dans l'ordre des colonnes (vides comprises). */
-    fun lignes(octets: ByteArray): List<List<String>> {
+    fun lignes(octets: ByteArray): List<List<String>> = feuilles(octets).first()
+
+    /**
+     * Export Enedis → texte pour [Linky.lire]. Le classeur peut avoir plusieurs onglets (« Page d'accueil » puis
+     * « Puissance moyenne soutirée ») : on garde celui qui donne le plus de mesures.
+     */
+    fun texteLinky(octets: ByteArray): String =
+        feuilles(octets).map { versLinky(it) }.maxByOrNull { Linky.lire(it).getOrNull()?.size ?: 0 } ?: error("classeur vide")
+
+    /** Toutes les feuilles, dans l'ordre des fichiers (sheet1, sheet2…). */
+    fun feuilles(octets: ByteArray): List<List<List<String>>> {
         val fichiers = mutableMapOf<String, ByteArray>()
         ZipInputStream(ByteArrayInputStream(octets)).use { zip ->
             while (true) {
@@ -30,10 +40,10 @@ object Xlsx {
             }
         }
         val partages = fichiers["xl/sharedStrings.xml"]?.let { lireChaines(it) }.orEmpty()
-        val feuille = fichiers.keys.filter { it.startsWith("xl/worksheets/sheet") }
-            .minByOrNull { it.removePrefix("xl/worksheets/sheet").removeSuffix(".xml").toIntOrNull() ?: 99 }
-            ?: error("aucune feuille dans ce classeur")
-        return lireFeuille(fichiers.getValue(feuille), partages)
+        val noms = fichiers.keys.filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }
+            .sortedBy { it.removePrefix("xl/worksheets/sheet").removeSuffix(".xml").toIntOrNull() ?: 99 }
+        if (noms.isEmpty()) error("aucune feuille dans ce classeur")
+        return noms.map { lireFeuille(fichiers.getValue(it), partages) }
     }
 
     private fun sax() = SAXParserFactory.newInstance().apply { isNamespaceAware = false }.newSAXParser()
@@ -133,11 +143,15 @@ object Xlsx {
             var date: String? = null
             var valeur: String? = null
             val cellules = l.map { it.trim() }
+            if (cellules.all { it.isEmpty() }) continue
             for ((i, c) in cellules.withIndex()) {
                 val n = c.replace(',', '.').replace(" ", "").toDoubleOrNull()
                 if (date == null) {
                     date = dateDeCellule(c)
                     if (date == null && c.isNotEmpty()) sortie.append(c).append(' ')
+                } else if (valeur == null && finDeCellule(date, c, cellules.drop(i + 1)) != null) {
+                    // Colonnes « Début » et « Fin » : l'horodate retenue est la fin, comme dans les CSV d'Enedis.
+                    date = finDeCellule(date, c, cellules.drop(i + 1))
                 } else if (valeur == null && date.endsWith("T00:00:00") && heureDeCellule(c, n, cellules.drop(i + 1)) != null) {
                     // Date et heure dans deux colonnes (heure en texte ou en fraction de jour Excel).
                     date = date.removeSuffix("00:00:00") + heureDeCellule(c, n, cellules.drop(i + 1))
@@ -149,6 +163,18 @@ object Xlsx {
             else sortie.append('\n')
         }
         return sortie.toString()
+    }
+
+    /**
+     * Seconde date de la ligne (colonne « Fin ») : postérieure au début d'un jour au plus, et suivie d'une valeur.
+     * Sans cette dernière condition, une consommation journalière de 46 000 Wh passerait pour une date Excel.
+     */
+    private fun finDeCellule(debut: String, c: String, suite: List<String>): String? {
+        val fin = dateDeCellule(c) ?: return null
+        if (suite.none { it.replace(',', '.').replace(" ", "").toDoubleOrNull() != null }) return null
+        val d = runCatching { java.time.LocalDateTime.parse(debut.take(19)) }.getOrNull() ?: return null
+        val f = runCatching { java.time.LocalDateTime.parse(fin.take(19)) }.getOrNull() ?: return null
+        return fin.takeIf { f.isAfter(d) && !f.isAfter(d.plusDays(1)) }
     }
 
     /** « 6:30 » ou fraction Excel (0,27 = 6h30) suivie d'une valeur numérique → « 06:30:00 ». */
