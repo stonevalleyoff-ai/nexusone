@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.Settings
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -212,6 +213,11 @@ class ServiceReveil : Service() {
 
     private fun sonner() {
         if (_phase.value == Phase.SONNE && lecteur != null) return
+        // Le récap est déjà en cours de lecture (« Écouter » ou « Tester ») : pas de sonnerie par-dessus la voix.
+        if (lecture?.isActive == true) {
+            passer(_phase.value)
+            return
+        }
         tenirEveille()
         passer(Phase.SONNE)
         // Le récap se prépare (synchronisation Drive, agenda, Tempo) pendant que ça sonne.
@@ -222,7 +228,8 @@ class ServiceReveil : Service() {
         minuterie?.cancel()
         minuterie = scope.launch {
             if (config.parlerSeul) {
-                delay(SONNERIE_AVANT_VOIX_MS)
+                // Aucune sonnerie lisible sur ce téléphone : la voix prend le relais tout de suite.
+                delay(if (lecteur == null) 3_000L else SONNERIE_AVANT_VOIX_MS)
                 parler()
             } else {
                 delay(SONNERIE_MAX_MS)
@@ -232,19 +239,30 @@ class ServiceReveil : Service() {
     }
 
     private fun demarrerSonnerie() {
-        val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        lecteur = runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(attributsAlarme)
-                setDataSource(this@ServiceReveil, uri)
-                isLooping = true
-                setVolume(0.15f, 0.15f)
-                prepare()
-                start()
+        // D'abord l'adresse « sonnerie d'alarme par défaut » du système : Android la lit lui-même, même quand la
+        // sonnerie choisie est un fichier personnel que l'appli n'a pas le droit d'ouvrir. Puis des replis,
+        // pour ne jamais rester muet.
+        val candidats = listOfNotNull(
+            Settings.System.DEFAULT_ALARM_ALERT_URI,
+            runCatching { RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM) }.getOrNull(),
+            Settings.System.DEFAULT_RINGTONE_URI,
+            Settings.System.DEFAULT_NOTIFICATION_URI,
+        ).distinct()
+        lecteur = candidats.firstNotNullOfOrNull { uri ->
+            val mp = MediaPlayer()
+            runCatching {
+                mp.setAudioAttributes(attributsAlarme)
+                mp.setDataSource(this, uri)
+                mp.isLooping = true
+                mp.setVolume(0.15f, 0.15f)
+                mp.prepare()
+                mp.start()
+                mp
+            }.getOrElse {
+                runCatching { mp.release() }
+                null
             }
-        }.getOrNull()
+        }
         // Volume progressif sur 20 secondes.
         scope.launch {
             var v = 0.15f
@@ -284,7 +302,9 @@ class ServiceReveil : Service() {
         tts = TextToSpeech(this) { statut ->
             val t = tts
             if (statut == TextToSpeech.SUCCESS && t != null) {
-                t.language = Locale.FRANCE
+                // Voix française de France absente : n'importe quelle voix française plutôt qu'une voix étrangère.
+                val langue = t.setLanguage(Locale.FRANCE)
+                if (langue == TextToSpeech.LANG_MISSING_DATA || langue == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.FRENCH)
                 t.setAudioAttributes(attributsAlarme)
                 ttsPret.complete(true)
             } else {
@@ -317,15 +337,24 @@ class ServiceReveil : Service() {
             voix.setSpeechRate(config.vitesse)
             val morceaux = RecapParle.morceaux(texte, (TextToSpeech.getMaxSpeechInputLength() - 100).coerceAtMost(3500))
             val fini = CompletableDeferred<Unit>()
+            // Dernier morceau accepté par le moteur vocal : c'est sa fin qu'on attend.
+            val dernier = java.util.concurrent.atomic.AtomicInteger(morceaux.lastIndex)
             voix.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) = Unit
-                override fun onDone(id: String?) { if (id == "recap-${morceaux.lastIndex}") fini.complete(Unit) }
+                override fun onDone(id: String?) { if (id == "recap-${dernier.get()}") fini.complete(Unit) }
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String?) { fini.complete(Unit) }
             })
-            morceaux.forEachIndexed { i, m ->
-                voix.speak(m, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle(), "recap-$i")
+            val acceptes = morceaux.mapIndexed { i, m ->
+                voix.speak(m, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle(), "recap-$i") != TextToSpeech.ERROR
             }
+            if (acceptes.none { it }) {
+                // Le moteur vocal ne répond plus : comme sans synthèse, le texte reste affiché une minute.
+                delay(60_000)
+                terminer()
+                return@launch
+            }
+            dernier.set(acceptes.lastIndexOf(true))
             withTimeoutOrNull(10 * 60_000L) { fini.await() }
             delay(1_500)
             terminer()

@@ -84,9 +84,17 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
         } catch (e: ErreurTache) {
             "Refusé : ${e.message}"
         } catch (e: IOException) {
-            "Pas de connexion"
+            PAS_DE_CONNEXION
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Jeton mal collé (saut de ligne, caractère spécial) : l'en-tête HTTP est refusé avant tout envoi.
+            "Refusé : jeton de la tâche invalide, recolle-le (page Plus → Tris de Claude)"
         }
     }
+
+    /** Quand le tri de cette boîte a été lancé pour la dernière fois (0 : jamais, ou pas un tri à jeton). */
+    fun lanceLe(boite: String): Long = prefs.getLong("lance_$boite", 0L)
 
     fun definirMessage(m: String?) {
         _message.value = m
@@ -117,6 +125,10 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
                 erreurs += nomBoite(b) + " : " + e.message
             } catch (e: IOException) {
                 erreurs += nomBoite(b) + " : pas de connexion"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                erreurs += nomBoite(b) + " : jeton de la tâche invalide, recolle-le (page Plus → Tris de Claude)"
             }
         }
         val parties = mutableListOf<String>()
@@ -131,5 +143,8 @@ class LanceurTris(context: Context, private val coffre: Coffre, private val tach
     companion object {
         /** La tâche Claude qui sert de relais : celle du tri Gmail. */
         const val RELAIS = "gmail"
+
+        /** Message d'un envoi raté faute de réseau : une tâche planifiée sera alors relancée plus tard. */
+        const val PAS_DE_CONNEXION = "Pas de connexion"
     }
 }

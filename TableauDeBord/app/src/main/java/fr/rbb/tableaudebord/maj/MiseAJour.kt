@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -141,13 +142,25 @@ class MiseAJour(private val context: Context) {
         }
     }
 
+    private val verrou = Mutex()
+
+    /**
+     * Installation automatique : une même version n'est tentée qu'une fois par jour. Sans cela, une installation
+     * qui attend une confirmation (ou qu'Android refuse) serait retéléchargée à chaque vérification.
+     */
+    fun aTenter(n: Int): Boolean =
+        prefs.getInt("tentee", 0) != n || System.currentTimeMillis() - prefs.getLong("tentee_le", 0L) > 24 * 3_600_000L
+
     /** Télécharge l'APK, vérifie son empreinte et lance l'installation. */
     suspend fun installer(maj: MajDisponible): Boolean = withContext(Dispatchers.IO) {
         if (!installationAutorisee()) {
             _etat.value = _etat.value.copy(message = "Autorise d'abord l'installation depuis l'appli (Mises à jour… → Autoriser).")
             return@withContext false
         }
+        // Une seule installation à la fois (ouverture de l'appli et vérification de fond peuvent tomber ensemble).
+        if (!verrou.tryLock()) return@withContext false
         try {
+            prefs.edit().putInt("tentee", maj.numero).putLong("tentee_le", System.currentTimeMillis()).apply()
             _etat.value = _etat.value.copy(enCours = "Téléchargement de la version n°${maj.numero}…", message = null)
             val dossier = File(context.cacheDir, "maj").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
             val apk = File(dossier, maj.apk.name)
@@ -170,6 +183,8 @@ class MiseAJour(private val context: Context) {
         } catch (e: Exception) {
             _etat.value = _etat.value.copy(enCours = null, message = "Mise à jour impossible : ${e.message}")
             false
+        } finally {
+            verrou.unlock()
         }
     }
 
@@ -196,6 +211,8 @@ class MiseAJour(private val context: Context) {
             setAppPackageName(context.packageName)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
+        // Les essais précédents restés sans suite (confirmation jamais donnée) encombrent le téléphone : on les retire.
+        pi.mySessions.forEach { ancienne -> runCatching { pi.abandonSession(ancienne.sessionId) } }
         val id = pi.createSession(params)
         pi.openSession(id).use { session ->
             apk.inputStream().use { e -> session.openWrite("base.apk", 0, apk.length()).use { s -> e.copyTo(s); session.fsync(s) } }
@@ -252,7 +269,7 @@ class VerifMaj(context: Context, params: WorkerParameters) : CoroutineWorker(con
         val app = applicationContext as TdbApp
         val maj = app.maj.verifier() ?: return Result.success()
         if (app.maj.automatique && app.maj.installationAutorisee()) {
-            app.maj.installer(maj)
+            if (app.maj.aTenter(maj.numero)) app.maj.installer(maj)
         } else if (!app.maj.dejaSignalee(maj.numero)) {
             Notifs.envoyerMaj(app, maj.numero, maj.notes, null)
             app.maj.marquerSignalee(maj.numero)
@@ -269,7 +286,10 @@ class ResultatInstallation : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirmer = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
+                else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: run {
+                    app.maj.fin("Installation impossible : Android n'a pas fourni la fenêtre de confirmation.")
+                    return
+                }
                 confirmer.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 // Appli à l'écran : on ouvre la confirmation ; sinon, une notification à toucher.
                 val ouverte = app.auPremierPlan && runCatching { context.startActivity(confirmer) }.isSuccess

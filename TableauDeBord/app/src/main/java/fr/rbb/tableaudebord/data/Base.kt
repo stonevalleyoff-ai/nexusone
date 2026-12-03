@@ -138,7 +138,10 @@ object CleBase {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, cleKeystore())
         val tout = c.iv + c.doFinal(nouvelle)
-        prefs.edit().putString(CHAMP, Base64.encodeToString(tout, Base64.NO_WRAP)).apply()
+        // commit() : si l'appli est tuée avant l'écriture différée, la base déjà créée deviendrait illisible.
+        if (!prefs.edit().putString(CHAMP, Base64.encodeToString(tout, Base64.NO_WRAP)).commit()) {
+            throw java.io.IOException("Impossible d'enregistrer la clé de la base")
+        }
         return nouvelle
     }
 

@@ -116,8 +116,13 @@ object PlanReveil {
     /** (Re)programme la prochaine sonnerie selon les réglages ; l'annule si le réveil est coupé. */
     fun armer(context: Context) {
         val quand = prochain(ReglagesReveil(context).config)
-        if (quand == null) context.getSystemService(AlarmManager::class.java).cancel(intention(context, SONNER))
-        else programmer(context, SONNER, quand)
+        if (quand == null) {
+            // Réveil coupé : ni prochaine sonnerie, ni répétition encore en attente.
+            context.getSystemService(AlarmManager::class.java).cancel(intention(context, SONNER))
+            annulerRepetition(context)
+        } else {
+            programmer(context, SONNER, quand)
+        }
     }
 
     fun repeter(context: Context, minutes: Int) =

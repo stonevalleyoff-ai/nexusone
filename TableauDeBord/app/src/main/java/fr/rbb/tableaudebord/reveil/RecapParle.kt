@@ -34,7 +34,8 @@ object RecapParle {
         jour: LocalDate,
         heure: LocalTime,
         vue: VueTableau?,
-        agenda: List<EvenementAgenda>,
+        /** null : l'agenda n'a pas pu être lu (à dire tel quel, plutôt qu'« aucun rendez-vous »). */
+        agenda: List<EvenementAgenda>?,
         tempo: EtatTempo?,
         alertes: List<AlerteFinance> = emptyList(),
         rappels: List<RappelSuivi> = emptyList(),
@@ -61,10 +62,11 @@ object RecapParle {
             }
         }
 
-        val rdv = agenda.filter { (it.start?.dateHeure?.take(10) ?: it.start?.date) == jour.toString() }
+        val rdv = agenda.orEmpty().filter { (it.start?.dateHeure?.take(10) ?: it.start?.date) == jour.toString() }
             .sortedBy { it.start?.dateHeure ?: "" }
-        if (SectionRecap.AGENDA in sections) p += when (rdv.size) {
-            0 -> "Aucun rendez-vous à l'agenda aujourd'hui."
+        if (SectionRecap.AGENDA in sections) p += when {
+            agenda == null -> "Je n'ai pas pu lire ton agenda ce matin."
+            rdv.isEmpty() -> "Aucun rendez-vous à l'agenda aujourd'hui."
             else -> (if (rdv.size == 1) "Un rendez-vous aujourd'hui : " else "${rdv.size} rendez-vous aujourd'hui : ") +
                 rdv.take(5).joinToString(" ; ") { e ->
                     val h = e.start?.dateHeure?.let { runCatching { OffsetDateTime.parse(it).toLocalTime() }.getOrNull() }

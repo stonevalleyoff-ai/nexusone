@@ -1,6 +1,7 @@
 package fr.rbb.tableaudebord.notif
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -24,14 +25,22 @@ object Travaux {
         Reveils.armer(context, Reveils.TEMPO)
     }
 
-    /** Le résumé du matin : dernière synthèse, rendez-vous du jour, Tempo. Une seule fois par jour. */
-    suspend fun resume(app: TdbApp) {
+    /**
+     * Le passage du matin, une seule fois par jour : le résumé (dernière synthèse, rendez-vous du jour, Tempo)
+     * et les nouveaux éléments à anticiper, chacun selon son réglage.
+     *
+     * Renvoie false quand rien n'a été envoyé parce que la synchronisation a échoué (pas de réseau, connexion
+     * Google à refaire) : annoncer « rien d'urgent » avec les données de la veille serait faux, l'appelant
+     * réessaie plus tard. Avec [dernierEssai], on envoie quand même, en le disant dans la notification.
+     */
+    suspend fun resume(app: TdbApp, dernierEssai: Boolean = false): Boolean {
         val reglages = app.reglagesNotifs
         val aujourdhui = LocalDate.now().toString()
-        if (!reglages.resume || reglages.resumeEnvoyeLe == aujourdhui) return
+        if (reglages.resumeEnvoyeLe == aujourdhui || (!reglages.resume && !reglages.suivi)) return true
         var agenda = emptyList<EvenementAgenda>()
+        var aJour = false
         if (app.auth.autoriser(app) is GoogleAuth.Resultat.Ok) {
-            runCatching { app.depot.synchroniser(app.api) }
+            aJour = runCatching { app.depot.synchroniser(app.api) }.isSuccess
             runCatching { app.analyse.synchroniser(app.api) }
             runCatching { app.suivi.synchroniser(app.api) }
             runCatching { app.salaires.synchroniser(app.api) }
@@ -42,24 +51,50 @@ object Travaux {
                 app.api.evenements(f.format(debut), f.format(debut.plusDays(2)))
             }.getOrDefault(emptyList())
         }
-        val tempo = app.tempo.rafraichir()
-        val meteo = runCatching { app.meteo.rafraichir() }.getOrNull()
-        Notifs.envoyerResume(app, app.depot.vueMaintenant(), agenda, tempo, app.analyse.etat.value.nonLues, app.suivi.etat.value.rappels, meteo)
+        if (!aJour && !dernierEssai) return false
+        if (reglages.resume) {
+            val tempo = app.tempo.rafraichir()
+            val meteo = runCatching { app.meteo.rafraichir() }.getOrNull()
+            Notifs.envoyerResume(
+                app, app.depot.vueMaintenant(), agenda, tempo, app.analyse.etat.value.nonLues, app.suivi.etat.value.rappels, meteo,
+                aJour = aJour,
+            )
+        }
         reglages.resumeEnvoyeLe = aujourdhui
-        // Nouveaux éléments à anticiper (contrat à résilier, papier, ordonnance, retour…) : une notification, une seule fois chacun.
+        // Nouveaux éléments à anticiper (contrat à résilier, papier, ordonnance, retour…) : une notification, une seule
+        // fois chacun, même quand le résumé du matin est coupé.
         val nouveaux = app.suivi.nonNotifies()
         if (nouveaux.isNotEmpty() && reglages.suivi) {
             Notifs.envoyerRappelsSuivi(app, nouveaux)
             app.suivi.marquerNotifies(nouveaux)
         }
+        runCatching { fr.rbb.tableaudebord.widget.TdbWidget().updateAll(app) }
+        return true
+    }
+
+    /** Travail de secours du résumé : attend le réseau, réessaie, et finit par envoyer avec ce que l'appli a. */
+    fun planifierSecours(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "resume_secours",
+            androidx.work.ExistingWorkPolicy.KEEP,
+            androidx.work.OneTimeWorkRequestBuilder<ResumeDuMatin>()
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 10, java.util.concurrent.TimeUnit.MINUTES)
+                .build(),
+        )
     }
 }
 
-/** Secours quand l'alarme n'a pas laissé le temps d'envoyer le résumé. */
+/**
+ * Secours quand l'alarme n'a pas laissé le temps d'envoyer le résumé, ou que la synchronisation a échoué :
+ * dès que le réseau est là, puis toutes les dix minutes ; au quatrième essai ou passé 10 h, le résumé part
+ * avec les données que l'appli a déjà.
+ */
 class ResumeDuMatin(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Travaux.resume(applicationContext as TdbApp)
-        return Result.success()
+        val dernierEssai = runAttemptCount >= 3 || !LocalTime.now().isBefore(LocalTime.of(10, 0))
+        val fait = runCatching { Travaux.resume(applicationContext as TdbApp, dernierEssai) }.getOrDefault(false)
+        return if (fait || dernierEssai) Result.success() else Result.retry()
     }
 }
 

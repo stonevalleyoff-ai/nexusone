@@ -172,9 +172,21 @@ class DepotProgrammes(context: Context) {
         get() = prefs.getLong(CLE_PASSAGE, 0L)
         set(v) = prefs.edit().putLong(CLE_PASSAGE, v).apply()
 
+    /**
+     * Programmes qui n'ont pas pu partir à leur heure (pas de réseau, délai dépassé) : id → heure prévue.
+     * Le travail de secours les relance dès que la connexion revient.
+     */
+    var aRelancer: Map<String, Long>
+        get() = prefs.getStringSet(CLE_A_RELANCER, emptySet()).orEmpty().mapNotNull { ligne ->
+            val quand = ligne.substringAfterLast('|').toLongOrNull() ?: return@mapNotNull null
+            ligne.substringBeforeLast('|') to quand
+        }.toMap()
+        set(v) = prefs.edit().putStringSet(CLE_A_RELANCER, v.map { (id, quand) -> "$id|$quand" }.toSet()).apply()
+
     companion object {
         private const val CLE_PROGRAMMES = "programmes"
         private const val CLE_HISTORIQUE = "historique"
         private const val CLE_PASSAGE = "dernier_passage"
+        private const val CLE_A_RELANCER = "a_relancer"
     }
 }

@@ -92,6 +92,14 @@ class FinanceArchivesTest {
     }
 
     @Test
+    fun secondeCorrectionLeJourDeLaPremiere() {
+        // Claude a appliqué une première correction le 30 ; une nouvelle, faite le même jour vers ailleurs, reste à faire.
+        val journal = JournalArchives(deplacements = listOf(Deplacement("f1", vers = "Archives/Banque", le = "2026-11-30", correction = true)))
+        assertFalse(correctionAppliquee(Correction("f1", "Facture.pdf", "Archives/Énergie", le = "2026-11-30"), journal))
+        assertTrue(correctionAppliquee(Correction("f1", "Facture.pdf", "Archives/Banque/", le = "2026-11-30"), journal))
+    }
+
+    @Test
     fun consignesRempliesAvecLesDossiers() {
         val tri = Consignes.triGmail("TDB123", "PJ456")
         assertTrue(tri.contains("TDB123") && tri.contains("PJ456"))

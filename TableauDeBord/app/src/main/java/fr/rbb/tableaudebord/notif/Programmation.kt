@@ -12,7 +12,6 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import fr.rbb.tableaudebord.TdbApp
 import fr.rbb.tableaudebord.courrier.Boites
 import fr.rbb.tableaudebord.data.Consignes
@@ -82,10 +81,18 @@ object Programmation {
      * Lance un programme. Tri avec une boîte relayée : relève d'abord (en arrière-plan), le tri part ensuite
      * avec la consigne. Renvoie le message à afficher et à garder dans l'historique.
      */
-    suspend fun lancer(app: TdbApp, p: Programme, manuel: Boolean): String {
+    suspend fun lancer(app: TdbApp, p: Programme, manuel: Boolean): String = lancerAvecEtat(app, p, manuel).first
+
+    /**
+     * Comme [lancer], et dit en plus si l'échec vient du réseau (ou de l'accès Google, indisponible sans réseau) :
+     * un passage automatique sera alors relancé par le travail de secours.
+     */
+    private suspend fun lancerAvecEtat(app: TdbApp, p: Programme, manuel: Boolean): Pair<String, Boolean> {
         app.programmes.debut(p.id)
+        var aReessayer = false
         val resultat = try {
             if (app.auth.autoriser(app) !is fr.rbb.tableaudebord.auth.GoogleAuth.Resultat.Ok) {
+                aReessayer = true
                 "Connexion Google à refaire : ouvre l'appli"
             } else if (Modele.de(p.modele) == Modele.TRI && app.boites.laposte != null) {
                 Boites.lancerReleve(app, tris = true)
@@ -93,7 +100,12 @@ object Programmation {
             } else {
                 val texte = consigne(app, p, manuel)
                 if (texte == null) {
-                    if (Modele.de(p.modele) == Modele.PERSO) "Consigne vide" else "Dossiers Drive introuvables"
+                    if (Modele.de(p.modele) == Modele.PERSO) {
+                        "Consigne vide"
+                    } else {
+                        aReessayer = true
+                        "Dossiers Drive introuvables"
+                    }
                 } else {
                     val attendus = when (Modele.de(p.modele)) {
                         Modele.TRI -> listOf("gmail")
@@ -101,13 +113,19 @@ object Programmation {
                         else -> emptyList()
                     }
                     app.lanceur.envoyer(p.id, texte, attendus)
+                        .also { if (it == fr.rbb.tableaudebord.data.LanceurTris.PAS_DE_CONNEXION) aReessayer = true }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Délai du passage dépassé : on le note et on laisse l'annulation remonter, le secours reprendra.
+            app.programmes.noter(p, manuel, "Interrompu (réseau trop lent)" + if (manuel) "" else " : nouvel essai dès que possible")
+            throw e
         } catch (e: Exception) {
+            aReessayer = true
             "Erreur : ${e.message}"
         }
-        app.programmes.noter(p, manuel, resultat)
-        return resultat
+        app.programmes.noter(p, manuel, if (aReessayer && !manuel) "$resultat · nouvel essai dès que possible" else resultat)
+        return resultat to aReessayer
     }
 
     /** Lance les programmes dont l'heure est passée depuis le dernier passage (20 min au plus de rattrapage). */
@@ -118,9 +136,48 @@ object Programmation {
             maintenant.minusMinutes(20),
             if (dernier > 0) LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(dernier), ZoneId.systemDefault()) else maintenant.minusMinutes(20),
         )
-        Planning.echus(app.programmes.programmes, depuis, maintenant.plusMinutes(1)).forEach { lancer(app, it, manuel = false) }
-        app.programmes.dernierPassage = System.currentTimeMillis()
-        armer(app)
+        val echus = Planning.echus(app.programmes.programmes, depuis, maintenant.plusMinutes(1))
+        // Tant qu'un programme n'est pas parti pour de bon, il reste « à relancer » : même si le passage est
+        // interrompu en route (délai dépassé), ni lui ni les suivants ne sont oubliés.
+        val restants = echus.map { it.id }.toMutableList()
+        try {
+            for (p in echus) {
+                if (!lancerAvecEtat(app, p, manuel = false).second) restants -= p.id
+            }
+        } finally {
+            if (restants.isNotEmpty()) {
+                val quand = System.currentTimeMillis()
+                app.programmes.aRelancer = app.programmes.aRelancer + restants.associateWith { quand }
+                planifierSecours(app)
+            }
+            app.programmes.dernierPassage = System.currentTimeMillis()
+            armer(app)
+        }
+    }
+
+    /** Relance, dès que le réseau est là, les programmes qui n'ont pas pu partir à leur heure. */
+    fun planifierSecours(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "programmes_secours",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<PassageSecours>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 10, java.util.concurrent.TimeUnit.MINUTES)
+                .build(),
+        )
+    }
+
+    /** Le secours : renvoie true quand plus rien n'attend. Un programme vieux de plus de douze heures est abandonné. */
+    suspend fun relancer(app: TdbApp): Boolean {
+        val limite = System.currentTimeMillis() - 12 * 3_600_000L
+        val encore = mutableMapOf<String, Long>()
+        for ((id, quand) in app.programmes.aRelancer) {
+            val p = app.programmes.programmes.firstOrNull { it.id == id && it.actif } ?: continue
+            if (quand < limite) continue
+            if (lancerAvecEtat(app, p, manuel = false).second) encore[id] = quand
+        }
+        app.programmes.aRelancer = encore
+        return encore.isEmpty()
     }
 }
 
@@ -131,16 +188,9 @@ class PassageProgrammes : BroadcastReceiver() {
         val fin = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             try {
+                // Délai dépassé ou erreur : passage() a déjà noté ce qui reste à relancer et prévu le secours.
                 withTimeout(45_000) { Programmation.passage(app) }
             } catch (e: Exception) {
-                WorkManager.getInstance(app).enqueueUniqueWork(
-                    "programmes_secours",
-                    ExistingWorkPolicy.KEEP,
-                    OneTimeWorkRequestBuilder<PassageSecours>()
-                        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                        .setInputData(workDataOf("depuis" to System.currentTimeMillis()))
-                        .build(),
-                )
                 Programmation.armer(app)
             } finally {
                 fin.finish()
@@ -151,7 +201,14 @@ class PassageProgrammes : BroadcastReceiver() {
 
 class PassageSecours(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Programmation.passage(applicationContext as TdbApp)
-        return Result.success()
+        val app = applicationContext as TdbApp
+        val fini = Programmation.relancer(app)
+        if (fini) return Result.success()
+        // Six essais à dix minutes d'écart au plus ; ensuite on abandonne (l'historique garde la trace).
+        if (runAttemptCount >= 5) {
+            app.programmes.aRelancer = emptyMap()
+            return Result.success()
+        }
+        return Result.retry()
     }
 }

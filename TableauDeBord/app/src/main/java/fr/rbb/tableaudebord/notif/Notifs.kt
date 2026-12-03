@@ -176,8 +176,11 @@ object Notifs {
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
         rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
         meteo: fr.rbb.tableaudebord.meteo.PrevisionMeteo? = null,
+        /** false : la synchronisation du matin a échoué, le résumé repose sur les données déjà dans l'appli. */
+        aJour: Boolean = true,
     ) {
-        val lignes = lignesResume(vue, agenda, tempo, alertesFinance, rappels, meteo)
+        val lignes = (if (aJour) emptyList() else listOf("⚠️ Synchronisation impossible ce matin : voici les données déjà dans l'appli")) +
+            lignesResume(vue, agenda, tempo, alertesFinance, rappels, meteo)
         val nbTaches = vue.aTraiter.count { (joursRestants(it.echeanceEffective) ?: 1) <= 0 }
         val nbRdv = agenda.count { (it.start?.dateHeure?.take(10) ?: it.start?.date) == LocalDate.now().toString() }
         val titre = "Ta journée · " + formatJour.format(LocalDate.now())

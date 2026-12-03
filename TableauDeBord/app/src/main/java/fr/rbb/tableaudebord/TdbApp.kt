@@ -1,5 +1,6 @@
 package fr.rbb.tableaudebord
 
+import androidx.glance.appwidget.updateAll
 import android.app.Application
 import fr.rbb.tableaudebord.auth.GoogleAuth
 import fr.rbb.tableaudebord.data.Coffre
@@ -17,7 +18,12 @@ class TdbApp : Application() {
     val auth: GoogleAuth by lazy { GoogleAuth() }
     val api: GoogleApi by lazy { GoogleApi { auth.jeton } }
     private val base: TdbBase by lazy { TdbBase.ouvrir(this) }
-    val depot: Depot by lazy { Depot(this, base.dao()) }
+    val depot: Depot by lazy {
+        Depot(this, base.dao()).also {
+            // Une synthèse arrivée en arrière-plan (résumé du matin, relève, réveil) redessine aussi le widget.
+            it.apresNouvelleSynthese = { fr.rbb.tableaudebord.widget.TdbWidget().updateAll(this) }
+        }
+    }
     private val baseFinance: FinanceBase by lazy { FinanceBase.ouvrir(this) }
     val finance: DepotFinance by lazy { DepotFinance(baseFinance.dao()) }
     val coffre: Coffre by lazy { Coffre(this) }
@@ -43,11 +49,8 @@ class TdbApp : Application() {
     override fun onCreate() {
         super.onCreate()
         fr.rbb.tableaudebord.data.Dossiers.init(this)
-        // Relève du matin des boîtes sans redirection (laposte.net), si une boîte est configurée.
-        if (boites.laposte != null) Boites.planifier(this)
-        // Notifications : catégories Android, résumé du matin et alerte Tempo.
+        // Notifications : catégories Android.
         fr.rbb.tableaudebord.notif.Notifs.creerCanaux(this)
-        fr.rbb.tableaudebord.notif.Travaux.planifier(this)
         // Mises à jour publiées par GitHub (vérification toutes les 6 heures).
         fr.rbb.tableaudebord.maj.MiseAJour.planifier(this)
         // Tâches planifiées de l'appli : le relais Claude reçoit la consigne complète à chaque lancement.
@@ -61,10 +64,23 @@ class TdbApp : Application() {
                 ),
             )
         }
-        fr.rbb.tableaudebord.notif.Programmation.armer(this)
         // Réveil parlant (page Plus → Réveil).
         fr.rbb.tableaudebord.reveil.ServiceReveil.creerCanal(this)
-        fr.rbb.tableaudebord.reveil.PlanReveil.armer(this)
+        reprogrammer()
         maj.versionInstallee()?.let { fr.rbb.tableaudebord.notif.Notifs.envoyerMajInstallee(this, it) }
+    }
+
+    /**
+     * (Re)programme toutes les alarmes de l'appli à leur heure locale : au démarrage, et quand l'heure ou le
+     * fuseau du téléphone change alors que l'appli tourne déjà (sinon elles garderaient l'ancien fuseau).
+     */
+    fun reprogrammer() {
+        // Relève du matin des boîtes sans redirection (laposte.net), si une boîte est configurée.
+        if (boites.laposte != null) Boites.planifier(this)
+        // Résumé du matin et alerte Tempo.
+        fr.rbb.tableaudebord.notif.Travaux.planifier(this)
+        // Tâches planifiées de l'appli.
+        fr.rbb.tableaudebord.notif.Programmation.armer(this)
+        fr.rbb.tableaudebord.reveil.PlanReveil.armer(this)
     }
 }

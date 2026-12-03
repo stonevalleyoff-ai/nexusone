@@ -8,6 +8,8 @@ import fr.rbb.tableaudebord.net.GoogleApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
@@ -337,21 +339,20 @@ class DepotSuivi(context: Context, private val coffre: Coffre) {
         envoyer(api, dossier)
     }
 
-    private suspend fun envoyer(api: GoogleApi, dossier: String) {
-        if (!prefs.getBoolean(CLE_SALE, false)) return
-        val contenu = JsonTdb.encodeToString(Demandes.serializer(), lireDemandes())
-        val id = prefs.getString(CLE_ID_DEMANDES, null)
-        try {
-            if (id != null) api.majJson(id, contenu) else creer(api, dossier, contenu)
-        } catch (e: ErreurApi) {
-            if (e.code != 404) throw e
-            creer(api, dossier, contenu)
-        }
-        prefs.edit().putBoolean(CLE_SALE, false).apply()
-    }
+    private val verrouEnvoi = Mutex()
 
-    private suspend fun creer(api: GoogleApi, dossier: String, contenu: String) {
-        prefs.edit().putString(CLE_ID_DEMANDES, api.creerJson(dossier, FICHIER_DEMANDES, contenu)).apply()
+    private suspend fun envoyer(api: GoogleApi, dossier: String) = verrouEnvoi.withLock {
+        if (!prefs.getBoolean(CLE_SALE, false)) return@withLock
+        // Drapeau baissé avant la lecture : une demande faite pendant l'envoi le relève et part au suivant.
+        prefs.edit().putBoolean(CLE_SALE, false).commit()
+        try {
+            val contenu = JsonTdb.encodeToString(Demandes.serializer(), lireDemandes())
+            val id = ecrireJsonAppli(api, dossier, FICHIER_DEMANDES, prefs.getString(CLE_ID_DEMANDES, null), contenu)
+            prefs.edit().putString(CLE_ID_DEMANDES, id).apply()
+        } catch (e: Throwable) {
+            prefs.edit().putBoolean(CLE_SALE, true).apply()
+            throw e
+        }
     }
 
     // ---------- Notifications : un rappel n'est notifié qu'une fois ----------

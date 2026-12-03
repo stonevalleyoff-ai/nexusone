@@ -19,6 +19,14 @@ class ReveilTest {
     private val jour = LocalDate.of(2026, 12, 2) // un mercredi
 
     @Test
+    fun agendaNonLu() {
+        val vue = VueTableau(taches = emptyList())
+        val nonLu = RecapParle.texte(jour, LocalTime.of(7, 0), vue, null, null)
+        assertTrue(nonLu, nonLu.contains("Je n'ai pas pu lire ton agenda ce matin."))
+        assertFalse(nonLu, nonLu.contains("Aucun rendez-vous"))
+    }
+
+    @Test
     fun prochaineSonnerie() {
         val c = ConfigReveil(actif = true, heure = LocalTime.of(7, 0), jours = setOf(1, 2, 3, 4, 5))
         // Mercredi 6 h → aujourd'hui 7 h ; mercredi 8 h → jeudi ; vendredi 8 h → lundi.

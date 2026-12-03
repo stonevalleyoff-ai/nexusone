@@ -17,7 +17,8 @@ object PreparationRecap {
 
     suspend fun preparer(app: TdbApp): (LocalTime) -> String {
         val jour = LocalDate.now()
-        var agenda = emptyList<EvenementAgenda>()
+        // null = agenda non lu (pas de réseau, connexion Google à refaire) : le réveil ne dira pas « aucun rendez-vous ».
+        var agenda: List<EvenementAgenda>? = null
         var claude: RecapClaude? = null
         withTimeoutOrNull(25_000) {
             if (app.auth.autoriser(app) is GoogleAuth.Resultat.Ok) {
@@ -29,7 +30,7 @@ object PreparationRecap {
                     val debut = jour.atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime()
                     val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
                     app.api.evenements(f.format(debut), f.format(debut.plusDays(1)))
-                }.getOrDefault(emptyList())
+                }.getOrNull()
                 claude = runCatching { recapClaude(app, jour) }.getOrNull()
             }
         }
@@ -40,12 +41,12 @@ object PreparationRecap {
 
     /** Sans réseau (ou s'il tarde trop) : seulement ce que l'appli a déjà. */
     suspend fun horsLigne(app: TdbApp): (LocalTime) -> String =
-        construire(app, LocalDate.now(), emptyList(), app.tempo.etat.value, null)
+        construire(app, LocalDate.now(), null, app.tempo.etat.value, null)
 
     private suspend fun construire(
         app: TdbApp,
         jour: LocalDate,
-        agenda: List<EvenementAgenda>,
+        agenda: List<EvenementAgenda>?,
         tempo: EtatTempo?,
         claude: RecapClaude?,
     ): (LocalTime) -> String {
