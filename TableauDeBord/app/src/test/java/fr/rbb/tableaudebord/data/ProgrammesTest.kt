@@ -48,6 +48,14 @@ class ProgrammesTest {
         assertEquals("Le week-end à 09:00", Planning.texte(tri.copy(jours = listOf(7, 6), heures = listOf("09:00"))))
         assertEquals(null, Planning.heure("25:00"))
         assertEquals("06:42", Planning.heure("6:42").toString())
+        // Pavé numérique sans « : » : on accepte aussi les autres façons d'écrire une heure.
+        listOf("0730", "730", "7h30", "7.30", "7,30", "7 30", "07:30", " 7H30 ").forEach { assertEquals(it, "07:30", Planning.heure(it).toString()) }
+        assertEquals("07:00", Planning.heure("7h").toString())
+        assertEquals("07:00", Planning.heure("7").toString())
+        assertNull(Planning.heure("7:5"))
+        assertNull(Planning.heure("2460"))
+        assertNull(Planning.heure("12345"))
+        assertNull(Planning.heure(""))
     }
 
     @Test

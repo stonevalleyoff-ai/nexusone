@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,7 +101,15 @@ fun EcranTaches(
                 }
             }
             items(fermees) { t ->
-                CarteTache(t, cocher = { annuler(t.tache.id) }, reporter = {}, ignorer = {}, noter = {}, annuler = { annuler(t.tache.id) })
+                // Décocher remet la tâche à faire sans perdre son report ni sa note pour Claude.
+                val rouvrir = {
+                    when {
+                        t.etat?.nouvelleEcheance != null -> marquer(t.tache.id, "reporte", null, null)
+                        t.etat?.note != null -> marquer(t.tache.id, "note", null, null)
+                        else -> annuler(t.tache.id)
+                    }
+                }
+                CarteTache(t, cocher = rouvrir, reporter = {}, ignorer = {}, noter = {}, annuler = rouvrir)
             }
         }
     }
@@ -231,7 +240,7 @@ private fun DialogueReport(fermer: () -> Unit, valider: (String) -> Unit) {
 
 @Composable
 private fun DialogueNote(initiale: String, fermer: () -> Unit, valider: (String) -> Unit) {
-    var texte by remember { mutableStateOf(initiale) }
+    var texte by rememberSaveable { mutableStateOf(initiale) }
     AlertDialog(
         onDismissRequest = fermer,
         title = { Text("Note pour Claude") },

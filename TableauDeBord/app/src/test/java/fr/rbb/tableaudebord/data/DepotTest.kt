@@ -38,4 +38,29 @@ class DepotTest {
         assertEquals("2026-12-03T06:50+01:00", Depot.lireDateHeure("2026-12-03T05:50:00Z", paris)!!.atZoneSameInstant(paris).toOffsetDateTime().toString())
         assertNull(Depot.lireDateHeure("hier", paris))
     }
+
+    @Test
+    fun nomCourtGardeLExtension() {
+        assertEquals("Facture.pdf", Depot.nomCourt("Facture.pdf"))
+        val long = "Assurance habitation - avis d'echeance et conditions particulieres du contrat 2027 tres long.pdf"
+        val court = Depot.nomCourt(long)
+        assertEquals(80, court.length)
+        assertTrue(court, court.endsWith(".pdf"))
+        assertEquals(80, Depot.nomCourt("x".repeat(120)).length)
+    }
+
+    @Test
+    fun evenementDePlusieursJours() {
+        val auj = java.time.LocalDate.of(2026, 12, 2)
+        fun ev(debut: String, fin: String?) = fr.rbb.tableaudebord.net.EvenementAgenda(
+            "1",
+            start = fr.rbb.tableaudebord.net.MomentAgenda(date = debut),
+            end = fin?.let { fr.rbb.tableaudebord.net.MomentAgenda(date = it) },
+        )
+        assertEquals("2026-12-02", fr.rbb.tableaudebord.ui.jourEvenement(ev("2026-11-28", "2026-12-07"), auj))
+        assertEquals("2026-12-05", fr.rbb.tableaudebord.ui.jourEvenement(ev("2026-12-05", "2026-12-06"), auj))
+        // Fin exclusive : fini hier soir.
+        assertNull(fr.rbb.tableaudebord.ui.jourEvenement(ev("2026-11-28", "2026-12-02"), auj))
+        assertNull(fr.rbb.tableaudebord.ui.jourEvenement(ev("2026-11-28", null), auj))
+    }
 }

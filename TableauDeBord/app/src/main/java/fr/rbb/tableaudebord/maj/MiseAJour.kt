@@ -91,6 +91,8 @@ data class EtatMaj(
     val enCours: String? = null,
     val message: String? = null,
     val verifieeLe: Long = 0L,
+    /** Vérifiée pendant cette ouverture de l'appli, sans version plus récente. */
+    val aJour: Boolean = false,
 )
 
 class MiseAJour(private val context: Context) {
@@ -133,11 +135,12 @@ class MiseAJour(private val context: Context) {
             _etat.value = _etat.value.copy(
                 disponible = maj,
                 verifieeLe = maintenant,
+                aJour = maj == null,
                 message = if (maj == null) "L'appli est à jour (n°$versionActuelle)." else null,
             )
             maj
         } catch (e: Exception) {
-            _etat.value = _etat.value.copy(message = "Vérification impossible : ${e.message ?: "pas de réseau"}")
+            _etat.value = _etat.value.copy(aJour = false, message = "Vérification impossible : ${e.message ?: "pas de réseau"}")
             null
         }
     }

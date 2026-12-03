@@ -59,7 +59,21 @@ object Planning {
     val WEEK_END = listOf(6, 7)
     val TOUS = (1..7).toList()
 
-    fun heure(h: String): LocalTime? = runCatching { LocalTime.parse(h.trim().padStart(5, '0')) }.getOrNull()
+    /** « 7:30 », « 07:30 », « 7h30 », « 7.30 », « 7 30 », « 730 », « 0730 », « 7h » ou « 7 ». */
+    fun heure(h: String): LocalTime? {
+        val t = h.trim().lowercase().replace(Regex("[h.,\\s]+"), ":").trimEnd(':')
+        val m = Regex("(\\d{1,2}):(\\d{2})").matchEntire(t)
+            ?: Regex("(\\d{1,2})(\\d{2})").matchEntire(t)
+            ?: Regex("(\\d{1,2})").matchEntire(t)?.let { return heureMinute(it.groupValues[1], "0") }
+            ?: return null
+        return heureMinute(m.groupValues[1], m.groupValues[2])
+    }
+
+    private fun heureMinute(h: String, m: String): LocalTime? {
+        val hh = h.toIntOrNull() ?: return null
+        val mm = m.toIntOrNull() ?: return null
+        return if (hh in 0..23 && mm in 0..59) LocalTime.of(hh, mm) else null
+    }
 
     /** « Tous les jours à 06:42 », « Jours ouvrés à 12:00 et 18:00 », « Lun., ven. à 12:00 ». */
     fun texte(p: Programme): String {

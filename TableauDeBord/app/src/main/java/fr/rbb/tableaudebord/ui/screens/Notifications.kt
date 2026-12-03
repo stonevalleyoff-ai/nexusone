@@ -64,7 +64,7 @@ fun DialogueNotifications(
                 }
                 Interrupteur(
                     "Résumé du matin (vers 7h20)",
-                    "Tâches en retard et du jour, rendez-vous, échéances de demain, Tempo et conseil de Claude, après le tri de 6h42.",
+                    "Tâches en retard et du jour, rendez-vous, échéances de demain, Tempo et conseil de Claude, après le tri du matin.",
                     r.resume,
                 ) { changer(it, null, null) }
                 HorizontalDivider()

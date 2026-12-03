@@ -143,14 +143,20 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) recevoirPartage(intent)
-        // Rotation de l'écran : on ne redemande pas l'empreinte.
-        deverrouille = savedInstanceState?.getBoolean("deverrouille") ?: false
+        // Rotation de l'écran : on ne redemande pas l'empreinte. Mais si Android a tué l'appli pendant qu'elle était
+        // en arrière-plan, l'état restauré est horodaté : au-delà du délai du verrou, l'empreinte est redemandée.
+        val vuA = savedInstanceState?.getLong("vuA") ?: 0L
+        val ecart = SystemClock.elapsedRealtime() - vuA
+        deverrouille = savedInstanceState?.getBoolean("deverrouille") == true && vuA > 0 && ecart in 0..Config.VERROU_APRES_MS
         premiereSynchroFaite = savedInstanceState?.getBoolean("synchro") ?: false
         // Pas de capture d'écran ni d'aperçu dans les applis récentes.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         setContent {
             TdbTheme {
+                // Page ouverte, dialogue et texte en cours de saisie sont gardés pendant le verrou : après une minute
+                // dans une autre appli, on retrouve l'écran tel qu'on l'avait laissé.
+                val garde = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 if (!deverrouille) {
                     EcranVerrou(this) { surDeverrouillage() }
                 } else {
@@ -161,7 +167,9 @@ class MainActivity : FragmentActivity() {
                             consentement.launch(IntentSenderRequest.Builder(it.intentSender).build())
                         }
                     }
-                    Racine(vm, actualiser = { vm.actualiser(this) })
+                    garde.SaveableStateProvider("racine") {
+                        Racine(vm, actualiser = { vm.actualiser(this) })
+                    }
                 }
             }
         }
@@ -202,9 +210,16 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Retour des réglages Android : l'état « notifications bloquées » est relu.
+        vm.rafraichirReglagesNotifs()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("deverrouille", deverrouille)
+        outState.putLong("vuA", SystemClock.elapsedRealtime())
         outState.putBoolean("synchro", premiereSynchroFaite)
     }
 
@@ -304,18 +319,31 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         )
     }
 
+    // Aller sur un onglet : les pages ouvertes par-dessus (Plus, Suivi…) sont d'abord fermées. Sinon la navigation
+    // les range sous l'onglet du dessous et les rouvre à sa place quand on le redemande.
+    val allerOnglet: (String) -> Unit = { route ->
+        while (nav.currentDestination?.route in TITRES_SOUS_PAGES) {
+            if (!nav.popBackStack()) break
+        }
+        nav.navigate(route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     // Relevés partagés depuis une autre appli : on ouvre Finance → Analyse pour confirmer.
     val relevesAImporter by vmFinance.aImporter.collectAsStateWithLifecycle()
     val relevesRefuses by vmFinance.refuses.collectAsStateWithLifecycle()
     LaunchedEffect(relevesAImporter.isNotEmpty() || relevesRefuses.isNotEmpty()) {
         if ((relevesAImporter.isNotEmpty() || relevesRefuses.isNotEmpty()) && nav.currentDestination?.route != Onglet.Finance.route) {
-            nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+            allerOnglet(Onglet.Finance.route)
         }
     }
     // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
     LaunchedEffect(aDeposer.isNotEmpty()) {
         if (aDeposer.isNotEmpty() && nav.currentDestination?.route != Onglet.Documents.route) {
-            nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
+            allerOnglet(Onglet.Documents.route)
         }
     }
     val snack = remember { SnackbarHostState() }
@@ -388,13 +416,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             )
         },
         bottomBar = {
-            BarreBas(routeCourante, vue.aTraiter.size) { route ->
-                nav.navigate(route) {
-                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
+            BarreBas(routeCourante, vue.aTraiter.size, allerOnglet)
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { marges ->
@@ -411,9 +433,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     choisirVille = { choixVille = true },
                     questions = questions,
                     retoursEnAttente = retoursEnAttente,
-                    versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },
-                    versAgenda = { nav.navigate(Onglet.Agenda.route) { launchSingleTop = true } },
-                    versFinance = { nav.navigate(Onglet.Finance.route) { launchSingleTop = true } },
+                    versTaches = { allerOnglet(Onglet.Taches.route) },
+                    versAgenda = { allerOnglet(Onglet.Agenda.route) },
+                    versFinance = { allerOnglet(Onglet.Finance.route) },
                     ouvrirDocument = { id, titre ->
                         val f = DriveFichier(id, titre, if (titre.endsWith(".pdf", true)) "application/pdf" else "")
                         vm.telecharger(f) { fichier ->
@@ -431,16 +453,16 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     ),
                     versSalaire = {
                         vmFinance.ouvrirSalaire()
-                        nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+                        allerOnglet(Onglet.Finance.route)
                     },
                     versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
-                        nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+                        allerOnglet(Onglet.Finance.route)
                     },
                     versArchives = {
                         vm.afficherArchives(true, fr.rbb.tableaudebord.data.DepotArchives.NOM_A_CLASSER)
-                        nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
+                        allerOnglet(Onglet.Documents.route)
                     },
                     marquerAlerte = vmFinance::marquerAlerte,
                 )
@@ -509,7 +531,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                 fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.AutoAwesome,
                                     "Tris de Claude",
-                                    if (jetons.isNotEmpty() && vm.relaisPret) "Relais prêt : Actualiser lance aussi le tri"
+                                    if (jetons.isNotEmpty() && !reglagesTris && vm.relaisPret) "Relais prêt : Actualiser lance aussi le tri"
                                     else "Adresse et jeton du relais à enregistrer",
                                     teinte = terre,
                                     onClick = { reglagesTris = true },
@@ -537,7 +559,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     Icons.Outlined.SystemUpdate,
                                     "Mises à jour",
                                     etatMaj.disponible?.let { "La version n°${it.numero} est prête à installer" }
-                                        ?: "Version n°${vm.versionActuelle} · à jour",
+                                        ?: ("Version n°${vm.versionActuelle}" + if (etatMaj.aJour) " · à jour" else ""),
                                     teinte = bleu,
                                     etiquette = if (etatMaj.disponible != null) "Nouveau" else null,
                                     onClick = { vm.verifierMaj(); reglageMaj = true },
@@ -553,7 +575,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 val jetonsTris by vm.jetons.collectAsStateWithLifecycle()
                 fr.rbb.tableaudebord.ui.screens.EcranProgrammes(
                     etat = etatProgrammes,
-                    relaisPret = jetonsTris.isNotEmpty() && vm.relaisPret,
+                    relaisPret = jetonsTris.isNotEmpty() && !reglagesTris && vm.relaisPret,
                     prochain = remember(etatProgrammes.programmes) { vm.prochainProgramme() },
                     nouveau = vm::nouveauProgramme,
                     sauver = vm::sauverProgramme,

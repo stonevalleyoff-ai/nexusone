@@ -325,10 +325,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
 
     // ---------- Documents ----------
 
-    fun fichierCache(f: DriveFichier): File {
-        val nomPropre = f.name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(80)
-        return File(File(context.cacheDir, "docs"), "${f.id}_$nomPropre")
-    }
+    fun fichierCache(f: DriveFichier): File = File(File(context.cacheDir, "docs"), "${f.id}_${nomCourt(f.name)}")
 
     suspend fun ouvrirDocument(api: GoogleApi, f: DriveFichier): File {
         val cible = fichierCache(f)
@@ -350,6 +347,17 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             runCatching { OffsetDateTime.parse(date).toInstant() }.getOrNull()?.let { return it.toEpochMilli() > e.le }
             val jourMail = runCatching { LocalDate.parse(date.take(10)) }.getOrNull() ?: return false
             return jourMail.isAfter(Instant.ofEpochMilli(e.le).atZone(zone).toLocalDate())
+        }
+
+        /**
+         * Nom de fichier sûr et court pour le cache, extension gardée : sans elle, « Partager » et « Ouvrir avec »
+         * ne savent plus de quel type de fichier il s'agit.
+         */
+        internal fun nomCourt(nom: String, max: Int = 80): String {
+            val propre = nom.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            if (propre.length <= max) return propre
+            val ext = propre.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 8 && '.' in propre }
+            return if (ext == null) propre.take(max) else propre.dropLast(ext.length + 1).take(max - ext.length - 1) + "." + ext
         }
 
         /** « genere_le » avec ou sans fuseau (sans fuseau : heure du téléphone). */

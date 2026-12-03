@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -317,9 +318,11 @@ private fun DialogueDepot(
     annuler: () -> Unit,
     ajouter: () -> Unit,
 ) {
-    var note by remember { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = annuler,
+        // Un doigt qui touche à côté ne doit pas jeter les fichiers préparés : seul « Annuler » le fait.
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         title = { Text(if (fichiers.size == 1) "Déposer ce fichier ?" else "Déposer ces ${fichiers.size} fichiers ?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

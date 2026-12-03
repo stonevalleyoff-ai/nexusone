@@ -76,6 +76,7 @@ import fr.rbb.tableaudebord.data.ConseilFinance
 import fr.rbb.tableaudebord.data.StatutsAlerte
 import fr.rbb.tableaudebord.ui.dateHeureLisible
 import fr.rbb.tableaudebord.ui.heureLisible
+import fr.rbb.tableaudebord.ui.jourEvenement
 import fr.rbb.tableaudebord.ui.jourLisible
 import fr.rbb.tableaudebord.ui.joursRestants
 import fr.rbb.tableaudebord.ui.ouvrirAgenda
@@ -169,17 +170,18 @@ private fun construireFil(
     // Rendez-vous : l'agenda Google, plus les échéances de Claude qui n'y sont pas encore.
     val idsAgenda = mutableSetOf<String>()
     agenda.orEmpty().forEach { e ->
-        val jour = e.start?.dateHeure?.take(10) ?: e.start?.date
+        // Un événement de plusieurs jours déjà commencé (vacances…) compte pour aujourd'hui.
+        val jour = jourEvenement(e) ?: return@forEach
         val g = groupeDuJour(jour) ?: return@forEach
-        if (joursRestants(jour) ?: -1 < 0) return@forEach
+        val commenceCeJour = jour == (e.start?.dateHeure ?: e.start?.date)?.take(10)
         idsAgenda += e.id
         fil += Entree.Evenement(
             titre = e.summary ?: "(sans titre)",
             jour = jour,
-            heure = heureLisible(e.start?.dateHeure),
+            heure = if (commenceCeJour) heureLisible(e.start?.dateHeure) else null,
             lien = e.htmlLink,
             g = g,
-            tri = e.start?.dateHeure ?: (jour + "T00"),
+            tri = if (commenceCeJour) e.start?.dateHeure ?: (jour + "T00") else jour + "T00",
             cle = "e" + e.id,
         )
     }
@@ -203,7 +205,9 @@ private fun construireFil(
     // À anticiper (suivi administratif) : à sa date limite, sinon aujourd'hui.
     extra.rappels.forEach { r -> fil += Entree.Rappel(r, groupeDuJour(r.date)?.takeIf { it != Groupe.SansDate } ?: Groupe.Aujourdhui) }
 
-    vue.conseils.take(2).forEach { (c, b) -> fil += Entree.Avis(c, b) }
+    // Les réponses à tes questions d'abord (de Claude, les plus récentes en premier), puis deux autres conseils.
+    val (reponses, autres) = vue.conseils.partition { it.first.titre.startsWith("Réponse", ignoreCase = true) }
+    (reponses.reversed().take(3) + autres.take(2)).forEach { (c, b) -> fil += Entree.Avis(c, b) }
 
     return fil.sortedWith(compareBy<Entree>({ it.groupe.ordinal }, { it.rang }, { it.tri }))
 }
@@ -232,7 +236,7 @@ fun EcranAujourdhui(
     versAgenda: () -> Unit = {},
 ) {
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
-    var demander by remember { mutableStateOf(false) }
+    var demander by rememberSaveable { mutableStateOf(false) }
     val sansDate = fil.count { it.groupe == Groupe.SansDate }
 
     Box(Modifier.fillMaxSize()) {
@@ -279,11 +283,13 @@ fun EcranAujourdhui(
                 }
             }
 
-            if (questions.isNotEmpty()) {
+            // Les questions restent 30 jours dans retours.json ; le rappel n'est montré que le jour où on les pose.
+            val recentes = questions.count { System.currentTimeMillis() - it.le < 24 * 3_600_000L }
+            if (recentes > 0) {
                 item(key = "questions") {
                     Text(
-                        "${questions.size} question(s) envoyée(s) à Claude" +
-                            if (retoursEnAttente) ", en attente de connexion." else ". Réponse au prochain tri.",
+                        "$recentes question(s) envoyée(s) à Claude" +
+                            if (retoursEnAttente) ", en attente de connexion." else ". La réponse arrivera en conseil dans le fil.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, top = 16.dp),
@@ -607,7 +613,7 @@ private fun LigneConseil(e: Entree.Avis) {
 @Composable
 private fun DialogueQuestion(fermer: () -> Unit, poser: (String?, String) -> Unit) {
     var texte by rememberSaveable { mutableStateOf("") }
-    var boite by remember { mutableStateOf<String?>(null) }
+    var boite by rememberSaveable { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = fermer,
         title = { Text("Demander à Claude") },
@@ -620,14 +626,17 @@ private fun DialogueQuestion(fermer: () -> Unit, poser: (String?, String) -> Uni
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = boite == null, onClick = { boite = null }, label = { Text("Les deux") })
-                    FilterChip(selected = boite == "gmail", onClick = { boite = "gmail" }, label = { Text("Gmail") })
-                    FilterChip(selected = boite == "laposte", onClick = { boite = "laposte" }, label = { Text("La Poste") })
+                // La boîte La Poste n'existe que dans l'appli de Romain.
+                if (fr.rbb.tableaudebord.Config.PROFIL == "romain") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = boite == null, onClick = { boite = null }, label = { Text("Les deux") })
+                        FilterChip(selected = boite == "gmail", onClick = { boite = "gmail" }, label = { Text("Gmail") })
+                        FilterChip(selected = boite == "laposte", onClick = { boite = "laposte" }, label = { Text("La Poste") })
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "La réponse apparaît dans le fil, en conseil, après le prochain tri.",
+                    "La réponse arrive en conseil dans le fil : en quelques minutes si le relais Claude est prêt, sinon après le prochain tri.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

@@ -37,6 +37,7 @@ import fr.rbb.tableaudebord.ui.MargeEcran
 import fr.rbb.tableaudebord.ui.TitreSection
 import fr.rbb.tableaudebord.ui.ajouterEvenement
 import fr.rbb.tableaudebord.ui.heureLisible
+import fr.rbb.tableaudebord.ui.jourEvenement
 import fr.rbb.tableaudebord.ui.jourLisible
 import fr.rbb.tableaudebord.ui.ouvrirAgenda
 
@@ -56,12 +57,13 @@ fun EcranAgenda(evenements: List<EvenementAgenda>?, echeancesClaude: List<Echean
 
     // En ligne : les 30 prochains jours de Google Agenda. Hors ligne : les échéances des synthèses.
     val lignes: List<LigneAgenda> = evenements?.mapNotNull { ev ->
-        val jour = ev.start?.date ?: ev.start?.dateHeure?.take(10) ?: return@mapNotNull null
+        val jour = jourEvenement(ev) ?: return@mapNotNull null
         val titre = ev.summary ?: "(sans titre)"
+        val commenceCeJour = jour == (ev.start?.date ?: ev.start?.dateHeure)?.take(10)
         LigneAgenda(
             jour = jour,
             titre = titre,
-            heure = heureLisible(ev.start?.dateHeure),
+            heure = if (commenceCeJour) heureLisible(ev.start?.dateHeure) else null,
             lieu = ev.location,
             lien = ev.htmlLink,
             deClaude = ev.id in idsClaude || titre.startsWith("⏰"),

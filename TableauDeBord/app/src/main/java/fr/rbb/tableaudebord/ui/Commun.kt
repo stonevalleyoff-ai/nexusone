@@ -47,6 +47,23 @@ fun jourLisible(iso: String?): String {
 fun heureLisible(isoDateHeure: String?): String? =
     isoDateHeure?.let { runCatching { formatHeure.format(OffsetDateTime.parse(it)) }.getOrNull() }
 
+/**
+ * Jour sous lequel montrer un événement de l'agenda : son premier jour, ou aujourd'hui s'il a commencé avant et
+ * dure encore (vacances, déplacement) ; null s'il est déjà fini.
+ */
+fun jourEvenement(e: fr.rbb.tableaudebord.net.EvenementAgenda, aujourdhui: LocalDate = LocalDate.now()): String? {
+    val debut = (e.start?.date ?: e.start?.dateHeure)?.take(10) ?: return null
+    val jour = aujourdhui.toString()
+    if (debut >= jour) return debut
+    // Fin exclusive : le lendemain du dernier jour pour un événement « journée entière », minuit pour une heure.
+    val dernier = e.end?.date?.let { runCatching { LocalDate.parse(it).minusDays(1) }.getOrNull() }
+        ?: e.end?.dateHeure?.let { d ->
+            runCatching { OffsetDateTime.parse(d).atZoneSameInstant(ZoneId.systemDefault()).minusMinutes(1).toLocalDate() }.getOrNull()
+        }
+        ?: return null
+    return if (!dernier.isBefore(aujourdhui)) jour else null
+}
+
 fun joursRestants(iso: String?): Long? =
     iso?.let { runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(it.take(10))) }.getOrNull() }
 

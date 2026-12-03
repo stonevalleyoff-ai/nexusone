@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,11 +173,11 @@ fun EcranProgrammes(
 @Composable
 private fun DialogueProgramme(p: Programme, existe: Boolean, fermer: () -> Unit, sauver: (Programme) -> Unit, supprimer: () -> Unit) {
     val modele = Modele.de(p.modele)
-    var nom by remember { mutableStateOf(p.nom) }
-    var consigne by remember { mutableStateOf(p.consigne.orEmpty()) }
+    var nom by rememberSaveable { mutableStateOf(p.nom) }
+    var consigne by rememberSaveable { mutableStateOf(p.consigne.orEmpty()) }
     val jours = remember { mutableStateListOf<Int>().apply { addAll(p.jours) } }
     val heures = remember { mutableStateListOf<String>().apply { addAll(p.heures) } }
-    var nouvelleHeure by remember { mutableStateOf("") }
+    var nouvelleHeure by rememberSaveable { mutableStateOf("") }
     val heureValide = Planning.heure(nouvelleHeure) != null
     val valide = nom.isNotBlank() && jours.isNotEmpty() && heures.isNotEmpty() && (modele != Modele.PERSO || consigne.isNotBlank())
 
@@ -226,7 +227,7 @@ private fun DialogueProgramme(p: Programme, existe: Boolean, fermer: () -> Unit,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = nouvelleHeure,
-                        onValueChange = { nouvelleHeure = it.take(5) },
+                        onValueChange = { nouvelleHeure = it.take(6) },
                         label = { Text("HH:MM") },
                         singleLine = true,
                         isError = nouvelleHeure.isNotEmpty() && !heureValide,

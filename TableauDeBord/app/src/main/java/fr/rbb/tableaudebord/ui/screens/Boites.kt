@@ -71,7 +71,7 @@ fun DialogueBoite(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "L'appli relève ta boîte laposte.net (sans rien marquer comme lu) et la dépose dans ton Drive. " +
-                        "Le tri Claude de 6h42 la traite avec Gmail, puis l'appli range les mails dans tes dossiers La Poste.",
+                        "Le tri Claude du matin la traite avec Gmail, puis l'appli range les mails dans tes dossiers La Poste.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
