@@ -322,6 +322,18 @@ internal fun VueMois(e: EtatFinance, mois: String, a: ActionsMois) {
             }
             return@LazyColumn
         }
+        // Mois commencé vide (par erreur) : on peut encore le préparer depuis le précédent tant qu'il n'a aucune ligne.
+        val modeleTardif = e.moisModele(mois)
+        if (modeleTardif != null && e.lignes[mois].isNullOrEmpty() && !archive && !bilan.importe) {
+            item(key = "preparer") {
+                Carte(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ce mois est encore vide.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { a.preparer(mois, modeleTardif) }) { Text("Reprendre ${moisCourt(modeleTardif)}") }
+                    }
+                }
+            }
+        }
 
         item { CarteBilan(bilan, onSalaire = { if (!archive) salaire = true }) }
 
@@ -622,32 +634,47 @@ internal fun VueAnnee(e: EtatFinance, annee: Int, decalerAnnee: (Int) -> Unit = 
             return@LazyColumn
         }
 
+        // Le mois en cours, encore en préparation (montants à saisir), fausserait les moyennes : elles portent sur
+        // les mois archivés ou passés. Salaire et argent de poche : seulement les mois dont le salaire est connu.
+        val enCours = fr.rbb.tableaudebord.data.DepotFinance.moisCourant()
+        fun complets(l: List<BilanMois>) = l.filter { it.archive || it.mois < enCours }.ifEmpty { l }
+        fun moy(l: List<BilanMois>, f: (BilanMois) -> Double) = if (l.isEmpty()) 0.0 else l.sumOf(f) / l.size
+        val cetteAnnee = complets(bilans)
         item {
             val n = bilans.size
-            val salaire = bilans.sumOf { it.salaire ?: 0.0 }
+            val avecSalaire = bilans.filter { it.salaire != null }
+            val salaire = avecSalaire.sumOf { it.salaire ?: 0.0 }
             val prel = bilans.sumOf { it.prelevement }
             val cour = bilans.sumOf { it.courant }
             val ep = bilans.sumOf { it.epargne }
-            val adp = bilans.sumOf { it.argentDePoche ?: 0.0 }
+            val adp = avecSalaire.sumOf { it.argentDePoche ?: 0.0 }
+            val moyAvecSalaire = cetteAnnee.filter { it.salaire != null }
             Carte(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Bilan $annee · $n mois", style = MaterialTheme.typography.titleMedium)
                     HorizontalDivider()
-                    LigneTotal("Salaires", salaire, salaire / n)
-                    LigneTotal("Prélèvements", prel, prel / n)
-                    LigneTotal("Dépenses courantes", cour, cour / n)
-                    LigneTotal("Dépense totale", prel + cour, (prel + cour) / n, gras = true)
-                    LigneTotal("Épargne", ep, ep / n)
-                    LigneTotal("Argent de poche", adp, adp / n, gras = true, couleur = if (adp < 0) Rouge else Vert)
+                    LigneTotal("Salaires", salaire, moy(moyAvecSalaire) { it.salaire ?: 0.0 })
+                    LigneTotal("Prélèvements", prel, moy(cetteAnnee) { it.prelevement })
+                    LigneTotal("Dépenses courantes", cour, moy(cetteAnnee) { it.courant })
+                    LigneTotal("Dépense totale", prel + cour, moy(cetteAnnee) { it.prelevement + it.courant }, gras = true)
+                    LigneTotal("Épargne", ep, moy(cetteAnnee) { it.epargne })
+                    LigneTotal(
+                        "Argent de poche", adp, moy(moyAvecSalaire) { it.argentDePoche ?: 0.0 },
+                        gras = true, couleur = if (adp < 0) Rouge else Vert,
+                    )
                     if (salaire > 0) {
+                        // Mêmes mois au numérateur et au dénominateur : ceux dont le salaire est connu.
+                        val epS = avecSalaire.sumOf { it.epargne }
+                        val depS = avecSalaire.sumOf { it.prelevement + it.courant }
                         Text(
-                            "Taux d'épargne : ${pourcent(ep / salaire)} · dépenses : ${pourcent((prel + cour) / salaire)} du salaire",
+                            "Taux d'épargne : ${pourcent(epS / salaire)} · dépenses : ${pourcent(depS / salaire)} du salaire",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
-                        "Colonne de droite : moyenne par mois.",
+                        "Colonne de droite : moyenne par mois" +
+                            if (cetteAnnee.size < bilans.size) " (sans le mois en cours)." else ".",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -656,17 +683,21 @@ internal fun VueAnnee(e: EtatFinance, annee: Int, decalerAnnee: (Int) -> Unit = 
         }
 
         // Comparaison avec l'année précédente (moyennes mensuelles).
-        val avant = e.bilansAnnee(annee - 1)
+        val avant = complets(e.bilansAnnee(annee - 1))
         if (avant.isNotEmpty()) {
             item {
-                fun moy(l: List<BilanMois>, f: (BilanMois) -> Double) = l.sumOf(f) / l.size
                 Carte(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Par rapport à ${annee - 1} (moyenne mensuelle)", style = MaterialTheme.typography.titleMedium)
-                        Comparaison("Prélèvements", moy(avant) { it.prelevement }, moy(bilans) { it.prelevement })
-                        Comparaison("Dépenses courantes", moy(avant) { it.courant }, moy(bilans) { it.courant })
-                        Comparaison("Épargne", moy(avant) { it.epargne }, moy(bilans) { it.epargne }, hausseBonne = true)
-                        Comparaison("Salaire", moy(avant) { it.salaire ?: 0.0 }, moy(bilans) { it.salaire ?: 0.0 }, hausseBonne = true)
+                        Comparaison("Prélèvements", moy(avant) { it.prelevement }, moy(cetteAnnee) { it.prelevement })
+                        Comparaison("Dépenses courantes", moy(avant) { it.courant }, moy(cetteAnnee) { it.courant })
+                        Comparaison("Épargne", moy(avant) { it.epargne }, moy(cetteAnnee) { it.epargne }, hausseBonne = true)
+                        Comparaison(
+                            "Salaire",
+                            moy(avant.filter { it.salaire != null }) { it.salaire ?: 0.0 },
+                            moy(cetteAnnee.filter { it.salaire != null }) { it.salaire ?: 0.0 },
+                            hausseBonne = true,
+                        )
                     }
                 }
             }
@@ -905,8 +936,23 @@ internal fun VuePrelevements(e: EtatFinance, importEnCours: Boolean = false, imp
             }
         }
         item(key = "import") {
-            TextButton(onClick = importer, enabled = !importEnCours, modifier = Modifier.padding(top = 8.dp)) {
-                Text(if (importEnCours) "Import en cours…" else "Réimporter l'Excel (remplace tout)")
+            var confirmer by remember { mutableStateOf(false) }
+            if (confirmer) {
+                AlertDialog(
+                    onDismissRequest = { confirmer = false },
+                    title = { Text("Réimporter l'Excel ?") },
+                    text = {
+                        Text(
+                            "Les mois présents dans finance-import.json remplaceront ceux de l'appli, avec leurs lignes et " +
+                                "les modifications faites depuis. Les mois saisis seulement dans l'appli sont gardés.",
+                        )
+                    },
+                    confirmButton = { TextButton(onClick = { confirmer = false; importer() }) { Text("Réimporter") } },
+                    dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
+                )
+            }
+            TextButton(onClick = { confirmer = true }, enabled = !importEnCours, modifier = Modifier.padding(top = 8.dp)) {
+                Text(if (importEnCours) "Import en cours…" else "Réimporter l'Excel")
             }
         }
     }
@@ -1097,7 +1143,7 @@ private fun GraphiqueEscalier(s: SuiviPrelevement) {
         drawPath(chemin, c.primary, style = Stroke(width = 2.5.dp.toPx()))
         // Années sur l'axe.
         (debut.year..fin.year).forEach { an ->
-            val m = if (an == debut.year) debut.toString() else "%04d-01".format(an)
+            val m = if (an == debut.year) debut.toString() else String.format(Locale.ROOT, "%04d-01", an)
             val t = mesure.measure(an.toString(), styleAxe)
             val xa = x(m)
             drawLine(c.outlineVariant, Offset(xa, bas), Offset(xa, bas + 3.dp.toPx()))

@@ -117,13 +117,20 @@ class Tempo(context: Context) {
     suspend fun historique(saisons: List<String>): Map<String, Couleur> = withContext(Dispatchers.IO) {
         val enCours = fr.rbb.tableaudebord.data.Linky.saison(java.time.LocalDate.now())
         val resultat = mutableMapOf<String, Couleur>()
+        val format = kotlinx.serialization.builtins.ListSerializer(JourApi.serializer())
         for (s in saisons.distinct()) {
-            val cache = prefs.getString("saison_$s", null).takeIf { s != enCours }
-            val json = cache ?: lire("$BASE/joursTempo?periode%5B%5D=$s").also {
-                if (s != enCours) prefs.edit().putString("saison_$s", it).apply()
+            // Une saison en échec n'empêche pas les autres (celles en cache, notamment).
+            runCatching {
+                val cache = prefs.getString("saison_$s", null).takeIf { s != enCours }
+                    ?.let { c -> runCatching { JsonTdb.decodeFromString(format, c) }.getOrNull() }
+                val jours = cache ?: lire("$BASE/joursTempo?periode%5B%5D=$s").let { json ->
+                    val lus = JsonTdb.decodeFromString(format, json)
+                    // Mis en cache seulement une fois relu, et non vide : une réponse abîmée ne doit pas rester.
+                    if (s != enCours && lus.isNotEmpty()) prefs.edit().putString("saison_$s", json).apply()
+                    lus
+                }
+                jours.forEach { resultat[it.dateJour] = Couleur.de(it.codeJour) }
             }
-            JsonTdb.decodeFromString(kotlinx.serialization.builtins.ListSerializer(JourApi.serializer()), json)
-                .forEach { resultat[it.dateJour] = Couleur.de(it.codeJour) }
         }
         resultat
     }

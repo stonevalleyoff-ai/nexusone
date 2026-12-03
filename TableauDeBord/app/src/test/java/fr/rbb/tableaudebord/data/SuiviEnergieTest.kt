@@ -115,6 +115,82 @@ class SuiviEnergieTest {
     }
 
     @Test
+    fun contratRegleSeulementPourLEcheanceEnCours() {
+        val c = suivi.contrats.first { it.id == "ct-leocare" }
+        // Marqué fait il y a un an (échéance précédente) : de nouveau rappelé.
+        assertFalse(contratRegle(c, setOf(c.id), mapOf(c.id to "2025-12-10")))
+        assertTrue("ct-leocare" in rappels(suivi, setOf(c.id), auj, mapOf(c.id to "2025-12-10")).map { it.id })
+        // Marqué fait pour cette échéance : plus rappelé.
+        assertTrue(contratRegle(c, setOf(c.id), mapOf(c.id to "2026-11-30")))
+        assertFalse("ct-leocare" in rappels(suivi, setOf(c.id), auj, mapOf(c.id to "2026-11-30")).map { it.id })
+        // Sans date connue (ancien marquage) : réglé, comme avant.
+        assertTrue(contratRegle(c, setOf(c.id), emptyMap()))
+        // La notification change avec l'échéance : celle de l'an prochain sera envoyée.
+        assertEquals("ct-leocare@2026-12-17", rappels(suivi, emptySet(), auj).first { it.id == "ct-leocare" }.cleNotif)
+    }
+
+    @Test
+    fun linkyDeuxImportsDuMemeJourSAdditionnent() {
+        fun courbe(vararg fins: String) = Linky.lire(
+            "Horodate;Valeur (W)\n" + fins.joinToString("\n") { "$it;1000" },
+        ).getOrThrow()
+        // Premier import : jusqu'au 1er février 12h ; second : à partir de 12h.
+        val a = Linky.parJourTempo(courbe("2026-02-01T07:00:00+01:00", "2026-02-01T08:00:00+01:00", "2026-02-01T12:00:00+01:00"))
+            .first { it.jour == "2026-02-01" }
+        val b = Linky.parJourTempo(courbe("2026-02-01T13:00:00+01:00", "2026-02-01T14:00:00+01:00", "2026-02-02T05:00:00+01:00"))
+            .first { it.jour == "2026-02-01" }
+        assertFalse(a.complet)
+        val f = Linky.fusionner(a, b)
+        assertEquals(a.hpWh + b.hpWh, f.hpWh, 0.01)
+        assertEquals(a.hcWh + b.hcWh, f.hcWh, 0.01)
+        assertEquals(a.minutes + b.minutes, f.minutes)
+        // Réimport du même fichier : pas de double compte.
+        assertEquals(a, Linky.fusionner(a, a))
+        assertEquals(b, Linky.fusionner(null, b))
+    }
+
+    @Test
+    fun linkyPasVariableEtHeureDOctobre() {
+        // Le pas passe de 60 à 30 min : chaque point garde le sien.
+        val m = Linky.lire(
+            "Horodate;Valeur (W)\n2026-01-10T07:00:00;1000\n2026-01-10T08:00:00;1000\n2026-01-10T09:00:00;1000\n" +
+                "2026-01-10T09:30:00;1000\n2026-01-10T10:00:00;1000\n",
+        ).getOrThrow()
+        assertEquals(listOf(60L, 60L, 60L, 30L, 30L), m.map { it.minutes })
+        assertEquals(500.0, m.last().wh, 0.01)
+        // Une mesure manquante dans une courbe à 30 min : le point suivant reste un intervalle de 30 min.
+        val trou = Linky.lire(
+            "Horodate;Valeur (W)\n2026-01-10T07:00:00;1000\n2026-01-10T07:30:00;1000\n2026-01-10T08:30:00;1000\n" +
+                "2026-01-10T09:00:00;1000\n2026-01-10T09:30:00;1000\n",
+        ).getOrThrow()
+        assertEquals(listOf(30L, 30L, 30L, 30L, 30L), trou.map { it.minutes })
+        // Changement d'heure d'octobre (dimanche 25/10/2026) : l'heure 2h-3h vue deux fois, les deux mesures comptent.
+        val oct = Linky.lire(
+            "Horodate;Valeur (Wh)\n2026-10-25T01:00:00;100\n2026-10-25T02:00:00;100\n2026-10-25T03:00:00;200\n" +
+                "2026-10-25T03:00:00;300\n2026-10-25T04:00:00;100\n",
+        ).getOrThrow()
+        assertEquals(800.0, oct.sumOf { it.wh }, 0.01)
+        // Ailleurs, une ligne répétée ne compte qu'une fois.
+        val double = Linky.lire("Horodate;Valeur (Wh)\n2026-01-10T07:00:00;100\n2026-01-10T08:00:00;100\n2026-01-10T08:00:00;100\n").getOrThrow()
+        assertEquals(200.0, double.sumOf { it.wh }, 0.01)
+    }
+
+    @Test
+    fun bilanIgnoreLesJoursTresPartiels() {
+        val t = Tarifs(aboTempo = 10.0, aboBase = 10.0)
+        val jours = listOf(
+            JourConso("2026-01-31", 1000.0, 0.0),
+            JourConso("2026-02-01", 500.0, 0.0, minutes = 120, de = 0, a = 120), // bord d'import
+        )
+        val b = bilanEnergie(jours, emptyMap(), t)!!
+        assertEquals(1, b.parCouleur.values.sumOf { it.jours })
+        assertEquals("2026-01-31", b.fin)
+        // Un seul mois avec un jour complet : un seul abonnement.
+        assertEquals(1, b.mois.count { it.coutTempo >= 10.0 })
+        assertEquals(1.5, b.totalKwh, 0.001)
+    }
+
+    @Test
     fun consignesDuSuivi() {
         val tri = Consignes.triGmail("TDB123", "PJ456")
         assertTrue(tri.contains("7 ter. Suivi administratif du jour"))

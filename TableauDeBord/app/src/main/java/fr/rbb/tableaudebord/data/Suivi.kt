@@ -107,6 +107,8 @@ data class Resiliation(
     /** Id de la demande faite dans l'appli. */
     val id: String,
     val organisme: String,
+    /** La cible de la demande (id du contrat ou libellé du prélèvement), recopiée par Claude. */
+    val cible: String? = null,
     /** brouillon | impossible */
     val statut: String = "brouillon",
     val destinataire: String? = null,
@@ -158,7 +160,20 @@ data class RappelSuivi(
     val detail: String,
     /** Date de la limite (AAAA-MM-JJ), ou null si c'est déjà le moment. */
     val date: String?,
+    /** Clé de notification : pour un contrat, l'id + l'échéance (l'échéance de l'an prochain sera notifiée aussi). */
+    val cleNotif: String = id,
 )
+
+/**
+ * Un contrat marqué « fait » ou « ignoré » ne l'est que pour son échéance en cours : marqué plus de 31 jours avant
+ * la date limite (donc pour l'échéance d'une année précédente), il est de nouveau rappelé.
+ */
+fun contratRegle(c: Contrat, regles: Set<String>, reglesLe: Map<String, String>): Boolean {
+    if (c.id !in regles) return false
+    val le = reglesLe[c.id]?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return true
+    val limite = c.resiliationAvant?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return true
+    return !le.isBefore(limite.minusDays(31))
+}
 
 private fun jours(aujourdhui: LocalDate, iso: String?): Long? =
     iso?.let { runCatching { ChronoUnit.DAYS.between(aujourdhui, LocalDate.parse(it.take(10))) }.getOrNull() }
@@ -170,10 +185,16 @@ private val euros = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.
  * résiliation possible dans 30 jours, papier à renouveler (date « prévoir » atteinte ou expiration dans 60 jours),
  * ordonnance dans 7 jours, retour de colis dans 3 jours, remboursement en retard, brouillon de résiliation prêt.
  */
-fun rappels(s: SuiviAdmin?, regles: Set<String>, aujourdhui: LocalDate = LocalDate.now()): List<RappelSuivi> {
+fun rappels(
+    s: SuiviAdmin?,
+    regles: Set<String>,
+    aujourdhui: LocalDate = LocalDate.now(),
+    /** id → date (AAAA-MM-JJ) où l'élément a été marqué ; sert aux contrats, qui reviennent chaque année. */
+    reglesLe: Map<String, String> = emptyMap(),
+): List<RappelSuivi> {
     if (s == null) return emptyList()
     val r = mutableListOf<RappelSuivi>()
-    s.contrats.filter { it.statut == "actif" && it.id !in regles }.forEach { c ->
+    s.contrats.filter { it.statut == "actif" && !contratRegle(it, regles, reglesLe) }.forEach { c ->
         val n = jours(aujourdhui, c.resiliationAvant)
         if (n != null && n in 0..30) {
             r += RappelSuivi(
@@ -185,6 +206,7 @@ fun rappels(s: SuiviAdmin?, regles: Set<String>, aujourdhui: LocalDate = LocalDa
                     c.hausse?.nouveau?.let { "en hausse" },
                 ).joinToString(" · "),
                 c.resiliationAvant,
+                cleNotif = c.id + "@" + c.resiliationAvant,
             )
         }
     }
@@ -263,7 +285,9 @@ data class EtatSuiviVue(
 ) {
     /** Ids marqués faits ou ignorés dans l'appli. */
     val regles: Set<String> get() = demandes.etats.map { it.id }.toSet()
-    val rappels: List<RappelSuivi> get() = rappels(suivi, regles)
+    val reglesLe: Map<String, String> get() = demandes.etats.associate { it.id to it.le }
+    val rappels: List<RappelSuivi> get() = rappels(suivi, regles, reglesLe = reglesLe)
+    fun contratRegle(c: Contrat): Boolean = contratRegle(c, regles, reglesLe)
     fun demandeEnCours(cible: String): DemandeResiliation? = demandes.resiliations.firstOrNull { it.cible == cible }
 }
 
@@ -359,12 +383,12 @@ class DepotSuivi(context: Context, private val coffre: Coffre) {
 
     fun nonNotifies(): List<RappelSuivi> {
         val deja = prefs.getStringSet(CLE_NOTIFIES, emptySet()).orEmpty()
-        return _etat.value.rappels.filter { it.id !in deja }
+        return _etat.value.rappels.filter { it.cleNotif !in deja }
     }
 
     fun marquerNotifies(r: List<RappelSuivi>) {
         val deja = prefs.getStringSet(CLE_NOTIFIES, emptySet()).orEmpty()
-        prefs.edit().putStringSet(CLE_NOTIFIES, deja + r.map { it.id }).apply()
+        prefs.edit().putStringSet(CLE_NOTIFIES, deja + r.map { it.cleNotif }).apply()
     }
 
     companion object {

@@ -75,7 +75,18 @@ fun VueEnergie(
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(importer) }
     var tarifs by remember { mutableStateOf(false) }
     if (tarifs) DialogueTarifs(etat.tarifs, fermer = { tarifs = false }, valider = { changerTarifs(it); tarifs = false })
-    LaunchedEffect(etat.jours.size) { if (etat.jours.isNotEmpty() && etat.bilan == null) recalculer() }
+    // Calcul à l'ouverture, et nouvel essai tant que des couleurs Tempo manquaient (réseau absent la fois d'avant).
+    LaunchedEffect(etat.jours.size) { if (etat.jours.isNotEmpty() && (etat.bilan == null || etat.message != null)) recalculer() }
+    var confirmerEffacement by remember { mutableStateOf(false) }
+    if (confirmerEffacement) {
+        AlertDialog(
+            onDismissRequest = { confirmerEffacement = false },
+            title = { Text("Effacer les relevés Linky ?") },
+            text = { Text("Les ${etat.jours.size} jours importés seront retirés du téléphone. Il faudra réimporter les fichiers d'Enedis.") },
+            confirmButton = { TextButton(onClick = { confirmerEffacement = false; effacer() }) { Text("Effacer") } },
+            dismissButton = { TextButton(onClick = { confirmerEffacement = false }) { Text("Annuler") } },
+        )
+    }
 
     LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val b = etat.bilan
@@ -222,7 +233,7 @@ fun VueEnergie(
                     )
                     Row {
                         TextButton(onClick = { tarifs = true }) { Text("Tarifs…") }
-                        if (etat.jours.isNotEmpty()) TextButton(onClick = effacer) { Text("Effacer les données") }
+                        if (etat.jours.isNotEmpty()) TextButton(onClick = { confirmerEffacement = true }) { Text("Effacer les données") }
                     }
                 }
             }

@@ -26,7 +26,19 @@ data class Mesure(val debut: LocalDateTime, val minutes: Long, val wh: Double)
 
 /** Consommation d'un jour Tempo (de 6h à 6h le lendemain). [estime] : pas de détail horaire, HP/HC estimés. */
 @Serializable
-data class JourConso(val jour: String, val hpWh: Double, val hcWh: Double, val estime: Boolean = false)
+data class JourConso(
+    val jour: String,
+    val hpWh: Double,
+    val hcWh: Double,
+    val estime: Boolean = false,
+    /** Minutes mesurées de ce jour Tempo, et leur plage (minutes depuis 6h, fin exclue) : un import peut n'en couvrir qu'une partie. */
+    val minutes: Int = 24 * 60,
+    val de: Int = 0,
+    val a: Int = 24 * 60,
+) {
+    /** Jour presque complet : compté comme un jour (moyennes) et pour l'abonnement du mois. */
+    val complet: Boolean get() = minutes >= 12 * 60
+}
 
 object Linky {
     private val iso = Regex("""^\s*"?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)"?\s*[;,\t]\s*"?(-?[\d ]+(?:[.,]\d+)?)"?""")
@@ -60,31 +72,56 @@ object Linky {
                     val d = runCatching { LocalDateTime.parse(m.groupValues[1] + " " + m.groupValues[2].ifEmpty { "00:00" }, formatFr) }.getOrNull()
                     d?.let { dd -> nombre(m.groupValues[3])?.let { dd to it } }
                 }
-        }.sortedBy { it.first }.distinctBy { it.first }
+        }.sortedBy { it.first }.let(::sansDoublons)
         require(points.size >= 2) { "aucune mesure reconnue dans ce fichier" }
         val pas = points.zipWithNext { a, b -> Duration.between(a.first, b.first).toMinutes() }.groupingBy { it }.eachCount()
             .maxByOrNull { it.value }!!.key
         require(pas > 0) { "dates incohérentes" }
         if (pas < 24 * 60) {
-            // Courbe : l'horodate est la fin de l'intervalle.
-            points.map { (fin, v) ->
+            // Courbe : l'horodate est la fin de l'intervalle. Un export peut changer de pas (60 puis 30 min) : un point
+            // prend l'écart avec le précédent quand cet écart se répète (vrai changement de pas) ; un écart isolé (mesure
+            // manquante, trou) ne vaut pas allongement de l'intervalle : pas le plus courant.
+            val ecarts = points.zipWithNext { a, b -> Duration.between(a.first, b.first).toMinutes() }
+            fun ecart(i: Int): Long? = when {
+                i == 0 -> ecarts.firstOrNull()
+                else -> ecarts.getOrNull(i - 1)
+            }
+            points.mapIndexed { i, (fin, v) ->
+                val g = ecart(i)
+                val repete = g != null && (g == ecart(i - 1).takeIf { i > 0 } || g == ecart(i + 1))
+                val p = if (g != null && g in PAS_POSSIBLES && repete) g else pas
                 val e = when {
                     kwh -> v * 1000
                     wh -> v
-                    kw -> v * 1000 * pas / 60.0
-                    else -> v * pas / 60.0
+                    kw -> v * 1000 * p / 60.0
+                    else -> v * p / 60.0
                 }
-                Mesure(fin.minusMinutes(pas), pas, e)
+                Mesure(fin.minusMinutes(p), p, e)
             }
         } else {
             points.map { (d, v) -> Mesure(d.toLocalDate().atStartOfDay(), 24 * 60, if (kwh) v * 1000 else v) }
         }
     }
 
+    private val PAS_POSSIBLES = setOf(5L, 10L, 15L, 30L, 60L)
+
+    /**
+     * Horodates en double : au changement d'heure d'octobre, l'heure 2h-3h existe deux fois (ses deux mesures
+     * s'additionnent) ; ailleurs, une ligne répétée n'est gardée qu'une fois.
+     */
+    private fun sansDoublons(points: List<Pair<LocalDateTime, Double>>): List<Pair<LocalDateTime, Double>> =
+        points.groupBy { it.first }.map { (d, l) ->
+            val heureRepetee = d.monthValue == 10 && d.dayOfWeek == java.time.DayOfWeek.SUNDAY && d.dayOfMonth >= 25 &&
+                (d.hour == 2 || (d.hour == 3 && d.minute == 0))
+            if (l.size == 2 && heureRepetee) d to l.sumOf { it.second } else l.first()
+        }
+
     /** Heures creuses Tempo : 22h-6h. Le jour Tempo va de 6h à 6h le lendemain. */
     fun parJourTempo(mesures: List<Mesure>, partHcEstimee: Double = 0.30): List<JourConso> {
         val jours = linkedMapOf<String, DoubleArray>()
         val estimes = mutableSetOf<String>()
+        // Minutes couvertes, début et fin de la plage couverte (minutes depuis 6h).
+        val couverture = mutableMapOf<String, LongArray>()
         mesures.forEach { m ->
             if (m.minutes >= 24 * 60) {
                 val j = m.debut.toLocalDate().toString()
@@ -92,13 +129,39 @@ object Linky {
                 a[0] += m.wh * (1 - partHcEstimee)
                 a[1] += m.wh * partHcEstimee
                 estimes += j
+                couverture[j] = longArrayOf(24 * 60L, 0, 24 * 60L)
             } else {
-                val j = m.debut.minusHours(6).toLocalDate().toString()
+                val debutJour = m.debut.minusHours(6).toLocalDate()
+                val j = debutJour.toString()
                 val a = jours.getOrPut(j) { DoubleArray(2) }
                 if (m.debut.hour in 6..21) a[0] += m.wh else a[1] += m.wh
+                val de = Duration.between(debutJour.atTime(6, 0), m.debut).toMinutes()
+                val c = couverture.getOrPut(j) { longArrayOf(0, Long.MAX_VALUE, 0) }
+                c[0] += m.minutes
+                c[1] = minOf(c[1], de)
+                c[2] = maxOf(c[2], de + m.minutes)
             }
         }
-        return jours.map { (j, a) -> JourConso(j, a[0], a[1], j in estimes) }.sortedBy { it.jour }
+        return jours.map { (j, a) ->
+            val c = couverture[j] ?: longArrayOf(24 * 60L, 0, 24 * 60L)
+            JourConso(j, a[0], a[1], j in estimes, c[0].coerceAtMost(24 * 60L).toInt(), c[1].coerceIn(0, 24 * 60L).toInt(), c[2].coerceIn(0, 24 * 60L).toInt())
+        }.sortedBy { it.jour }
+    }
+
+    /**
+     * Un même jour Tempo vu par deux imports (fin de janvier puis début de février) : deux morceaux qui ne se
+     * recouvrent pas s'additionnent ; sinon on garde le mieux couvert (réimport du même fichier).
+     */
+    fun fusionner(ancien: JourConso?, nouveau: JourConso): JourConso = when {
+        ancien == null -> nouveau
+        !ancien.estime && !nouveau.estime && (ancien.a <= nouveau.de || nouveau.a <= ancien.de) &&
+            ancien.minutes + nouveau.minutes <= 24 * 60 ->
+            JourConso(
+                nouveau.jour, ancien.hpWh + nouveau.hpWh, ancien.hcWh + nouveau.hcWh, false,
+                ancien.minutes + nouveau.minutes, minOf(ancien.de, nouveau.de), maxOf(ancien.a, nouveau.a),
+            )
+        nouveau.minutes >= ancien.minutes -> nouveau
+        else -> ancien
     }
 
     /** Saison Tempo (septembre → août) d'un jour : « 2025-2026 ». */
@@ -166,13 +229,16 @@ fun bilanEnergie(jours: List<JourConso>, couleurs: Map<String, Couleur>, t: Tari
         val hc = j.hcWh / 1000
         val cout = hp * t.prix(c, true) + hc * t.prix(c, false)
         val prev = parCouleur[c] ?: ConsoCouleur()
-        parCouleur[c] = ConsoCouleur(prev.jours + 1, prev.hpKwh + hp, prev.hcKwh + hc, prev.cout + cout)
-        val m = mois.getOrPut(j.jour.take(7)) { DoubleArray(3) }
+        // Un jour très partiel (bord d'un import) n'est pas compté comme un jour : ses kWh, si.
+        parCouleur[c] = ConsoCouleur(prev.jours + if (j.complet) 1 else 0, prev.hpKwh + hp, prev.hcKwh + hc, prev.cout + cout)
+        val m = mois.getOrPut(j.jour.take(7)) { DoubleArray(4) }
         m[0] += hp + hc
         m[1] += cout
         m[2] += (hp + hc) * t.base
+        if (j.complet) m[3] = 1.0
     }
-    val nbMois = mois.size
+    // Abonnement : seulement pour les mois qui ont au moins un jour (presque) complet.
+    val nbMois = mois.values.count { it[3] > 0 }
     val coutTempo = parCouleur.values.sumOf { it.cout } + t.aboTempo * nbMois
     val coutBase = mois.values.sumOf { it[2] } + t.aboBase * nbMois
     val total = parCouleur.values.sumOf { it.kwh }.takeIf { it > 0 } ?: 1.0
@@ -195,12 +261,12 @@ fun bilanEnergie(jours: List<JourConso>, couleurs: Map<String, Couleur>, t: Tari
     }
     if (jours.any { it.estime }) conseils += "Une partie du fichier est journalière : heures pleines et creuses sont estimées (70 % / 30 %). Active la courbe de charge sur le site d'Enedis pour un calcul exact."
     return BilanEnergie(
-        debut = jours.first().jour,
-        fin = jours.last().jour,
+        debut = (jours.firstOrNull { it.complet } ?: jours.first()).jour,
+        fin = (jours.lastOrNull { it.complet } ?: jours.last()).jour,
         parCouleur = parCouleur,
         coutTempo = coutTempo,
         coutBase = coutBase,
-        mois = mois.map { (m, a) -> MoisEnergie(m, a[0], a[1] + t.aboTempo, a[2] + t.aboBase) },
+        mois = mois.map { (m, a) -> MoisEnergie(m, a[0], a[1] + t.aboTempo * a[3], a[2] + t.aboBase * a[3]) },
         joursSansCouleur = sansCouleur,
         estime = jours.any { it.estime },
         conseils = conseils,
@@ -250,7 +316,9 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
     suspend fun importer(texte: String): String = withContext(Dispatchers.IO) {
         val mesures = Linky.lire(texte).getOrElse { return@withContext "Fichier Linky illisible : ${it.message}" }
         val nouveaux = Linky.parJourTempo(mesures)
-        val jours = (_etat.value.jours.associateBy { it.jour } + nouveaux.associateBy { it.jour }).values.sortedBy { it.jour }
+        val tous = _etat.value.jours.associateBy { it.jour }.toMutableMap()
+        nouveaux.forEach { n -> tous[n.jour] = Linky.fusionner(tous[n.jour], n) }
+        val jours = tous.values.sortedBy { it.jour }
         fichier.writeText(JsonTdb.encodeToString(ListSerializer(JourConso.serializer()), jours))
         _etat.value = _etat.value.copy(jours = jours)
         recalculer()
@@ -273,11 +341,13 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
         if (jours.isEmpty()) return
         _etat.value = _etat.value.copy(chargement = true)
         val saisons = jours.map { Linky.saison(LocalDate.parse(it.jour)) }.distinct()
-        couleurs = runCatching { tempo.historique(saisons) }.getOrDefault(couleurs)
+        couleurs = couleurs + runCatching { tempo.historique(saisons) }.getOrDefault(emptyMap())
+        val bilan = bilanEnergie(jours, couleurs, _etat.value.tarifs)
+        val sans = bilan?.joursSansCouleur ?: 0
         _etat.value = _etat.value.copy(
             chargement = false,
-            bilan = bilanEnergie(jours, couleurs, _etat.value.tarifs),
-            message = if (couleurs.isEmpty()) "Couleurs Tempo indisponibles (pas d'Internet ?) : jours comptés en bleu." else null,
+            bilan = bilan,
+            message = if (sans > 0) "$sans jour(s) sans couleur Tempo connue (pas d'Internet ?) : comptés en bleu. Nouvel essai à la prochaine ouverture." else null,
         )
     }
 

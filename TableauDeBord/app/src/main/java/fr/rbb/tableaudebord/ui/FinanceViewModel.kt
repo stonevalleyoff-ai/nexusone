@@ -101,8 +101,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _import.value = true
         viewModelScope.launch {
             _message.value = try {
-                val n = depot.importerDepuisDrive(app.api)
-                "Excel importé : $n lignes."
+                val r = depot.importerDepuisDrive(app.api)
+                "Excel importé : ${r.mois} mois, ${r.lignes} lignes." +
+                    if (r.ignorees > 0) " ${r.ignorees} ligne(s) au type inconnu ignorée(s) (attendu : prelevement, courant ou epargne)." else ""
             } catch (e: JetonInvalide) {
                 app.auth.oublierJeton()
                 "Connexion Google expirée : touche Actualiser, puis réessaie."
@@ -268,6 +269,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun demanderResiliation(cible: String, organisme: String, motif: String?) {
         app.suivi.demanderResiliation(cible, organisme, motif)
         _message.value = "Demande enregistrée : Claude préparera la lettre en brouillon Gmail au prochain tri."
+        // Envoyée tout de suite dans demandes.json (comme depuis l'écran Suivi), pas seulement à la prochaine synchro.
+        if (app.auth.jeton != null) viewModelScope.launch { runCatching { app.suivi.synchroniser(app.api) } }
     }
 
     companion object {

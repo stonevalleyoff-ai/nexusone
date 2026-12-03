@@ -93,7 +93,10 @@ fun EcranSuivi(
             item { Titre("Contrats (${s.contrats.count { it.statut == "actif" }})") }
             itemsSurs(s.contrats.sortedBy { it.resiliationAvant ?: it.dateEcheance ?: "9999" }, cle = { "c" + it.id }) { c ->
                 val demande = etat.demandeEnCours(c.id)
-                val faite = s.resiliations.firstOrNull { it.organisme.equals(c.organisme, true) }
+                // Lettre rattachée au contrat par sa cible ; à défaut (ancien format), par l'organisme.
+                val faite = s.resiliations.firstOrNull { it.cible == c.id }
+                    ?: s.resiliations.firstOrNull { it.cible == null && it.organisme.equals(c.organisme, true) }
+                val regle = etat.contratRegle(c)
                 Ligne(
                     titre = c.objet ?: c.organisme,
                     lignes = listOfNotNull(
@@ -105,14 +108,20 @@ fun EcranSuivi(
                         if (c.statut != "actif") "Statut : ${c.statut}" else null,
                     ),
                     alerte = c.hausse != null,
-                    regle = c.id in regles,
+                    regle = regle,
                 ) {
                     when {
                         c.statut != "actif" -> {}
+                        regle -> TextButton(onClick = { marquer(c.id, null) }) { Text("Remettre") }
                         demande != null -> {
                             Text("Lettre demandée, préparée au prochain tri", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                             TextButton(onClick = { annulerDemande(demande) }) { Text("Annuler") }
                         }
+                        faite?.statut == "impossible" -> Text(
+                            "Pas de lettre possible : résiliation à faire toi-même" + (faite.note?.let { " ($it)" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                        )
                         faite != null -> TextButton(onClick = { ouvrirBrouillonsGmail(contexte) }) { Text("Voir le brouillon") }
                         else -> TextButton(onClick = { aResilier = c.id to c.organisme }) { Text("Préparer la résiliation") }
                     }

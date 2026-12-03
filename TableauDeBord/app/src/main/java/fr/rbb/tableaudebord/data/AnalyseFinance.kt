@@ -374,7 +374,7 @@ object Releves {
         Regex("(20\\d\\d)[-_. ]?(0[1-9]|1[0-2])(?!\\d)").find(s)?.let { return "${it.groupValues[1]}-${it.groupValues[2]}" }
         Regex("(?<!\\d)(0[1-9]|1[0-2])[-_. ](20\\d\\d)").find(s)?.let { return "${it.groupValues[2]}-${it.groupValues[1]}" }
         MOIS.forEachIndexed { i, m ->
-            Regex("$m[-_. ]?(20\\d\\d)").find(s)?.let { return "${it.groupValues[1]}-" + "%02d".format(i + 1) }
+            Regex("$m[-_. ]?(20\\d\\d)").find(s)?.let { return "${it.groupValues[1]}-" + String.format(java.util.Locale.ROOT, "%02d", i + 1) }
         }
         return YearMonth.from(aujourdhui).minusMonths(1).toString()
     }

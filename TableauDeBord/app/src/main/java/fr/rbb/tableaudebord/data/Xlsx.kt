@@ -183,7 +183,7 @@ object Xlsx {
         if (n == null || n <= 0.0 || n >= 1.0) return null
         if (suite.none { it.replace(',', '.').replace(" ", "").toDoubleOrNull() != null }) return null
         val s = (n * 86_400).roundToLong()
-        return "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
+        return String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
     }
 
     private val heure = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")

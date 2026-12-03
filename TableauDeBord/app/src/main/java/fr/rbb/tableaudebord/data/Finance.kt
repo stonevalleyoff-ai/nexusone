@@ -107,10 +107,28 @@ interface FinanceDao {
     @Query("DELETE FROM mois_finance")
     suspend fun viderMois()
 
+    @Query("DELETE FROM ligne_finance WHERE mois IN (:mois)")
+    suspend fun viderLignesDe(mois: List<String>)
+
+    @Query("DELETE FROM mois_finance WHERE mois IN (:mois)")
+    suspend fun viderMoisDe(mois: List<String>)
+
     @Transaction
     suspend fun remplacerTout(mois: List<MoisFinance>, lignes: List<LigneFinance>) {
         viderLignes()
         viderMois()
+        enregistrerTousMois(mois)
+        ajouterTout(lignes)
+    }
+
+    /** Remplace seulement les mois présents dans l'import : ceux saisis uniquement dans l'appli sont gardés. */
+    @Transaction
+    suspend fun remplacerMois(mois: List<MoisFinance>, lignes: List<LigneFinance>) {
+        val cles = mois.map { it.mois }.distinct()
+        cles.chunked(500).forEach {
+            viderLignesDe(it)
+            viderMoisDe(it)
+        }
         enregistrerTousMois(mois)
         ajouterTout(lignes)
     }
@@ -254,7 +272,7 @@ data class EtatFinance(
     }
 
     fun bilansAnnee(an: Int): List<BilanMois> =
-        (1..12).mapNotNull { bilan("%04d-%02d".format(an, it)) }
+        (1..12).mapNotNull { bilan(String.format(java.util.Locale.ROOT, "%04d-%02d", an, it)) }
 
     /** Les prélèvements suivis, du plus récent au plus ancien, puis par nom. */
     val prelevements: List<SuiviPrelevement>
@@ -265,8 +283,9 @@ data class EtatFinance(
                 .forEach { groupes.getOrPut(SuiviPrelevement.cleDe(it.categorie, it.organisme)) { mutableListOf() } += it }
             return groupes.values.map { ls ->
                 val dernier = ls.last()
-                // Un seul montant par mois (le plus élevé si la ligne est en double).
-                val points = ls.groupBy { it.mois }.toSortedMap().map { (m, l) -> m to l.maxOf { it.montant ?: 0.0 } }
+                // Un montant par mois : deux lignes de même catégorie et organisme (deux contrats) s'additionnent,
+                // comme dans le total du mois.
+                val points = ls.groupBy { it.mois }.toSortedMap().map { (m, l) -> m to l.sumOf { it.montant ?: 0.0 } }
                 SuiviPrelevement(dernier.categorie, dernier.organisme, points)
             }.sortedWith(compareByDescending<SuiviPrelevement> { it.dernier.first }.thenBy { it.nom.lowercase() })
         }
@@ -298,7 +317,8 @@ class DepotFinance(private val dao: FinanceDao) {
 
     suspend fun definirSalaire(mois: String, salaire: Double?) {
         val m = dao.unMois(mois) ?: MoisFinance(mois)
-        dao.enregistrerMois(m.copy(salaire = salaire))
+        // Comme toute modification : le bilan repris de l'Excel laisse la place au calcul (argent de poche compris).
+        dao.enregistrerMois((if (m.aUnResume) m.sansResume() else m).copy(salaire = salaire))
     }
 
     suspend fun enregistrerLigne(l: LigneFinance) {
@@ -327,8 +347,9 @@ class DepotFinance(private val dao: FinanceDao) {
      */
     suspend fun preparer(mois: String, modele: String?) {
         if (dao.lignesDuMois(mois).isNotEmpty()) return
-        val salaire = modele?.let { dao.unMois(it)?.salaire }
-        dao.enregistrerMois(MoisFinance(mois, salaire = salaire))
+        val existant = dao.unMois(mois)
+        val salaire = existant?.salaire ?: modele?.let { dao.unMois(it)?.salaire }
+        dao.enregistrerMois((existant ?: MoisFinance(mois)).copy(salaire = salaire))
         if (modele == null) return
         val copie = dao.lignesDuMois(modele).map {
             it.copy(
@@ -340,8 +361,11 @@ class DepotFinance(private val dao: FinanceDao) {
         dao.ajouterTout(copie)
     }
 
-    /** Importe le fichier finance-import.json du dossier Drive « Tableau de bord » (remplace tout). */
-    suspend fun importerDepuisDrive(api: GoogleApi): Int {
+    /**
+     * Importe le fichier finance-import.json du dossier Drive « Tableau de bord » : les mois présents dans le
+     * fichier remplacent ceux de l'appli, les autres sont gardés.
+     */
+    suspend fun importerDepuisDrive(api: GoogleApi): ResultatImport {
         val fichier = api.listerDrive(
             "'${Config.DOSSIER_TABLEAU_DE_BORD}' in parents and name = '${Config.FICHIER_IMPORT_FINANCE}' and trashed = false",
             "modifiedTime desc",
@@ -349,6 +373,13 @@ class DepotFinance(private val dao: FinanceDao) {
             "Fichier ${Config.FICHIER_IMPORT_FINANCE} introuvable dans le dossier Drive « Tableau de bord ».",
         )
         val donnees = JsonTdb.decodeFromString(ImportFinance.serializer(), api.telechargerTexte(fichier.id))
+        // Un mois mal écrit ferait planter les onglets Année et Prélèvements à chaque ouverture : refusé d'emblée.
+        val moisValide = Regex("\\d{4}-(0[1-9]|1[0-2])")
+        val invalides = donnees.mois.map { it.mois }.filterNot { moisValide.matches(it) }
+        require(invalides.isEmpty()) {
+            "Mois illisible(s) dans ${Config.FICHIER_IMPORT_FINANCE} : " + invalides.take(3).joinToString { "« $it »" } +
+                " (format attendu AAAA-MM). Rien n'a été remplacé."
+        }
         val mois = donnees.mois.map { m ->
             MoisFinance(
                 mois = m.mois,
@@ -361,12 +392,21 @@ class DepotFinance(private val dao: FinanceDao) {
             )
         }
         val lignes = donnees.mois.flatMap { m ->
-            m.lignes.filter { it.type in TypeLigne.TOUS }.mapIndexed { i, l ->
-                LigneFinance(0, m.mois, l.type, l.categorie, l.organisme, l.montant, l.banque, i)
+            m.lignes.mapNotNull { l -> typeLigne(l.type)?.let { l to it } }.mapIndexed { i, (l, type) ->
+                LigneFinance(0, m.mois, type, l.categorie, l.organisme, l.montant, l.banque, i)
             }
         }
-        dao.remplacerTout(mois, lignes)
-        return lignes.size
+        val ignorees = donnees.mois.sumOf { m -> m.lignes.count { typeLigne(it.type) == null } }
+        dao.remplacerMois(mois, lignes)
+        return ResultatImport(mois.size, lignes.size, ignorees)
+    }
+
+    data class ResultatImport(val mois: Int, val lignes: Int, val ignorees: Int)
+
+    /** « prelevement », « Prélèvement », « PRELEVEMENT »… → le type de ligne ; null si inconnu. */
+    private fun typeLigne(t: String): String? {
+        val simple = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        return TypeLigne.TOUS.firstOrNull { it == simple || it + "s" == simple }
     }
 
     companion object {
