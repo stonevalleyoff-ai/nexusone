@@ -2,8 +2,8 @@
 
 Appli Android personnelle qui affiche ce que Claude tire chaque matin de tes boîtes mail : tâches, échéances, documents et conseils.
 
-- Les données viennent du dossier Google Drive « Tableau de bord », écrit par les tris planifiés de Claude (Gmail à 6h42, laposte.net à 6h40).
-- L'appli ne lit jamais tes mails. Elle demande seulement : lecture de Drive, écriture de ses propres fichiers dans Drive (retours.json), lecture de l'agenda.
+- Les données viennent du dossier Google Drive « Tableau de bord », écrit par Claude : l'appli lance elle-même ses tâches (tri du matin, archivage, analyses) aux heures choisies (voir « Tâches planifiées dans l'appli »).
+- L'appli ne lit pas tes mails Gmail : c'est Claude qui les trie. Seule la boîte laposte.net, si tu la configures, est relevée par le téléphone (voir plus bas). Côté Google, l'appli demande : lecture de Drive, écriture de ses propres fichiers dans Drive (retours, demandes, dépôts, corrections), lecture de l'agenda.
 - Tout reste sur le téléphone, dans une base chiffrée (SQLCipher) dont la clé est dans le coffre Android. Verrou par empreinte ou code. Pas de serveur, pas de statistiques.
 
 ## Mise en route (une seule fois, environ 30 minutes)
@@ -36,23 +36,10 @@ Copie la ligne `SHA1: AA:BB:...`.
 
 En mode Test, Google peut redemander ton accord environ une fois par semaine : l'appli affiche alors l'écran de connexion Google, il suffit de valider.
 
-### 3. Dépôt GitHub privé
+### 3. Dépôt GitHub
 
-1. Crée un dépôt **privé** `tableau-de-bord` sur GitHub.
-2. Envoie-y ce dossier (avec GitHub Desktop, ou en ligne de commande) :
-
-```powershell
-cd <dossier TableauDeBord>
-git init
-git add .
-git commit -m "Première version"
-git branch -M main
-git remote add origin https://github.com/<ton-compte>/tableau-de-bord.git
-git push -u origin main
-```
-
-Le fichier `tdb.jks` n'est jamais envoyé (il est dans `.gitignore`).
-
+1. Le code vit dans le sous-dossier `TableauDeBord/` du dépôt `nexusone`. Ce dépôt est **public** : jamais de mot de passe, de jeton ni de donnée personnelle dans le code ou les tests (exemples inventés seulement).
+2. Le fichier `tdb.jks` n'est jamais envoyé (il est dans `.gitignore`).
 3. Dans le dépôt : **Settings → Secrets and variables → Actions → New repository secret**, crée 4 secrets :
 
 | Secret | Valeur |
@@ -70,8 +57,8 @@ Le fichier `tdb.jks` n'est jamais envoyé (il est dans `.gitignore`).
 
 ### 4. Compiler et installer
 
-- Onglet **Actions** du dépôt → **Build APK** → **Run workflow** (ou tout simplement un nouveau `git push`).
-- Quand c'est vert, ouvre le run, télécharge l'artefact `TableauDeBord-N`, décompresse-le et envoie l'APK sur ton téléphone.
+- Onglet **Actions** du dépôt → **Build APK Tableau de bord** → **Run workflow** (ou tout simplement un nouveau `git push`).
+- Quand c'est vert, télécharge `app-romain-release.apk` dans la dernière Release `tdb-N` (lien direct dans « Mise à jour automatique » plus bas) ; l'artefact `TableauDeBord-N` du run contient les mêmes APK.
 - Ouvre l'APK sur le téléphone et autorise l'installation depuis cette source.
 
 Au premier lancement : empreinte, puis écran Google pour autoriser Drive et l'agenda.
@@ -103,7 +90,7 @@ Dessine chaque écran, en clair et en sombre, avec des données inventées (`app
 | `synthese-laposte-AAAA-MM-JJ.json` | tri laposte.net de Claude | l'appli (le plus récent) |
 | `retours.json` | l'appli | Claude, au tri suivant |
 
-Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Les questions posées dans l'onglet Conseils y sont aussi ; Claude y répond dans les conseils du lendemain.
+Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Une question posée avec « Demander à Claude » part tout de suite au relais s'il est configuré ; sinon (ou si l'envoi échoue) elle attend dans `retours.json` et Claude y répond dans les conseils du tri suivant.
 
 ## Navigation et apparence
 
@@ -119,41 +106,40 @@ En haut, le résumé du jour (nombre de choses à faire, tâches, rendez-vous so
 
 Page **Plus → Notifications** (l'autorisation Android est demandée au premier lancement) :
 
-- **Résumé du matin**, vers 7h20, après le tri de 6h42 : tâches en retard et du jour, rendez-vous du jour, échéances de demain, couleur Tempo d'aujourd'hui et de demain, conseil de Claude (notification dépliable).
+- **Résumé du matin**, vers 7h20 (après le tri du matin) : tâches en retard et du jour, rendez-vous du jour, échéances de demain, couleur Tempo d'aujourd'hui et de demain, conseil de Claude (notification dépliable).
 - **Jours Tempo EDF**, vers 11h30, dès que la couleur du lendemain est publiée (réessai toutes les 30 min jusqu'à 20h) : jours rouges et blancs par défaut (réglable : rouges seulement, tous les jours, aucune), avec les heures pleines 6h–22h, des conseils pour décaler les gros appareils et les jours restants dans la saison.
 - **Problème de relève La Poste** (mot de passe refusé, accès IMAP coupé), une alerte par jour au plus.
 - Bouton « Envoyer une notification de test ». Chaque catégorie est aussi réglable dans les paramètres Android de l'appli.
 
 Le fil « Aujourd'hui » affiche la couleur Tempo du jour et du lendemain, les jours restants, et une ligne quand aujourd'hui ou demain est rouge ou blanc. Source : api-couleur-tempo.fr (reprend les publications officielles RTE/EDF, sans compte ni clé).
 
-## Le bouton Actualiser lance les tris de Claude
+## Le bouton Actualiser lance le tri de Claude
 
-Le bouton Actualiser synchronise, puis lance à la demande les tâches planifiées « Tri quotidien Gmail » et « Tri quotidien La Poste » (pas l'ouverture de l'appli, pour ne pas consommer le forfait à chaque fois). L'appli revérifie Drive toutes les 2 minutes et affiche la nouvelle synthèse dès qu'elle arrive.
+Le bouton Actualiser synchronise, relève la boîte La Poste si elle est configurée, puis envoie la consigne du tri au relais Claude (pas l'ouverture de l'appli, pour ne pas consommer le forfait à chaque fois). L'appli revérifie Drive toutes les 2 minutes (20 minutes au plus) et affiche la nouvelle synthèse dès qu'elle arrive.
 
-Une fois par tâche : sur https://claude.ai/code/routines, ouvrir la tâche → menu → **Modifier** → ligne **Déclencheur** → **+** → **API** → **Générer un jeton**, copier le jeton (`sk-ant-oat01-…`, affiché une seule fois), puis dans l'appli page **Plus → Tris de Claude** et le coller. Le jeton est chiffré dans le coffre du téléphone, jamais dans le code.
+Une fois : sur https://claude.ai/code/routines, ouvrir la tâche « relais » → menu → **Modifier** → ligne **Déclencheur** → **+** → **API** → **Générer un jeton**, copier le jeton (`sk-ant-oat01-…`, affiché une seule fois), puis dans l'appli page **Plus → Tris de Claude**, coller l'adresse de lancement et le jeton. Le jeton est chiffré dans le coffre du téléphone, jamais dans le code.
 
-- Pas de relance d'une même tâche moins de 10 minutes après la précédente (Claude limite à 30 lancements par heure).
+- Pas de relance moins de 10 minutes après la précédente (Claude limite à 30 lancements par heure).
 - Chaque lancement consomme le forfait Claude comme un tri normal.
-- Le tri La Poste tourne sur le PC : il faut qu'il soit allumé avec Claude ouvert.
 
 ## Boîte laposte.net relayée par l'appli (IMAP)
 
 laposte.net n'a pas de redirection et le cloud de Claude ne peut pas se connecter en IMAP : c'est donc le téléphone qui relève la boîte.
 
 1. Page **Plus → Boîte La Poste** : adresse et mot de passe (chiffré dans le coffre du téléphone), **Tester**, **Enregistrer**. L'accès IMAP doit être autorisé dans les paramètres de laposte.net.
-2. Chaque matin vers 6h05 (WorkManager, Android peut décaler un peu) et à chaque **Actualiser**, l'appli :
+2. Chaque matin vers 6h05 (alarme Android, nouvel essai si le réseau manque), avant chaque tri lancé par l'appli et à chaque **Actualiser**, l'appli :
    - applique les consignes de la dernière `synthese-laposte-*.json` : supprime définitivement les lots traités (`relais_traites`), envoie les pièces demandées (`pieces_demandees`), range les mails (`rangements`) ;
    - relève les nouveaux mails de la boîte de réception (texte + pièces utiles) et les dépose dans Drive « Tableau de bord / Relais mails » (`laposte-mails-*.json`, `laposte-pj-*`) ;
    - au premier passage, indexe toute la boîte (`laposte-index-*.json` : expéditeur, objet, date, dossier, noms des pièces ; sans texte), une seule fois.
-3. Le tri Gmail de 6h42 traite le relais (étape 4 ter de sa consigne) et écrit `synthese-laposte-AAAA-MM-JJ.json` (tâches, échéances, documents, `expediteurs` à prévenir, consignes pour l'appli).
+3. Le tri du matin traite le relais (étapes 6 bis et 8 bis de sa consigne) et écrit `synthese-laposte-AAAA-MM-JJ.json` (tâches, échéances, documents, `expediteurs` à prévenir, consignes pour l'appli).
 
 Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont supprimés de Drive après traitement : seules les pièces jointes rangées restent. Page **Plus → Expéditeurs à prévenir** : la liste des organismes qui écrivent encore à l'adresse laposte.net, à cocher au fur et à mesure du changement d'adresse.
 
-Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testReleaseUnitTest`.
+Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testRomainDebugUnitTest`.
 
 ## Claude et l'appli
 
-Claude travaille pour l'appli par des tâches planifiées dont la consigne complète est dans la tâche elle-même (page Plus → *Consignes pour Claude* pour une autre personne : la consigne est remplie avec ses dossiers). En conversation, la skill « tableau-de-bord » téléversée dans le compte Claude permet d'ajouter une tâche, un rendez-vous ou un conseil : Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier « Tableau de bord ».
+Claude travaille pour l'appli par une seule tâche « relais », sans horaire : l'appli la lance à l'heure de chaque programme et lui envoie la consigne complète, remplie avec les dossiers Drive de la personne (page Plus → *Consignes pour Claude* : le texte du relais à coller et un aperçu du tri). En conversation, la skill « tableau-de-bord » téléversée dans le compte Claude permet d'ajouter une tâche, un rendez-vous ou un conseil : Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier « Tableau de bord ».
 
 ## Déposer des fichiers pour Claude
 
@@ -173,7 +159,7 @@ L'onglet Finance reprend le fonctionnement de l'Excel « Finance » :
 - **Année** : totaux et moyennes, comparaison avec l'année précédente, graphique mois par mois, tableau des mois et de toutes les années.
 - **Prélèvements** : chaque prélèvement suivi dans le temps (même catégorie + même organisme), avec le prix moyen par année, la hausse en %, la courbe mois par mois et la liste des changements de prix.
 
-Les données sont dans une base chiffrée à part (`finance.db`, même clé que la base principale). L'import initial lit `finance-import.json` dans le dossier Drive « Tableau de bord » (bouton « Importer les données de l'Excel » ; « Réimporter » en bas de l'onglet Prélèvements remplace tout). Ce fichier n'est jamais mis dans le dépôt.
+Les données sont dans une base chiffrée à part (`finance.db`, même clé que la base principale). L'import initial lit `finance-import.json` dans le dossier Drive « Tableau de bord » (bouton « Importer les données de l'Excel »). « Réimporter » en bas de l'onglet Prélèvements demande confirmation puis remplace les mois présents dans le fichier ; les mois saisis seulement dans l'appli sont gardés. Ce fichier n'est jamais mis dans le dépôt.
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
@@ -183,9 +169,9 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
   Finance, ou Partager → *Déposer pour Claude*). Claude lit chaque document, reconnaît son type et le range : relevés dans
   `Finance/Relevés` (`banque_AAAA-MM.ext`), bulletins dans `Finance/Bulletins de salaire` (`AAAA-MM_Employeur_bulletin.ext`),
   le reste dans `Pièces jointes Gmail/AAAA-MM`. Même règle pour les pièces jointes reçues par mail.
-- **Dépôt dans Drive :** l'appli devine la banque et le mois d'après le nom du fichier, et on peut les corriger avant
-  l'envoi. Le relevé part tel quel dans `Tableau de bord/Finance/Relevés/banque_AAAA-MM.ext`, avec un fichier
-  `….meta.json` (banque, compte, mois, format). L'appli ne lit pas les relevés : elle les transporte.
+- **Dépôt dans Drive :** le relevé part tel quel dans « À trier », avec la précision éventuelle ; Claude reconnaît la
+  banque et le mois et le copie dans `Tableau de bord/Finance/Relevés/banque_AAAA-MM.ext`. L'appli ne lit pas les
+  relevés : elle les transporte. (Les relevés déposés par une ancienne version ont un `….meta.json` à côté.)
 - **Analyse par Claude :** au tri du matin (étape « Relevés bancaires »), Claude lit les nouveaux relevés et écrit
   `Finance/analyse.json`. Le format est versionné par `schema_version` (1) ; il est décrit dans `data/Consignes.kt`
   et lu par `data/AnalyseFinance.kt`. Il contient :
@@ -266,8 +252,8 @@ Pendant la sonnerie, l'appli se synchronise (Drive, agenda, Tempo), puis lit le 
 ## Archivage hebdomadaire (Documents → Archives par thème)
 
 - **Classement :** une tâche planifiée Claude, chaque dimanche matin, classe les pièces jointes rangées par mois dans
-  `Tableau de bord/Archives/<Thème>/<Sous-thème>/`. Elle les renomme `AAAA-MM-JJ_Émetteur_Objet.ext`. Sa consigne est
-  dans *Consignes pour Claude… → Archivage*.
+  `Tableau de bord/Archives/<Thème>/<Sous-thème>/`. Elle les renomme `AAAA-MM-JJ_Émetteur_Objet.ext`. L'appli
+  l'envoie au relais selon le programme « Archivage des documents » (page Plus → Tâches planifiées).
 - **Thèmes :** ils sont dans `Archives/themes.json`, qu'on peut modifier à la main. Claude crée un nouveau thème si
   besoin.
 - **Documents incertains :** ils vont dans `Archives/À classer` et sont signalés sur la page Aujourd'hui.
@@ -290,14 +276,15 @@ qui l'installe, et seulement Gmail.
 - **Drive** : au premier lancement, l'appli trouve ou crée « Tableau de bord » et « Pièces jointes Gmail » à la
   racine de son Drive.
 - **Claude** : page Plus → *Consignes pour Claude* affiche la consigne du tri du matin, remplie avec ses dossiers
-  (bouton Copier). Sur claude.ai/code/routines, il faut les connecteurs Gmail, Google Drive et Google Calendar.
-  Créer une tâche quotidienne vers 6h42 et coller la consigne. Puis, dans Déclencheur → + → API, générer un jeton.
+  (bouton Copier). Sur claude.ai/code/routines, avec les connecteurs Gmail, Google Drive et Google Calendar, créer
+  une tâche **sans horaire** et coller le texte « Relais à coller ». Puis, dans Déclencheur → + → API, générer un jeton.
   Dans l'appli, page Plus → *Tris de Claude* : coller l'adresse de lancement (…/routines/trig_…/fire) et le jeton.
+  Les horaires se règlent ensuite page Plus → *Tâches planifiées*.
 - Finance, Tempo, dépôt de documents et notifications fonctionnent pareil. Les entrées La Poste et Expéditeurs
   sont masquées.
 
 ## Limites de cette version
 
-- La synchronisation se fait à l'ouverture et avec le bouton Actualiser : pas de notification en arrière-plan.
+- Les tâches de Claude ne tournent que si le téléphone lance le relais : téléphone éteint ou sans réseau à l'heure dite, le programme est rattrapé s'il a moins de 20 minutes de retard, sinon il attend le suivant (ou Actualiser).
 - La boîte laposte.net est relevée par le téléphone : sans réseau le matin, ses nouveaux mails attendent la relève suivante (ou Actualiser).
-- Les documents s'ouvrent en lecture : pas de modification ni de suppression dans Drive depuis l'appli.
+- Les documents s'ouvrent en lecture : pas de modification dans Drive depuis l'appli (seuls les fichiers déposés dans « À trier » sont mis à la corbeille une fois traités).

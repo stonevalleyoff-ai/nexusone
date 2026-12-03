@@ -138,7 +138,7 @@ fun VueAnalyse(
         }
 
         if (a == null) {
-            item { CarteVide("Pas encore d'analyse. Importe un relevé : Claude l'analysera au prochain tri.") }
+            item { CarteVide("Pas encore d'analyse. Dépose un relevé (bouton Déposer, ou Partager → Tableau de bord) : Claude le range et l'analyse au prochain tri.") }
             return@LazyColumn
         }
 
