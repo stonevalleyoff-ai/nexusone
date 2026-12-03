@@ -288,7 +288,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val expediteursFaits: StateFlow<Set<String>> = _expediteursFaits.asStateFlow()
 
     fun cocherExpediteur(organisme: String, fait: Boolean) {
-        val e = if (fait) _expediteursFaits.value + organisme else _expediteursFaits.value - organisme
+        val e = if (fait) _expediteursFaits.value + organisme
+        else _expediteursFaits.value.filterNot { it.equals(organisme, ignoreCase = true) }.toSet()
         prefsExpediteurs.edit().putStringSet("faits", e).apply()
         _expediteursFaits.value = e
     }

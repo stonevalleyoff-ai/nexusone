@@ -10,6 +10,7 @@ import javax.mail.FetchProfile
 import javax.mail.Flags
 import javax.mail.Folder
 import javax.mail.Message
+import javax.mail.MessagingException
 import javax.mail.Multipart
 import javax.mail.Part
 import javax.mail.Session
@@ -100,6 +101,9 @@ class Imap(
         runCatching { store.close() }
     }
 
+    /** La connexion répond-elle encore ? Sinon, une erreur vient du réseau et pas du mail lui-même. */
+    val connecte: Boolean get() = runCatching { store.isConnected }.getOrDefault(false)
+
     /** Dossiers à relever : tout sauf corbeille, indésirables, envoyés, brouillons et quarantaine. */
     fun dossiers(): List<String> =
         store.defaultFolder.list("*")
@@ -131,20 +135,42 @@ class Imap(
         max: Int,
         garder: (Piece) -> Boolean,
     ): List<Pair<MailLu, Map<String, ByteArray>>> = ouvrir(dossier, Folder.READ_ONLY).useDossier { f ->
-        f.getMessagesByUID(apresUid + 1, UIDFolder.LASTUID).filterNotNull()
+        val messages = f.getMessagesByUID(apresUid + 1, UIDFolder.LASTUID).filterNotNull()
             .filter { f.getUID(it) > apresUid } // « n:* » renvoie le dernier mail même s'il est plus ancien
             .sortedBy { f.getUID(it) }
             .take(max)
-            .map { m ->
-                val uid = f.getUID(m)
+        val resultat = mutableListOf<Pair<MailLu, Map<String, ByteArray>>>()
+        var octets = 0L
+        for (m in messages) {
+            // Lot coupé quand les pièces jointes pèsent trop lourd pour la mémoire : la suite au lot suivant.
+            if (resultat.isNotEmpty() && octets > MAX_OCTETS_PAR_LOT) break
+            val uid = f.getUID(m)
+            resultat += try {
                 val pieces = mutableListOf<Piece>()
                 val texte = StringBuilder()
                 parcourir(m, "", pieces, texte)
-                val contenus = pieces.filter(garder)
-                    .mapNotNull { p -> runCatching { contenu(m, p.partie) }.getOrNull()?.let { p.partie to it } }
-                    .toMap()
-                lu(m, uid, dossier, texte.toString(), pieces) to contenus
+                // En-têtes lus avant les pièces : une coupure pendant un téléchargement ne doit pas donner
+                // un mail sans expéditeur ni objet.
+                val mail = lu(m, uid, dossier, texte.toString(), pieces)
+                val contenus = linkedMapOf<String, ByteArray>()
+                for (p in pieces.filter(garder)) {
+                    try {
+                        contenu(m, p.partie)?.let { contenus[p.partie] = it }
+                    } catch (e: Exception) {
+                        // Coupure : le lot est refait. Pièce abîmée : elle reste listée, sans contenu.
+                        if (!f.isOpen || !connecte) throw e
+                    }
+                }
+                octets += contenus.values.sumOf { it.size.toLong() }
+                mail to contenus
+            } catch (e: Exception) {
+                // Coupure réseau : on remonte, le lot sera refait. Mail au format cassé (souvent un spam) : relayé
+                // réduit à ses en-têtes, sinon il bloquerait la relève de tous les mails suivants.
+                if (!f.isOpen || !connecte) throw e
+                lu(m, uid, dossier, "[mail illisible par l'appli : ${e.message ?: e.javaClass.simpleName}]", emptyList()) to emptyMap()
             }
+        }
+        resultat
     }
 
     /** Index d'un dossier par tranche : mails d'UID dans ]apresUid, jusquA]. */
@@ -189,21 +215,30 @@ class Imap(
     fun pieces(dossier: String, demandes: List<Pair<Long, String>>): List<Pair<MailLu, ByteArray>?> =
         ouvrir(dossier, Folder.READ_ONLY).useDossier { f ->
             demandes.map { (uid, partie) ->
-                runCatching {
-                    val m = f.getMessageByUID(uid) ?: return@runCatching null
+                try {
+                    val m = f.getMessageByUID(uid) ?: return@map null
                     val pieces = mutableListOf<Piece>()
                     parcourir(m, "", pieces, null)
-                    val octets = contenu(m, partie) ?: return@runCatching null
-                    lu(m, uid, dossier, "", pieces.filter { it.partie == partie }) to octets
-                }.getOrNull()
+                    val retenues = pieces.filter { it.partie == partie }
+                    // Trop grosse pour la mémoire du téléphone : pas envoyée.
+                    if (retenues.any { it.taille > MAX_PIECE_DEMANDEE }) return@map null
+                    val octets = contenu(m, partie) ?: return@map null
+                    lu(m, uid, dossier, "", retenues) to octets
+                } catch (e: Exception) {
+                    // Coupure réseau : on remonte, rien n'est marqué fait. Mail ou pièce abîmé : introuvable.
+                    if (!f.isOpen || !connecte) throw e
+                    null
+                }
             }
         }
 
     /** Déplace un mail ; crée le dossier de destination s'il n'existe pas. Renvoie false si le mail n'est plus là. */
     fun deplacer(dossier: String, uid: Long, vers: String): Boolean {
         if (dossier == vers) return true
+        // Jamais vers la corbeille, les indésirables, les envoyés ou les brouillons : seule la quarantaine passe.
+        if (exclu(vers) && !vers.contains("QUARANTAINE", ignoreCase = true)) return false
         val dest = store.getFolder(vers)
-        if (!dest.exists()) dest.create(Folder.HOLDS_MESSAGES)
+        if (!dest.exists() && !dest.create(Folder.HOLDS_MESSAGES)) throw MessagingException("dossier « $vers » impossible à créer")
         return ouvrir(dossier, Folder.READ_WRITE).useDossier { f ->
             val m = f.getMessageByUID(uid) ?: return@useDossier false
             if (store.hasCapability("MOVE")) {
@@ -269,11 +304,21 @@ class Imap(
             for (i in 0 until contenu.count) {
                 val sous = contenu.getBodyPart(i)
                 val c = if (chemin.isEmpty()) "${i + 1}" else "$chemin.${i + 1}"
-                // Dans une alternative, on garde la première version texte et on ignore les autres.
-                if (alternative && texteTrouve && (sous.isMimeType("text/*") || sous.isMimeType("multipart/*"))) continue
+                // Dans une alternative, on garde la première version texte. Des suivantes, seules les pièces jointes
+                // comptent (Apple Mail : texte brut, puis un ensemble HTML + PDF).
+                if (alternative && texteTrouve) {
+                    if (sous.isMimeType("text/*")) continue
+                    if (sous.isMimeType("multipart/*")) {
+                        parcourir(sous, c, pieces, null)
+                        continue
+                    }
+                }
                 val avant = texte?.length ?: 0
                 parcourir(sous, c, pieces, texte)
-                if (texte != null && texte.length > avant) texteTrouve = true
+                if (texte != null && texte.length > avant) {
+                    // Une version texte vide ou illisible ne compte pas : on prendra la suivante (HTML).
+                    if (texte.substring(avant).isNotBlank()) texteTrouve = true else texte.setLength(avant)
+                }
             }
             return
         }
@@ -324,6 +369,8 @@ class Imap(
 
     companion object {
         const val MAX_TEXTE = 20_000
+        private const val MAX_OCTETS_PAR_LOT = 30_000_000L
+        private const val MAX_PIECE_DEMANDEE = 25_000_000L
 
         private val EXCLUS = Regex(
             "(?iu)(^|[/.])(trash|corbeille|[ée]l[ée]ments supprim[ée]s|deleted|spam|junk|ind[ée]sirables?|sent|envoy[ée]s?|" +

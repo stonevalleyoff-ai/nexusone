@@ -154,7 +154,11 @@ fun EcranExpediteurs(
     cocher: (String, Boolean) -> Unit,
 ) {
     var voirInutiles by rememberSaveable { mutableStateOf(false) }
-    val parClasse = expediteurs.distinctBy { it.organisme.lowercase() }.groupBy { it.classe ?: "a_changer" }
+    // Classe inconnue (faute de frappe de Claude) : rangée avec « à changer », sinon l'organisme serait compté sans être montré.
+    val parClasse = expediteurs.distinctBy { it.organisme.lowercase() }
+        .groupBy { e -> e.classe?.takeIf { c -> CLASSES.any { it.first == c } } ?: "a_changer" }
+    // Coche gardée même si Claude change la casse du nom (« EDF », « Edf »).
+    val faitsMin = faits.map { it.lowercase() }.toSet()
     if (expediteurs.isEmpty()) {
         EtatVide(
             Icons.Outlined.MarkEmailRead,
@@ -169,7 +173,7 @@ fun EcranExpediteurs(
     ) {
         item(key = "resume") {
             val utiles = expediteurs.distinctBy { it.organisme.lowercase() }.filter { it.classe != "inutile" }
-            val faitsUtiles = utiles.count { it.organisme in faits }
+            val faitsUtiles = utiles.count { it.organisme.lowercase() in faitsMin }
             val aFaire = utiles.size - faitsUtiles
             Carte(Modifier.fillMaxWidth(), couleur = MaterialTheme.colorScheme.primaryContainer) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,7 +209,7 @@ fun EcranExpediteurs(
             }
             if (classe != "inutile" || voirInutiles) {
                 itemsSurs(liste, cle = { classe + it.organisme }) { e ->
-                    val fait = e.organisme in faits
+                    val fait = e.organisme.lowercase() in faitsMin
                     Carte(Modifier.fillMaxWidth(), onClick = { cocher(e.organisme, !fait) }) {
                         Row(Modifier.padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = fait, onCheckedChange = { cocher(e.organisme, it) })

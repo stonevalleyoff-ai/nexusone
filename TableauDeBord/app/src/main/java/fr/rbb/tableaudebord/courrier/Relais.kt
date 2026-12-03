@@ -110,7 +110,14 @@ class Relais(
     val journal: List<String> get() = memoire.lire("journal")?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
 
     private suspend fun cycleVerrouille(stockage: StockageRelais, synthese: Synthese?, avecRattrapage: Boolean): String {
-        val mdp = motDePasse() ?: return "Boîte ${compte.adresse} : mot de passe manquant."
+        val mdp = motDePasse() ?: run {
+            // Mot de passe absent ou illisible (appli restaurée, coffre Android réinitialisé) : on le dit à l'écran et
+            // dans le journal, sinon la relève s'arrêterait sans aucun signe.
+            val msg = "${nomBoite()} : mot de passe absent ou illisible, à ressaisir (page Plus → Boîte La Poste)."
+            runCatching { etapeJournal("fin : mot de passe absent ou illisible") }
+            _etat.value = EtatRelais(enCours = false, message = msg)
+            return msg
+        }
         limite = System.currentTimeMillis() + if (avecRattrapage) 8 * 60_000L else 3 * 60_000L
         resteAFaire = false
         etape("connexion à ${compte.adresse}…")
@@ -191,8 +198,13 @@ class Relais(
         for ((dossier, duDossier) in demandes.groupBy { it.dossier }) {
             for (paquet in duDossier.chunked(PIECES_PAR_PAQUET)) {
                 etape("pièces demandées par Claude ${traitees + 1}-${traitees + paquet.size}/${demandes.size}…")
-                val lues = runCatching { imap.pieces(dossier, paquet.map { it.uid to it.partie }) }
-                    .getOrElse { List(paquet.size) { null } }
+                // Coupure réseau : l'erreur remonte et rien n'est marqué fait (repris au prochain passage).
+                // Dossier disparu : ces pièces sont introuvables pour de bon.
+                val lues = try {
+                    imap.pieces(dossier, paquet.map { it.uid to it.partie })
+                } catch (e: javax.mail.FolderNotFoundException) {
+                    List(paquet.size) { null }
+                }
                 val mails = linkedMapOf<Long, MailRelais>()
                 val ids = mutableListOf<String>()
                 for ((d, r) in paquet.zip(lues)) {
@@ -225,8 +237,17 @@ class Relais(
             val k = cle(r.dossier, r.uid, r.vers)
             if (k in ranges) continue
             if (i % 20 == 0) etape("rangement des mails ${i + 1}/${s.rangements.size}…")
-            runCatching { imap.deplacer(r.dossier, r.uid, r.vers) }.onSuccess { if (it) n++ }
-            ranges += k // même en cas d'échec (mail disparu) : on ne réessaie pas indéfiniment
+            try {
+                if (imap.deplacer(r.dossier, r.uid, r.vers)) n++
+            } catch (e: Exception) {
+                // Coupure réseau : on garde ce qui est fait et on s'arrête ; le reste au prochain passage.
+                if (!imap.connecte) {
+                    ecrireEnsemble("rang_faits", ranges.takeLastSet(5000))
+                    throw e
+                }
+                // Erreur propre à ce mail (disparu, dossier refusé) : on ne réessaie pas indéfiniment.
+            }
+            ranges += k
         }
         if (s.rangements.isNotEmpty()) ecrireEnsemble("rang_faits", ranges.takeLastSet(5000))
         if (n > 0) parties += "$n mail(s) rangé(s)"
