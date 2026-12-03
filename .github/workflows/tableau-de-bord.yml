@@ -1,13 +1,18 @@
 name: Build APK Tableau de bord
 
 # Le projet vit dans le sous-dossier TableauDeBord/ de ce dépôt.
-# (Son propre .github/workflows/build.yml servira tel quel s'il passe dans un dépôt à lui.)
 on:
   push:
     paths:
       - 'TableauDeBord/**'
       - '.github/workflows/tableau-de-bord.yml'
   workflow_dispatch:
+
+# Une compilation à la fois par branche : deux envois rapprochés publient leurs versions dans l'ordre,
+# sinon la plus ancienne pourrait finir en dernier et être marquée « dernière version ».
+concurrency:
+  group: tableau-de-bord-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -55,7 +60,8 @@ jobs:
             fi
           fi
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Les tests d'abord : une version qui les rate n'est ni compilée ni publiée (elle s'installerait toute seule).
+          ./gradlew --no-daemon testRomainDebugUnitTest assembleRelease
 
       - name: Empreinte SHA-1 de l'APK (à déclarer dans l'ID client OAuth Android)
         run: |
@@ -75,7 +81,7 @@ jobs:
           path: TableauDeBord/app/build/outputs/apk/*/release/*.apk
           retention-days: 30
 
-      # Version publique lue par l'appli (menu ⋮ → Mises à jour…) : seulement pour un build signé avec la vraie clé,
+      # Version publique lue par l'appli (page Plus → Mises à jour) : seulement pour un build signé avec la vraie clé,
       # poussé sur la branche principale ou sur la branche de travail. On garde les 5 dernières.
       - name: Publier la version pour la mise à jour automatique
         if: github.event_name == 'push' && env.TDB_KEYSTORE_FILE != '' && (github.ref_name == 'main' || github.ref_name == 'claude/cool-cannon-ik7hri')
