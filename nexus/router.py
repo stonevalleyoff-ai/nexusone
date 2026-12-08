@@ -71,6 +71,10 @@ ROUTES: list[tuple[re.Pattern, list[tuple[str, dict]]]] = [
 # la personne se cherche dans ses papiers, même sans mot-clé reconnu.
 PERSONAL = re.compile(r'\b(quand|combien|quel\w*|jusqu a quand|a quelle)\b.*\b(mon|ma|mes)\b|'
                       r'\b(mon|ma|mes)\b.*\b(quand|combien|quel\w*)\b')
+MAISON_INTENT = _words(r'maison', r'salon', r'cuisine', r'chambres?', r'salle de bain', r'garage', r'jardin',
+                       r'lumieres?', r'lampes?', r'eclairages?', r'chauffages?', r'radiateurs?', r'thermostats?',
+                       r'volets?', r'stores?', r'prises?', r'climatisation', r'clim', r'home assistant', r'domotique',
+                       r'piles?', r'capteurs?', r'fenetres? ouvertes?', r'il fait combien', r'temperature (?:dans|du|de la|a l)')
 AGENDA_INTENT = _words(r'agenda', r'calendrier', r'planning', r'emploi du temps', r'rendez vous', r'rdv',
                        r'rappels?', r'ma liste', r'choses a faire', r'a faire', r'todo', r'prevus?', r'prevues?',
                        r'programme (?:de|du|d) (?:la|ma|cette)? ?(?:journee|semaine|demain)')
@@ -134,6 +138,8 @@ def plan(question: str) -> list[tuple[str, dict]]:
                     planned.append((name, args))
     if MAIL_INTENT.search(text):
         planned.insert(0, ('courrier', {'jours': 7}))
+    if MAISON_INTENT.search(text):
+        planned.insert(0, ('maison', {}))
     if AGENDA_INTENT.search(text):
         days = 31 if re.search(r'\bmois\b', text) else 14 if re.search(r'semaine prochaine|quinze|15 jours', text) else 7
         planned.insert(0, ('agenda', {'jours': days}))

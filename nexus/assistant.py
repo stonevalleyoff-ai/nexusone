@@ -250,6 +250,16 @@ class Assistant:
                 self.store.add(conversation, 'assistant', text, author)
                 yield text
                 return
+        if self.toolbox is not None and self.toolbox.env.maison is not None:
+            # « Éteins la lumière du salon » : reconnu par le code, fait ou proposé selon le niveau du geste.
+            from .maison import apply_command
+            text = apply_command(self.toolbox.env.maison, self.toolbox.env.autonomy, question)
+            if text is not None:
+                turn.text = text
+                self.store.add(conversation, 'user', question, author)
+                self.store.add(conversation, 'assistant', text, author)
+                yield text
+                return
         if self.skills is not None and self.toolbox is not None:
             if SAVE_RE.search(question):
                 text = self._save_skill(conversation, turn)

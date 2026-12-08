@@ -243,8 +243,11 @@ class MailAutonomyTest(MailCase):
         page = render(edition)
         self.assertIn('Courrier important', page)
         self.assertIn('Votre facture de novembre', page)
-        overview = Toolbox(Env(mailbox=box)).call('courrier', {})
+        # Le contenu, à la date des courriels de l'essai (l'outil, lui, regarde les 7 jours avant aujourd'hui :
+        # avec des dates fixes, ce test cassait dès que le calendrier les dépassait, et bloquait les mises à jour).
+        overview = box.overview(NOW + timedelta(hours=3))
         self.assertIn('Voltéa · Votre facture de novembre', overview)
+        self.assertTrue(Toolbox(Env(mailbox=box)).call('courrier', {}).startswith(('Courriels importants', 'Aucun courriel important')))
         self.assertNotIn('84,20', overview)                                              # pas le texte : il n'est pas gardé
         self.assertEqual([n for n, _ in plan("J'ai reçu des mails importants ?")], ['courrier'])
         self.assertIn('Courrier non configuré', Toolbox(Env()).call('courrier', {}))

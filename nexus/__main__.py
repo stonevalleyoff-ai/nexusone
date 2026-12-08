@@ -22,6 +22,7 @@
   python3 -m nexus voix …       parler à NEXUS depuis le téléphone : installer, etat, essai FICHIER
   python3 -m nexus courrier …   courrier en lecture seule : ajouter gmail ADRESSE, relever, retirer NOM
   python3 -m nexus journal …    le journal du matin : composer le numéro du jour, liste, reglages imprimer oui
+  python3 -m nexus maison …     Home Assistant : installer, brancher ADRESSE, appareils, autoriser ENTITE, commander ENTITE ACTION
   python3 -m nexus activite …   ce que NEXUS a fait seul : liste, annuler N, valider N, tournee, niveau GESTE NIVEAU
   python3 -m nexus agenda …     rendez-vous, rappels, choses à faire : voir, ajouter "Dentiste demain à 14h", fait "pain"
   python3 -m nexus modeles …    les modèles locaux, celui que NEXUS choisit et pourquoi ; evaluer : les mesurer ici
@@ -165,7 +166,8 @@ def cmd_chat(args, settings: Settings) -> int:
     with Store(settings.db_path) as store:
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
-        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox()))
+        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison()))
+        toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
         conversation = store.new_conversation()
@@ -201,7 +203,8 @@ def cmd_ask(args, settings: Settings) -> int:
     with Store(':memory:') as store:  # rien n'est conservé
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
-        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox()))
+        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison()))
+        toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
         _answer(assistant, store.new_conversation(), model, args.question, telemetry, watcher,
@@ -251,9 +254,10 @@ def _runner(settings: Settings):
     library = settings.open_library(client, lambda: chooser.pick('fond').name)
     agenda = settings.open_agenda()
     mailbox = settings.open_mailbox(client, chooser)
-    toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=mailbox))
+    toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=mailbox, maison=settings.open_maison()))
     planner = settings.open_planner()
     autonomy = settings.open_autonomy(library, agenda, planner)
+    toolbox.env.autonomy = autonomy
     souvenirs = settings.open_souvenirs(client)
     backup = settings.open_backup()
     health = settings.open_health(engine=settings.engine_probe(client, chooser), planner=planner, mailbox=mailbox,
@@ -679,6 +683,105 @@ def cmd_activite(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_maison(args, settings: Settings) -> int:
+    """Home Assistant : l'installer, le brancher, voir la maison, choisir ce que NEXUS peut commander."""
+    import getpass
+    import os
+    import pwd
+    from .maison import ACTIONS, Installer, MaisonError, usb_radios
+    maison = settings.open_maison()
+    if maison is None:
+        raise ValueError('dossier de réglages de NEXUS introuvable')
+    data = settings.db_path.parent
+    try:
+        if args.action == 'installer':
+            installer = Installer(maison, data / 'home-assistant', Path.home() / '.config' / 'containers' / 'systemd',
+                                  _run_quiet, timezone=_timezone())
+            problem = installer.missing()
+            if problem:
+                print(problem)
+                return 1
+            radios = usb_radios()
+            path = installer.write(radios)
+            print(f'Home Assistant {__import__("nexus.maison", fromlist=["IMAGE_VERSION"]).IMAGE_VERSION} : conteneur décrit dans {path}')
+            for radio in radios:
+                print(f'  clé radio passée au conteneur : {radio}')
+            problem = installer.start()
+            if problem:
+                print('Démarrage impossible : ' + problem)
+                return 1
+            print('Démarrage (le premier peut prendre plusieurs minutes)…', flush=True)
+            account = pwd.getpwuid(os.getuid())
+            owner = (account.pw_gecos.split(',')[0] or account.pw_name).strip()[:40] or account.pw_name
+            message, password = installer.connect(f'http://127.0.0.1:{8123}', owner, account.pw_name)
+            print(message)
+            if password:
+                print(f'Ton compte Home Assistant : http://<ce PC>:8123  identifiant « {account.pw_name} », '
+                      f'mot de passe « {password} »')
+                print('  Ce mot de passe n\'est affiché qu\'une fois et n\'est gardé nulle part : le noter, ou le changer '
+                      'dans Home Assistant (Profil → Sécurité).')
+            print(f'Pour qu\'il démarre avec le PC, une fois : sudo loginctl enable-linger {account.pw_name}')
+            return 0
+        if args.action == 'brancher':
+            if not args.valeur:
+                raise ValueError('préciser l\'adresse : nexus maison brancher http://192.168.1.20:8123')
+            key = os.environ.get('NEXUS_HA_CLE') or getpass.getpass('Jeton d\'accès longue durée (Profil → Sécurité dans Home Assistant) : ')
+            config = maison.connect(args.valeur, key)
+            print(f"Branché : « {config.get('location_name')} », Home Assistant {config.get('version')}.")
+            return 0
+        if not maison.configured():
+            print('Home Assistant n\'est pas branché. Sur ce PC : nexus maison installer ; '
+                  'ou, s\'il tourne ailleurs : nexus maison brancher http://ADRESSE:8123')
+            return 1
+        if args.action in ('autoriser', 'interdire'):
+            if not args.valeur:
+                raise ValueError(f'préciser l\'appareil : nexus maison {args.action} light.salon')
+            device = maison.allow(args.valeur, args.action == 'autoriser')
+            print(f"« {device.name} » : {'NEXUS peut le commander' if args.action == 'autoriser' else 'NEXUS ne le commande plus'}.")
+            return 0
+        if args.action == 'commander':
+            # La personne, au clavier du PC : sa décision, exécutée tout de suite (hors appareils interdits).
+            if not (args.valeur and args.niveau):
+                raise ValueError('nexus maison commander ENTITE ACTION [VALEUR]  (allumer, eteindre, ouvrir, fermer, regler)')
+            value = float(args.extra.replace(',', '.')) if args.extra else None
+            print(maison.act(args.valeur, args.niveau, value)[0] + ' : fait.')
+            return 0
+        if args.action == 'appareils':
+            allowed = set(maison.allowed())
+            for device in maison.devices():
+                if device.domain in ACTIONS or device.forbidden():
+                    mark = 'INTERDIT ' if device.forbidden() else ('autorisé ' if device.entity_id in allowed else '         ')
+                    print(f'  {mark} {device.entity_id:40} {device.name[:30]:30} {device.describe()}')
+            print('Autoriser NEXUS à commander un appareil : nexus maison autoriser ENTITE')
+            return 0
+        settings_ = maison.settings()
+        print(f"Home Assistant « {settings_.get('nom') or '?'} » ({settings_.get('version') or '?'}) : {maison.url()}")
+        print(maison.overview())
+        return 0
+    except MaisonError as exc:
+        print(f'Maison : {exc}')
+        return 1
+
+
+def _run_quiet(argv: list[str]) -> tuple[int, str]:
+    import subprocess
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, str(exc)
+    return done.returncode, done.stdout + done.stderr
+
+
+def _timezone() -> str:
+    try:
+        link = Path('/etc/localtime').resolve()
+        if 'zoneinfo/' in str(link):
+            return str(link).split('zoneinfo/', 1)[1]
+    except OSError:
+        pass
+    return 'Europe/Paris'
+
+
 def cmd_agenda(args, settings: Settings) -> int:
     """Rendez-vous, rappels et choses à faire."""
     from datetime import datetime
@@ -752,6 +855,12 @@ def cmd_serveur(args, settings: Settings) -> int:
         with Access(access_path) as access:
             print(f'Code d\'appairage : {access.new_code()}')
         print('Valable 10 minutes, une seule fois. À saisir sur le téléphone, à l\'adresse affichée par `nexus serveur`.')
+        authority = settings.db_path.parent / 'serveur' / 'autorite.pem'
+        if authority.is_file():
+            # L'appli « Tableau de bord » montre cette empreinte avant d'envoyer le code : elle doit être identique.
+            print('Empreinte de l\'autorité de la maison (à comparer sur le téléphone) :')
+            from .server import fingerprint
+            print('  ' + fingerprint(authority))
         return 0
     if args.action == 'appareils':
         with Access(access_path) as access:
@@ -1111,6 +1220,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('action', nargs='?', default='liste', choices=['liste', 'annuler', 'valider', 'refuser', 'tournee', 'niveau'])
     p.add_argument('valeur', nargs='?', help='numéro du geste, ou nom du geste pour « niveau »')
     p.add_argument('niveau', nargs='?', help='demander, prevenir, silence ou jamais')
+    p = sub.add_parser('maison', help='Home Assistant (etat, appareils, installer, brancher, autoriser, interdire, commander)')
+    p.add_argument('action', nargs='?', default='etat',
+                   choices=['etat', 'appareils', 'installer', 'brancher', 'autoriser', 'interdire', 'commander'])
+    p.add_argument('valeur', nargs='?', help='adresse (brancher) ou appareil, ex. light.salon')
+    p.add_argument('niveau', nargs='?', help='commander : allumer, eteindre, ouvrir, fermer, regler')
+    p.add_argument('extra', nargs='?', help='commander regler : la consigne en °C')
     p = sub.add_parser('agenda', help='rendez-vous, rappels et choses à faire (voir, ajouter, fait)')
     p.add_argument('action', nargs='?', default='voir', choices=['voir', 'ajouter', 'fait'])
     p.add_argument('texte', nargs='?', help='ex. "Dentiste demain à 14h", "acheter du pain"')
@@ -1140,7 +1255,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('--interval doit valoir au moins 0.5')
     handlers = {'status': cmd_status, 'chat': cmd_chat, 'ask': cmd_ask, 'watch': cmd_watch,
                 'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
-                'planificateur': cmd_planificateur, 'moteur': cmd_moteur, 'serveur': cmd_serveur, 'modeles': cmd_modeles, 'agenda': cmd_agenda, 'activite': cmd_activite, 'journal': cmd_journal, 'courrier': cmd_courrier, 'voix': cmd_voix, 'vpn': cmd_vpn, 'alertes': cmd_alertes, 'service': cmd_service, 'sauvegarde': cmd_sauvegarde, 'sante': cmd_sante, 'mise-a-jour': cmd_mise_a_jour, 'diagnostic': cmd_diagnostic, 'outil': cmd_outil, 'desktop': cmd_desktop, None: cmd_desktop}
+                'planificateur': cmd_planificateur, 'moteur': cmd_moteur, 'serveur': cmd_serveur, 'modeles': cmd_modeles, 'agenda': cmd_agenda, 'maison': cmd_maison, 'activite': cmd_activite, 'journal': cmd_journal, 'courrier': cmd_courrier, 'voix': cmd_voix, 'vpn': cmd_vpn, 'alertes': cmd_alertes, 'service': cmd_service, 'sauvegarde': cmd_sauvegarde, 'sante': cmd_sante, 'mise-a-jour': cmd_mise_a_jour, 'diagnostic': cmd_diagnostic, 'outil': cmd_outil, 'desktop': cmd_desktop, None: cmd_desktop}
     settings = Settings.load()
     if args.command not in (None, 'desktop'):
         from .openai_compat import ManagedColibriClient

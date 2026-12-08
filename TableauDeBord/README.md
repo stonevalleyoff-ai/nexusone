@@ -87,6 +87,33 @@ keyAlias=tdb
 keyPassword=...
 ```
 
+## Maison : NEXUS et Home Assistant (onglet Maison)
+
+L'appli est aussi l'appli téléphone de **NEXUS**, l'assistant qui tourne sur le PC de la maison (dossier `nexus/` de ce dépôt). Rien ne change pour Drive et les tris de Claude : l'onglet **Maison** s'ajoute, et ne parle qu'à NEXUS, sur le réseau de la maison ou par son tunnel privé. Aucun cloud.
+
+**Appairer, une fois :**
+
+1. Sur le PC : `nexus serveur lancer --reseau` (ou le service), puis `nexus serveur appairer`. Il affiche un code (valable 10 minutes) et l'**empreinte de l'autorité de la maison**.
+2. Dans l'appli, onglet Maison : l'adresse du PC (ex. `192.168.1.20` ; le port 8765 est pris par défaut), **Continuer**.
+3. L'appli affiche l'empreinte qu'elle a reçue : elle doit être **exactement** celle du PC. Si elle diffère, quelqu'un s'interpose : annuler.
+4. Le code du PC, puis **appairer**.
+
+Ensuite l'appli ne fait confiance qu'à cette autorité pour parler à NEXUS (pas aux autorités publiques), et sa clé d'appareil est chiffrée dans le coffre du téléphone. **Oublier NEXUS** en bas de l'onglet efface tout ; côté PC, `nexus serveur appareils` puis `nexus serveur revoquer N`.
+
+**Dans l'onglet :**
+
+- en haut, les **propositions de NEXUS** : quand tu lui demandes dans la discussion « éteins la lumière du salon », il propose, et attend ton **Oui, fais-le** (ou **Non**). L'onglet porte un badge tant qu'une proposition attend ;
+- le résumé de la maison : températures, ce qui est resté allumé ou ouvert, piles à changer, appareils injoignables ;
+- les appareils par type : une bascule pour allumer ou éteindre, ouvrir ou fermer ; **−** et **+** pour la consigne d'un chauffage (de 7 à 25 °C, par demi-degré). Un appui est ta décision : NEXUS l'exécute tout de suite ;
+- un cadenas sur les serrures, alarmes, portails et portes de garage : jamais commandés depuis NEXUS ;
+- **Choisir ce que NEXUS peut commander…** : une case par appareil. Cochée, NEXUS peut le commander quand tu le lui demandes dans la discussion (après ton accord, par défaut).
+
+L'onglet se rafraîchit toutes les 20 secondes tant qu'il est affiché, et plus du tout ensuite.
+
+Code : `nexus/Nexus.kt` (réponses de NEXUS, adresse, empreinte), `nexus/ClientNexus.kt` (appairage, appels, confiance limitée à l'autorité de la maison), `ui/MaisonViewModel.kt`, `ui/screens/Maison.kt`. Tests : `nexus/NexusTest.kt` (`./gradlew testRomainDebugUnitTest`).
+
+Pas encore essayé sur un vrai téléphone : l'appli a été compilée et ses tests passent, et chacune de ses requêtes a été rejouée contre un vrai NEXUS branché à un vrai Home Assistant.
+
 ## Échanges avec Claude
 
 | Fichier dans Drive « Tableau de bord » | Écrit par | Lu par |

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -78,6 +79,7 @@ private enum class Onglet(val route: String, val titre: String, val icone: Image
     Agenda("agenda", "Agenda", Icons.Outlined.CalendarMonth),
     Documents("documents", "Documents", Icons.Outlined.Folder),
     Finance("finance", "Finance", Icons.Outlined.Savings),
+    Maison("maison", "Maison", Icons.Outlined.Home),
 }
 
 /** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
@@ -183,6 +185,8 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val pdf by vm.pdf.collectAsStateWithLifecycle()
     val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
     val vmFinance: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val vmMaison: MaisonViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val vueMaison by vmMaison.vue.collectAsStateWithLifecycle()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
@@ -370,9 +374,15 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                             }
                         },
                         icon = {
+                            val propositions = vueMaison.etat?.propositions?.size ?: 0
                             if (o == Onglet.Taches && vue.aTraiter.isNotEmpty()) {
                                 androidx.compose.material3.BadgedBox(badge = {
                                     androidx.compose.material3.Badge { Text(vue.aTraiter.size.toString()) }
+                                }) { Icon(o.icone, contentDescription = o.titre) }
+                            } else if (o == Onglet.Maison && propositions > 0) {
+                                // NEXUS attend un Oui ou un Non pour commander un appareil.
+                                androidx.compose.material3.BadgedBox(badge = {
+                                    androidx.compose.material3.Badge { Text(propositions.toString()) }
                                 }) { Icon(o.icone, contentDescription = o.titre) }
                             } else {
                                 Icon(o.icone, contentDescription = o.titre)
@@ -455,6 +465,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             }
             composable(Onglet.Finance.route) {
                 EcranFinance(vmFinance)
+            }
+            composable(Onglet.Maison.route) {
+                // Rafraîchi tant que l'onglet est affiché, plus du tout ensuite.
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    vmMaison.suivre(true)
+                    onDispose { vmMaison.suivre(false) }
+                }
+                fr.rbb.tableaudebord.ui.screens.EcranMaison(vueMaison, vmMaison)
             }
         }
     }

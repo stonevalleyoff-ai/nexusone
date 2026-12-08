@@ -21,6 +21,11 @@ qui a échoué (relève du courrier, sauvegarde, journal…). Une seule relance 
 après, annoncée comme les autres gestes. Si elle échoue aussi, NEXUS s'arrête là et le dit.
 Et une proposition restée sans réponse ne traîne plus quand elle n'a plus d'objet (rendez-vous
 passé, tâche repartie d'elle-même) : elle est classée « périmée », jamais reproposée.
+
+Depuis la 0.30, un cinquième geste commande un appareil de la maison (nexus/maison.py), parmi
+ceux que la personne a autorisés : « demander avant » par défaut. Une commande proposée et restée
+sans réponse est périmée au bout d'une demi-heure : allumer une lumière deux heures plus tard
+n'est plus ce qui était demandé.
 """
 from __future__ import annotations
 
@@ -45,12 +50,14 @@ GESTURES = {
     'rendez-vous-courriel': 'Noter dans l\'agenda un rendez-vous trouvé dans un courriel',
     'tache-courriel': 'Ajouter à la liste une échéance trouvée dans un courriel',
     'reprendre-tache': 'Relancer une tâche de NEXUS qui a échoué',
+    'appareil': 'Commander un appareil de la maison (lumière, prise, volet, chauffage)',
 }
+DEVICE_MINUTES = 30                # une commande d'appareil proposée et sans réponse est périmée après ce délai
 RETRY_MINUTES = 60                 # une tâche en échec est relancée une fois, pas avant ce délai
 DEFAULT_LEVEL = 'prevenir'
 # Un courriel peut venir de n'importe qui (fausse facture, faux rendez-vous) : par défaut NEXUS
 # demande, là où il agit seul pour les documents que la personne a elle-même envoyés.
-DEFAULT_LEVELS = {'rendez-vous-courriel': 'demander', 'tache-courriel': 'demander'}
+DEFAULT_LEVELS = {'rendez-vous-courriel': 'demander', 'tache-courriel': 'demander', 'appareil': 'demander'}
 DAILY_LIMIT = 40                   # gestes faits seuls par jour ; au-delà, NEXUS demande
 HORIZON_DAYS = 730                 # une date à plus de deux ans n'est pas notée
 
@@ -113,6 +120,7 @@ class Autonomy:
                  planner: Any = None, daily_limit: int = DAILY_LIMIT):
         self.library, self.agenda, self.planner = library, agenda, planner
         self.rerun: Any = None       # « relancer cette tâche » : fourni par celui qui exécute les tâches (Runner)
+        self.maison: Any = None      # nexus/maison.py : Home Assistant, pour le geste « appareil »
         self.levels_path, self.daily_limit = levels_path, daily_limit
         if str(path) != ':memory:':
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -209,6 +217,16 @@ class Autonomy:
     # -- les gestes (du code, vérifié) --------------------------------------------------
     def _do(self, gesture: str, detail: dict) -> tuple[dict, str] | None:
         """Exécute un geste ; renvoie (de quoi l'annuler, phrase de compte rendu) ou None s'il échoue."""
+        if gesture == 'appareil':
+            from .maison import MaisonError
+            if self.maison is None:
+                return None
+            try:
+                what, undo = self.maison.act(detail['entite'], detail['action'], detail.get('valeur'))
+            except MaisonError as exc:
+                detail['erreur'] = str(exc)[:200]
+                return None
+            return {**detail, **undo}, f'Fait : {what}'
         if gesture == 'reprendre-tache':
             if self.rerun is None:
                 return None
@@ -247,6 +265,16 @@ class Autonomy:
         detail = act['detail']
         if act['geste'] == 'reprendre-tache':
             return 'Rien à défaire : la tâche a seulement été relancée.'
+        if act['geste'] == 'appareil':
+            from .maison import MaisonError
+            if self.maison is None:
+                return 'Home Assistant n\'est pas branché : rien à défaire d\'ici.'
+            try:
+                message = self.maison.undo(detail)
+            except MaisonError as exc:
+                return f'Impossible de défaire : {exc}'
+            self._set(act_id, 'annule')
+            return f'Défait : {message}'
         if act['geste'] == 'ranger':
             undone = self.library.undo(detail.get('lot'))
             if not undone:
@@ -267,10 +295,16 @@ class Autonomy:
         act = self.get(act_id)
         if act is None or act['etat'] != 'propose':
             return 'Cette proposition n\'est plus en attente.'
+        if act['geste'] == 'appareil' and self._stale(act, datetime.now()):
+            self._set(act_id, 'perime')
+            return f'Proposition périmée (plus de {DEVICE_MINUTES} minutes) : redemander si c\'est toujours voulu.'
         done = self._do(act['geste'], act['detail'])
         if done is None and act['geste'] == 'reprendre-tache':
             self._set(act_id, 'echec')
             return 'La tâche a encore échoué. Voir : nexus sante'
+        if done is None and act['geste'] == 'appareil':
+            self._set(act_id, 'echec', act['detail'])
+            return 'Impossible : ' + str(act['detail'].get('erreur') or 'Home Assistant n\'a pas pu le faire.')
         if done is None:
             self._set(act_id, 'refuse')
             return 'Ce geste n\'est plus possible (document déplacé ou déjà rangé).'
@@ -303,6 +337,9 @@ class Autonomy:
                 except (KeyError, TypeError, ValueError):
                     continue
                 if (start.date() < now.date()) if detail.get('journee') else (start < now):
+                    self._set(act['id'], 'perime')
+            elif act['geste'] == 'appareil':
+                if self._stale(act, now):
                     self._set(act['id'], 'perime')
             elif act['geste'] == 'reprendre-tache' and self.planner is not None:
                 task = self.planner.get(detail.get('tache', ''))
@@ -356,7 +393,7 @@ class Autonomy:
         # Les dates d'abord : elles lisent le document à son emplacement actuel, avant le rangement.
         for key, gesture, detail, proposal, sure in sorted(candidates, key=lambda c: c[1] == 'ranger'):
             level = levels[gesture]
-            if level == 'jamais' or (gesture not in ('ranger', 'reprendre-tache') and self.agenda is None):
+            if level == 'jamais' or (gesture not in ('ranger', 'reprendre-tache', 'appareil') and self.agenda is None):
                 continue
             acts_alone = level in ('prevenir', 'silence') and sure and self._done_today(now) < self.daily_limit
             act_id = self._record(key, gesture, proposal, detail, source, 'propose', now)
@@ -367,6 +404,11 @@ class Autonomy:
                 lines.append('• À valider : ' + proposal)
                 continue
             done = self._do(gesture, detail)
+            if done is None and gesture == 'appareil':
+                self._set(act_id, 'echec', detail)
+                results.append({'id': act_id, 'geste': gesture, 'etat': 'echec', 'resume': proposal,
+                                'erreur': detail.get('erreur', '')})
+                continue
             if done is None and gesture == 'reprendre-tache':      # une seule relance : on le dit, et on s'arrête là
                 self._set(act_id, 'echec')
                 results.append({'id': act_id, 'geste': gesture, 'etat': 'echec', 'resume': proposal})
@@ -406,6 +448,30 @@ class Autonomy:
                                    f'Ajouter à la liste : {name}, pour {french_date(item["date"], now.date())} — d\'après un courriel',
                                    True))
         return self._process(candidates, source, now, f'Courriel de {sender} : {message["objet"]}'[:120])
+
+    @staticmethod
+    def _stale(act: dict[str, Any], now: datetime) -> bool:
+        try:
+            return (now - datetime.fromisoformat(act['quand'])).total_seconds() > DEVICE_MINUTES * 60
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def handle_device(self, entity_id: str, action: str, value: float | None = None, *, source: str = 'demande',
+                      now: datetime | None = None) -> dict[str, Any] | None:
+        """Une commande d'appareil demandée (par la personne, dans le dialogue) : faite ou proposée selon le
+        niveau du geste « appareil ». Seulement sur un appareil autorisé ; None si le geste est réglé sur « jamais »."""
+        from .maison import VERBES, MaisonError
+        if self.maison is None:
+            raise MaisonError('Home Assistant n\'est pas branché : nexus maison brancher')
+        if entity_id not in self.maison.allowed():
+            raise MaisonError(f'{entity_id} ne fait pas partie des appareils que NEXUS peut commander.')
+        device = self.maison.device(entity_id)
+        now = now or datetime.now()
+        what = f'{VERBES.get(action, action)} « {device.name} »' + (f' à {value:g} °C' if value is not None else '')
+        detail = {'entite': entity_id, 'nom': device.name, 'action': action, 'valeur': value}
+        key = f'appareil:{entity_id}:{action}:{value}:{now.isoformat(timespec="microseconds")}'
+        results = self._process([(key, 'appareil', detail, what, True)], source, now, f'Maison : {what}'[:120])
+        return results[0] if results else None
 
     def handle_failure(self, task: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
         """Une tâche de NEXUS a échoué : il la relance (ou le propose), une seule fois pour cet échec."""

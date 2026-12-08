@@ -75,6 +75,7 @@ class Settings:
     colibri_url: str | None = None   # None : moteur colibrì tenu par NEXUS ; sinon un colibrì déjà lancé
     engine_dir: Path | None = None   # dossier du moteur (code, modèle, réglages, journal)
     engine_idle: int = 30            # minutes sans question avant l'arrêt du moteur (0 : jamais)
+    maison_dir: Path | None = None   # Home Assistant : adresse, appareils autorisés (maison.json), clé (maison.cle)
 
     @classmethod
     def load(cls) -> 'Settings':
@@ -115,6 +116,7 @@ class Settings:
             engine_idle=idle,
             memory=os.environ.get('NEXUS_MEMOIRE', '1').strip().lower() not in ('0', 'non', 'no', 'false'),
             embed_model=_model_env('NEXUS_EMBED_MODEL', 'bge-m3'),
+            maison_dir=conf,
         )
 
     def open_client(self, timeout: float = 300.0):
@@ -154,7 +156,16 @@ class Settings:
         from .autonomy import Autonomy
         if self.autonomy_db is None or library is None:
             return None
-        return Autonomy(self.autonomy_db, self.autonomy_levels, library=library, agenda=agenda, planner=planner)
+        autonomy = Autonomy(self.autonomy_db, self.autonomy_levels, library=library, agenda=agenda, planner=planner)
+        autonomy.maison = self.open_maison()
+        return autonomy
+
+    def open_maison(self):
+        """Home Assistant (nexus/maison.py), branché ou non ; None si NEXUS n'a pas de dossier de réglages."""
+        from .maison import Maison
+        if self.maison_dir is None:
+            return None
+        return Maison(self.maison_dir / 'maison.json', self.maison_dir / 'maison.cle')
 
     def open_mailbox(self, client=None, chooser=None):
         """Le courrier en lecture seule (nexus/mail.py). Le tri est fait par le modèle « de fond »."""
@@ -205,14 +216,15 @@ class Settings:
             return chooser.pick('dialogue').name
         return probe
 
-    def open_health(self, *, engine=None, planner=None, mailbox=None, backup=None, updater=None):
+    def open_health(self, *, engine=None, planner=None, mailbox=None, backup=None, updater=None, maison=None):
         """La santé de NEXUS (nexus/health.py) : ce qu'il vérifie sur lui-même."""
         from .health import Health
         data = self.db_path.parent
         folders = [data] + ([self.library_root] if self.library_root is not None else [])
         return Health(engine=engine, planner=planner, mailbox=mailbox, backup=backup, folders=folders,
                       certificate=data / 'serveur' / 'certificat.pem', service=self.open_service(),
-                      updater=updater if updater is not None else self.open_updater(), system_root=Path('/'))
+                      updater=updater if updater is not None else self.open_updater(), system_root=Path('/'),
+                      maison=maison if maison is not None else self.open_maison())
 
     def open_service(self):
         """NEXUS en service du PC (nexus/service.py)."""

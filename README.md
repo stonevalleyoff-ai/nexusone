@@ -1,4 +1,4 @@
-# NEXUS 0.29 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.30 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -914,6 +914,51 @@ Ce qu'il faut savoir :
 - **Les moteurs** (colibrì, la voix, Ollama) ne sont pas mis à jour par ce mécanisme : leurs versions figées changent avec les versions de NEXUS, après essai.
 - **Pas essayé de bout en bout depuis le vrai dépôt GitHub** : l'essai d'installation utilisait un dépôt local. La lecture des versions sur GitHub, elle, a été vérifiée.
 
+## La maison : Home Assistant branché à NEXUS (0.30)
+
+NEXUS lit la maison et peut la commander, dans son cadre habituel : **le code décide, et la personne choisit**. La maison, c'est [Home Assistant](https://www.home-assistant.io/), qui parle aux lumières, prises, volets, chauffages, capteurs et clés radio (Zigbee, Z-Wave). NEXUS s'y branche par son API, sur le réseau de la maison, sans aucun tiers.
+
+```bash
+nexus maison installer            # sur le PC de NEXUS : Home Assistant en conteneur, branché tout seul
+nexus maison brancher http://192.168.1.30:8123     # ou : un Home Assistant qui tourne déjà ailleurs
+nexus maison                      # l'état de la maison, en clair
+nexus maison appareils            # tout ce qui se commande, et ce que NEXUS a le droit de commander
+nexus maison autoriser light.salon     # NEXUS peut commander cet appareil (sur demande) ; interdire : l'inverse
+nexus maison commander light.salon eteindre     # toi, au clavier : fait tout de suite
+```
+
+**Installer.** Home Assistant demande Python 3.14, que Debian 13 n'a pas : `nexus maison installer` le pose dans son conteneur officiel, sous Podman et sous ton compte (pas de root), à une version **figée par son empreinte** (2026.12.0, amd64 et arm64), jamais « la dernière ». Ses données vont dans `~/.local/share/nexus/home-assistant`, sauvegardées avec celles de NEXUS. Les clés radio branchées en USB (Zigbee, Z-Wave, Thread) lui sont passées, rien d'autre. Ensuite NEXUS finit lui-même l'installation : il crée ton compte propriétaire (ton identifiant de session, un mot de passe affiché **une seule fois** et gardé nulle part, à changer dans Home Assistant si tu veux), puis sa propre clé d'accès, gardée dans un fichier lisible par toi seul. Pour qu'il démarre avec le PC, une commande `sudo loginctl enable-linger` est affichée, à lancer une fois. Il faut `sudo apt install podman` avant.
+
+**Lire.** Dans la discussion (« il fait combien dans la chambre ? », « qu'est-ce qui est resté allumé ? »), le journal du matin (rubrique « La maison » : températures, ce qui est resté allumé ou ouvert, piles à changer, appareils injoignables) et l'onglet Maison de l'appli. Si Home Assistant ne répond plus, `nexus sante` le dit et le téléphone est prévenu.
+
+**Sur le téléphone : l'appli « Tableau de bord »** (dossier `TableauDeBord/` de ce dépôt), onglet **Maison**. Elle garde tout ce qu'elle fait déjà (Drive, tris de Claude, finance) et parle en plus à NEXUS, sur le réseau de la maison ou par le tunnel privé : état de la maison, interrupteurs, consignes, choix des appareils que NEXUS peut commander, et les propositions de NEXUS à valider (« Oui, fais-le » / « Non »). L'appairage est celui de l'appli web : `nexus serveur appairer` affiche un code et l'empreinte de l'autorité de la maison ; l'appli montre l'empreinte qu'elle a reçue, tu compares, puis tu saisis le code. Ensuite l'appli ne fait confiance qu'à cette autorité pour parler à NEXUS, et sa clé d'appareil est chiffrée dans le coffre du téléphone.
+
+**Commander, trois portes :**
+
+| Qui demande | Ce qui se passe |
+| --- | --- |
+| Toi, dans la discussion : « éteins la lumière du salon », « mets le chauffage à 19 » | **Le code** reconnaît la phrase et l'appareil, pas le modèle. Seulement un appareil que tu as autorisé. C'est le geste « appareil » de l'activité de NEXUS : **demander avant** par défaut (une proposition « Oui / Non » dans l'appli), annulable ensuite (l'action contraire, ou l'ancienne consigne). Sans réponse, la proposition est oubliée au bout d'une demi-heure : allumer deux heures plus tard n'est plus ce que tu voulais. `nexus activite niveau appareil prevenir` : fait tout de suite, et te prévient. |
+| Toi, un appui dans l'onglet Maison du téléphone appairé | Fait tout de suite : c'est ta décision, le modèle n'y est pour rien. |
+| Toi, au clavier du PC (`nexus maison commander`) | Fait tout de suite. |
+
+**Jamais, même autorisé, même depuis le téléphone :** serrures, alarmes, sirènes, vannes, portails, portes de garage et portes motorisées, caméras, aspirateurs, scripts et automatismes. Une erreur de modèle ou un téléphone volé ne doit pas pouvoir ouvrir la maison. Une consigne de chauffage hors de 7 à 25 °C est refusée.
+
+**La phrase désigne un appareil, ou rien.** « Allume la lumière de la cuisine » ne doit jamais allumer celle du salon parce que seule celle-ci est autorisée : NEXUS cherche l'appareil le mieux désigné parmi **tous**, puis regarde s'il est autorisé (« ne fait pas partie des appareils que NEXUS peut commander »). Un mot qui distingue l'appareil doit correspondre ; « la lumière » parmi cinq lumières, c'est ambigu : il ne devine pas, il laisse répondre le modèle. Ce défaut a été trouvé par les tests, et corrigé avant la publication.
+
+**Vérifié pour de vrai**, avec Home Assistant 2026.12.0 (conteneur officiel et ses appareils de démonstration : 126 entités, dont serrures, alarme, portail et porte de garage) :
+
+- installation neuve finie par NEXUS en 0,3 s (compte, clé) ; seconde tentative refusée (« déjà un propriétaire ») ;
+- le conteneur lancé par Podman avec exactement les options de l'unité générée (validée par le générateur de Podman lui-même), puis branché par l'installateur ;
+- lecture, commande et annulation (lumière éteinte puis rallumée, consigne réglée puis remise) ; consigne à 30 °C, serrure, porte de garage : refusées ;
+- serveur NEXUS en HTTPS et téléphone simulé requête pour requête comme l'appli : empreinte, appairage, 47 appareils, lumière éteinte, serrure refusée (409), sans clé refusé (401), sans l'autorité de la maison refusé.
+
+Ce qu'il faut savoir :
+
+- **Les noms viennent de Home Assistant.** « La lumière du salon » marche si l'appareil s'appelle ainsi dans Home Assistant ; nomme-les en français, avec la pièce.
+- **Sans root, Home Assistant ne découvre pas les appareils par DHCP** (il lui faut un droit réseau que le conteneur n'a pas) ; les autres découvertes (mDNS, Zigbee, ajout à la main) marchent.
+- **La version de Home Assistant est figée** comme celle de colibrì : elle change avec les versions de NEXUS, après essai. Home Assistant lui-même peut proposer une mise à jour ; dans un conteneur figé, elle ne s'installe pas d'elle-même.
+- **Pas essayé** : de vrais appareils Zigbee ou Wi-Fi, un vrai mini-PC, un démarrage par systemd (le conteneur a été lancé ici à la main avec les mêmes options).
+
 ## NEXUS relance ce qui a échoué, et ne laisse rien traîner (0.29)
 
 Jusqu'ici, quand une tâche de la nuit échouait (réseau coupé au moment de relever le courrier, disque de sauvegarde débranché), NEXUS te prévenait et attendait le passage du lendemain : cinq minutes de coupure à 3h30 coûtaient une journée de courrier. Et une proposition à laquelle tu ne répondais pas restait « en attente » pour toujours, même sans objet.
@@ -991,7 +1036,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 334 tests : faux serveurs Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 354 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1071,6 +1116,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.26 : sauvegarde avec le vrai restic, 1 200 documents, lancée depuis la cage du service ; exercice du PC mort sur un compte vierge | 1 200 / 1 200 documents identiques, agenda revenu ; vrai disque USB non essayé |
 | 0.27 : santé de NEXUS sur un vrai serveur, moteur arrêté et disque débranché puis réparés | constats justes, alertes reçues par l'abonné en 5 min, journal et appli à jour |
 | 0.28 : mises à jour sous un vrai systemd, compte ordinaire : installation, passage de témoin, version qui plante, annulation | OK (7 vérifications dans la section) ; vrai dépôt GitHub sur un vrai mini-PC non essayé |
+| 0.30 : Home Assistant 2026.12.0 réel (conteneur officiel, Podman et Docker) : installation finie par NEXUS, lecture, commande, annulation, refus ; serveur HTTPS et parcours de l'appli rejoué requête par requête | OK (détail dans la section) ; vrais appareils et vrai téléphone non essayés |
 | 0.29 : tâche en échec relancée, avec les vraies bases et la vraie commande ; image ISO construite et démarrée en machine virtuelle (BIOS, émulation) | relance réussie, puis relance en échec sans boucle ; bureau ouvert, fenêtre NEXUS 0.29.0, modèle annoncé prêt ; le 08/12, image retéléchargée : UEFI et Secure Boot, et l'IA de l'image répond (hors machine virtuelle) ; vrai PC non essayé |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 

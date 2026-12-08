@@ -49,6 +49,7 @@ class Edition:
     notes: list[str] = field(default_factory=list)                   # ce qui n'a pas pu être fait
     health: list[dict[str, str]] = field(default_factory=list)       # ce que NEXUS constate sur lui-même
     healthy: list[str] = field(default_factory=list)                 # ce qui va bien (sauvegarde prouvée…)
+    maison: list[str] = field(default_factory=list)                  # Home Assistant : ce qui demande un coup d'œil
 
 
 def long_date(day: date) -> str:
@@ -58,7 +59,7 @@ def long_date(day: date) -> str:
 # -- collecte ----------------------------------------------------------------------------------
 def gather(now: datetime, *, number: int = 1, agenda: Any = None, library: Any = None, autonomy: Any = None,
            newsroom: Any = None, mailbox: Any = None, tempo: Callable[[str], str | None] | None = None,
-           writer: Callable[[str], str] | None = None, health: Any = None) -> Edition:
+           writer: Callable[[str], str] | None = None, health: Any = None, maison: Any = None) -> Edition:
     """Rassemble le contenu du jour. Chaque rubrique est indépendante : une panne n'empêche pas les autres."""
     edition = Edition(now.date(), number, now)
     midnight = datetime.combine(now.date(), clock(0, 0))
@@ -91,6 +92,11 @@ def gather(now: datetime, *, number: int = 1, agenda: Any = None, library: Any =
             edition.proposals = [a['resume'] for a in autonomy.acts(200) if a['etat'] == 'propose']
         except Exception as exc:
             edition.notes.append(f'Activité non relevée ({type(exc).__name__}).')
+    if maison is not None and maison.configured():
+        try:
+            edition.maison = maison.morning_lines()
+        except Exception as exc:
+            edition.notes.append(f'Maison non relevée ({type(exc).__name__}).')
     if mailbox is not None:
         try:
             edition.mail = mailbox.important(now)
@@ -284,6 +290,7 @@ def render(edition: Edition, title: str = 'Le Journal de la maison') -> str:
         _section('Dans les jours qui viennent', week),
         _section('Échéances du mois', deadlines),
         _section('Courrier important', mail),
+        _section('La maison', _list([_e(_short(line)) for line in edition.maison[:6]])),
         _section('Ce que NEXUS a fait depuis hier', activity),
         _section('Santé de NEXUS', _list(
             [(f'<span class="alerte">{_e(h["titre"])}</span>' if h['niveau'] != 'info' else _e(h['titre']))
@@ -460,7 +467,7 @@ def model_writer(client: Any, chooser: Any) -> Callable[[str], str]:
 def compose(now: datetime, press: Press, *, agenda: Any = None, library: Any = None, autonomy: Any = None,
             souvenirs: Any = None, client: Any = None, embed_model: str | None = None, mailbox: Any = None,
             tempo: Callable[[str], str | None] | None = None, writer: Callable[[str], str] | None = None,
-            fetcher: Callable[[str], bytes] | None = None, health: Any = None) -> dict[str, Any]:
+            fetcher: Callable[[str], bytes] | None = None, health: Any = None, maison: Any = None) -> dict[str, Any]:
     """Compose et publie le numéro du jour. Renvoie ce que `Press.publish` renvoie, plus l'édition."""
     from .news import Newsroom, fetch
     newsroom = None
@@ -470,7 +477,8 @@ def compose(now: datetime, press: Press, *, agenda: Any = None, library: Any = N
     again = press.path(now.date().isoformat()) is not None            # numéro du jour refait : même numéro
     number = press.next_number() - (1 if again and press.next_number() > 1 else 0)
     edition = gather(now, number=number, agenda=agenda, library=library, autonomy=autonomy, newsroom=newsroom,
-                     mailbox=mailbox, tempo=tempo, writer=writer if press.settings()['mot'] else None, health=health)
+                     mailbox=mailbox, tempo=tempo, writer=writer if press.settings()['mot'] else None, health=health,
+                     maison=maison)
     return {**press.publish(edition, render(edition)), 'edition': edition}
 
 
@@ -482,5 +490,6 @@ def publisher(settings: Any, *, client: Any, chooser: Any, library: Any, agenda:
     def publish(now: datetime) -> dict[str, Any]:
         return compose(now, press, agenda=agenda, library=library, autonomy=autonomy, souvenirs=souvenirs, client=client,
                        embed_model=settings.embed_model, mailbox=mailbox, tempo=tempo_color,
-                       writer=model_writer(client, chooser) if chooser is not None else None, health=health)
+                       writer=model_writer(client, chooser) if chooser is not None else None, health=health,
+                       maison=getattr(autonomy, 'maison', None) or settings.open_maison())
     return publish

@@ -50,6 +50,8 @@ class Env:
     library: Any = None  # nexus.library.Library, si la bibliothèque de documents est configurée
     agenda: Any = None   # nexus.agenda.Agenda : rendez-vous et choses à faire
     mailbox: Any = None  # nexus.mail.Mailbox : courriels importants déjà relevés (résumés)
+    maison: Any = None   # nexus.maison.Maison : Home Assistant (lecture ; les commandes passent par l'activité)
+    autonomy: Any = None # nexus.autonomy.Autonomy : où une commande d'appareil devient un geste, proposé ou fait
 
     def command(self, argv: list[str]) -> tuple[int, str]:
         if self.run is not None:
@@ -498,6 +500,16 @@ def courrier(env: Env, jours: int = 7) -> str:
     return env.mailbox.overview(days=max(1, min(jours, 30)))
 
 
+def maison(env: Env) -> str:
+    if env.maison is None or not env.maison.configured():
+        return 'Maison non branchée : Home Assistant n\'est pas relié à NEXUS (nexus maison brancher).'
+    from .maison import MaisonError
+    try:
+        return env.maison.overview()
+    except MaisonError as exc:
+        return f'Maison illisible : {exc}'
+
+
 # --------------------------------------------------------------------------- registre
 @dataclass(frozen=True)
 class Tool:
@@ -570,6 +582,10 @@ TOOLS = [
          "Courriels importants reçus ces derniers jours dans les boîtes mail de l'utilisateur (expéditeur, objet, résumé). "
          "Lecture seule : impossible d'envoyer ou de répondre.",
          {'jours': {'type': 'integer', 'minimum': 1, 'maximum': 30, 'default': 7}}, func=courrier),
+    Tool('maison', 'Maison',
+         "État des appareils de la maison (Home Assistant) : températures, chauffage, lumières et prises allumées, "
+         "volets et fenêtres ouverts, piles faibles. Lecture seule : une commande se fait par une phrase de "
+         "l'utilisateur (« éteins la lumière du salon »), jamais par cet outil.", func=maison),
 ]
 
 

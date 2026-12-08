@@ -46,9 +46,10 @@ class Health:
     def __init__(self, *, engine: Callable[[], str] | None = None, planner: Any = None, mailbox: Any = None,
                  backup: Any = None, folders: list[Path] | None = None, certificate: Path | None = None,
                  service: Any = None, disk_usage: Callable[[str], Any] = shutil.disk_usage, updater: Any = None,
-                 system_root: Path | None = None):
+                 system_root: Path | None = None, maison: Any = None):
         self.engine, self.planner, self.mailbox, self.backup = engine, planner, mailbox, backup
         self.updater, self.system_root = updater, system_root
+        self.maison = maison          # nexus/maison.py : Home Assistant, s'il est branché
         self.folders = [Path(p) for p in (folders or [])]
         self.certificate, self.service, self._disk_usage = certificate, service, disk_usage
 
@@ -57,7 +58,7 @@ class Health:
         now = now or datetime.now()
         found: list[Finding] = []
         for probe in (self._engine, self._tasks, self._mail, self._backup, self._disks, self._certificate, self._service,
-                      self._updates, self._system):
+                      self._updates, self._system, self._maison):
             try:
                 found += probe(now)
             except Exception as exc:        # la surveillance ne doit jamais tomber avec ce qu'elle surveille
@@ -235,6 +236,18 @@ class Health:
             found.append(Finding('systeme:redemarrage', 'info', 'Le système attend un redémarrage pour finir ses mises à jour',
                                  'Quand ça t\'arrange : sudo reboot (NEXUS repart tout seul).'))
         return found
+
+    def _maison(self, now: datetime) -> list[Finding]:
+        """Home Assistant branché mais muet : la maison n'est plus ni lue ni commandée."""
+        if self.maison is None or not self.maison.configured():
+            return []
+        from .maison import MaisonError
+        try:
+            self.maison.devices()
+        except MaisonError as exc:
+            return [Finding('maison', 'warning', 'Home Assistant ne répond pas à NEXUS',
+                            f'{str(exc)[:160]} — sur le PC : nexus maison (et systemctl --user status home-assistant)')]
+        return []
 
     def _service(self, now: datetime) -> list[Finding]:
         if self.service is None:

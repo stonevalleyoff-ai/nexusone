@@ -110,7 +110,8 @@ class Home:
         self.library = settings.open_library(self.client, lambda: self.chooser.pick('fond').name)
         self.agenda = settings.open_agenda()
         self.mailbox = settings.open_mailbox(self.client, self.chooser)
-        toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox))
+        self.maison = settings.open_maison()                # Home Assistant, s'il est branché
+        toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox, maison=self.maison))
         self.assistant = Assistant(self.client, self.store, num_ctx=settings.num_ctx, toolbox=toolbox,
                                    souvenirs=settings.open_souvenirs(self.client),
                                    skills=settings.open_skills(toolbox), chooser=self.chooser, agenda=self.agenda)
@@ -118,6 +119,9 @@ class Home:
         self.sample: Sample | None = None
         self.planner = settings.open_planner()
         self.autonomy = settings.open_autonomy(self.library, self.agenda, self.planner)
+        if self.autonomy is not None:
+            self.autonomy.maison = self.maison
+        toolbox.env.autonomy = self.autonomy
         self.relay = settings.open_relay(self.planner)      # alertes pour téléphone verrouillé
         self.backup = settings.open_backup()                # sauvegarde chiffrée de la nuit
         # NEXUS se surveille lui-même : moteur, tâches de nuit, courrier, sauvegarde, place, certificat.
@@ -230,6 +234,54 @@ class Home:
                 return {}
         return self._roles[1]
 
+    # -- la maison (Home Assistant) -------------------------------------------------------
+    def _maison(self):
+        if self.maison is None or not self.maison.configured():
+            raise Refused(404, 'Home Assistant n\'est pas branché : sur le PC, nexus maison installer (ou brancher)')
+        return self.maison
+
+    def maison_state(self) -> dict:
+        from .maison import MaisonError
+        if self.maison is None or not self.maison.configured():
+            return {'branche': False, 'appareils': [], 'resume': {}, 'propositions': []}
+        try:
+            cards = self.maison.cards()
+            summary = self.maison.summary()
+        except MaisonError as exc:
+            return {'branche': True, 'erreur': str(exc), 'appareils': [], 'resume': {}, 'propositions': []}
+        waiting = []
+        if self.autonomy is not None:
+            self.autonomy.prune()
+            waiting = [{'id': a['id'], 'resume': a['resume'], 'quand': a['quand']} for a in self.autonomy.acts(60)
+                       if a['geste'] == 'appareil' and a['etat'] == 'propose']
+        return {'branche': True, 'nom': self.maison.settings().get('nom', ''), 'appareils': cards, 'resume': summary,
+                'propositions': waiting}
+
+    def maison_command(self, data: dict) -> dict:
+        """Un appui sur le téléphone appairé : la décision de la personne, faite tout de suite (hors appareils interdits)."""
+        from .maison import MaisonError
+        entity, action, value = data.get('entite'), data.get('action'), data.get('valeur')
+        if not isinstance(entity, str) or not isinstance(action, str) or \
+                (value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)))):
+            raise Refused(400, 'Requête illisible')
+        try:
+            what, _undo = self._maison().act(entity, action, value)
+        except MaisonError as exc:
+            raise Refused(409, str(exc)) from None
+        return {'message': what + ' : fait.'}
+
+    def maison_allow(self, data: dict) -> dict:
+        from .maison import MaisonError
+        entity, allowed = data.get('entite'), data.get('autorise')
+        if not isinstance(entity, str) or not isinstance(allowed, bool):
+            raise Refused(400, 'Requête illisible')
+        try:
+            device = self._maison().allow(entity, allowed)
+        except MaisonError as exc:
+            raise Refused(409, str(exc)) from None
+        return {'message': f"« {device.name} » : {'NEXUS peut le commander' if allowed else 'NEXUS ne le commande plus'}.",
+                'autorises': self.maison.allowed()}
+
     # -- état ---------------------------------------------------------------------------
     def state(self, device: dict) -> dict:
         sample = self.sample
@@ -244,6 +296,7 @@ class Home:
             # Un second modèle, meilleur mais plus lent : proposé pour une « réponse approfondie ».
             'modele_approfondi': deep.name if deep and talk and deep.name != talk.name else None,
             'etat': self.status, 'voix': self.voice.installed(),
+            'maison': self.maison is not None and self.maison.configured(),
             'occupe': self.busy.locked(), 'conversation_en_cours': self.answering,
             'machine': describe(sample) if sample is not None else [],
             'alertes': [alert.text for alert in self.watcher.active()],
@@ -864,6 +917,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, home.agenda_change(parts[1], int(parts[2]), 'supprimer'))
             if method == 'POST':
                 return self._json(200, home.agenda_change(parts[1], int(parts[2]), 'cocher', self._body()))
+        if route == ('GET', 'maison', 1):
+            return self._json(200, home.maison_state())
+        if route == ('POST', 'maison', 2) and parts[1] == 'commande':
+            return self._json(200, home.maison_command(self._body()))
+        if route == ('POST', 'maison', 2) and parts[1] == 'autoriser':
+            return self._json(200, home.maison_allow(self._body()))
         if route == ('GET', 'sante', 1):
             return self._json(200, home.health_report())
         if route == ('GET', 'alertes', 1):

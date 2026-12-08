@@ -78,7 +78,7 @@ class NexusDesktop:
         self.library = settings.open_library(self.client, lambda: self.chooser.pick('fond').name)
         self.agenda = settings.open_agenda()
         self.mailbox = settings.open_mailbox(self.client, self.chooser)
-        toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox))
+        toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox, maison=settings.open_maison()))
         self.assistant = Assistant(self.client, self.store, num_ctx=settings.num_ctx, toolbox=toolbox,
                                    souvenirs=settings.open_souvenirs(self.client), agenda=self.agenda,
                                    skills=settings.open_skills(toolbox), chooser=self.chooser)
@@ -368,6 +368,7 @@ class NexusDesktop:
         if self.planner is None:
             return
         self.autonomy = self.settings.open_autonomy(self.library, self.agenda, self.planner)
+        self.assistant.toolbox.env.autonomy = self.autonomy
         from .journal import publisher
         backup = self.settings.open_backup()
         health = self.settings.open_health(engine=self.settings.engine_probe(self.client, self.chooser),
@@ -468,7 +469,7 @@ class NexusDesktop:
             for act in acts:
                 row = tk.Frame(body, bg=PANEL, padx=10, pady=6)
                 row.pack(fill='x', pady=(0, 6))
-                faded = act['etat'] in ('annule', 'refuse', 'perime', 'echec')
+                faded = act['etat'] in ('annule', 'refuse', 'perime', 'echec')      # rien à décider
                 state = {'propose': 'Proposition : ', 'annule': 'Annulé : ', 'refuse': 'Écarté : ',
                          'perime': 'Périmé : ', 'echec': 'Sans succès : '}.get(act['etat'], '')
                 tk.Label(row, text=state + act['resume'], bg=PANEL, fg=MUTED if faded else INK, font=(FONT, 10),

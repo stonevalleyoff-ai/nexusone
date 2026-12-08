@@ -28,6 +28,8 @@ class TdbApp : Application() {
     val analyse: fr.rbb.tableaudebord.data.DepotAnalyse by lazy { fr.rbb.tableaudebord.data.DepotAnalyse(this, coffre) }
     val archives: fr.rbb.tableaudebord.data.DepotArchives by lazy { fr.rbb.tableaudebord.data.DepotArchives(this) }
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
+    /** NEXUS, le PC de la maison (Home Assistant, propositions) : sur le réseau de la maison, sans cloud. */
+    val nexus: fr.rbb.tableaudebord.nexus.ClientNexus by lazy { fr.rbb.tableaudebord.nexus.ClientNexus(this, coffre) }
 
     override fun onCreate() {
         super.onCreate()
