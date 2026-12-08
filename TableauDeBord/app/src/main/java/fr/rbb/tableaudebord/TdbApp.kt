@@ -1,0 +1,41 @@
+package fr.rbb.tableaudebord
+
+import android.app.Application
+import fr.rbb.tableaudebord.auth.GoogleAuth
+import fr.rbb.tableaudebord.data.Coffre
+import fr.rbb.tableaudebord.data.Depot
+import fr.rbb.tableaudebord.net.TachesClaude
+import fr.rbb.tableaudebord.data.DepotFinance
+import fr.rbb.tableaudebord.data.FinanceBase
+import fr.rbb.tableaudebord.data.TdbBase
+import fr.rbb.tableaudebord.net.GoogleApi
+import fr.rbb.tableaudebord.courrier.Boites
+
+/** Point d'entrée : crée une seule fois la base chiffrée, l'accès Google et le dépôt. */
+class TdbApp : Application() {
+
+    val auth: GoogleAuth by lazy { GoogleAuth() }
+    val api: GoogleApi by lazy { GoogleApi { auth.jeton } }
+    private val base: TdbBase by lazy { TdbBase.ouvrir(this) }
+    val depot: Depot by lazy { Depot(this, base.dao()) }
+    private val baseFinance: FinanceBase by lazy { FinanceBase.ouvrir(this) }
+    val finance: DepotFinance by lazy { DepotFinance(baseFinance.dao()) }
+    val coffre: Coffre by lazy { Coffre(this) }
+    val taches: TachesClaude by lazy { TachesClaude() }
+    val boites: Boites by lazy { Boites(this, coffre) }
+    val tempo: fr.rbb.tableaudebord.tempo.Tempo by lazy { fr.rbb.tableaudebord.tempo.Tempo(this) }
+    val reglagesNotifs: fr.rbb.tableaudebord.notif.ReglagesNotifs by lazy { fr.rbb.tableaudebord.notif.ReglagesNotifs(this) }
+    val analyse: fr.rbb.tableaudebord.data.DepotAnalyse by lazy { fr.rbb.tableaudebord.data.DepotAnalyse(this, coffre) }
+    val archives: fr.rbb.tableaudebord.data.DepotArchives by lazy { fr.rbb.tableaudebord.data.DepotArchives(this) }
+    val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
+
+    override fun onCreate() {
+        super.onCreate()
+        fr.rbb.tableaudebord.data.Dossiers.init(this)
+        // Relève du matin des boîtes sans redirection (laposte.net), si une boîte est configurée.
+        if (boites.laposte != null) Boites.planifier(this)
+        // Notifications : catégories Android, résumé du matin et alerte Tempo.
+        fr.rbb.tableaudebord.notif.Notifs.creerCanaux(this)
+        fr.rbb.tableaudebord.notif.Travaux.planifier(this)
+    }
+}

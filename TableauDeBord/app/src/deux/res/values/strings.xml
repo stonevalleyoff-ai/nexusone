@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Appli de la conjointe : même code, son compte Google et son Claude. -->
+<resources>
+    <string name="app_name">Tableau de bord 2</string>
+    <string name="widget_name">Tableau de bord 2</string>
+</resources>

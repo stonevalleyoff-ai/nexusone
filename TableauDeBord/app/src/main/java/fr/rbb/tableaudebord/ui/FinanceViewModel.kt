@@ -1,0 +1,233 @@
+package fr.rbb.tableaudebord.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import fr.rbb.tableaudebord.TdbApp
+import fr.rbb.tableaudebord.data.DepotFinance
+import fr.rbb.tableaudebord.data.EtatFinance
+import fr.rbb.tableaudebord.data.LigneFinance
+import fr.rbb.tableaudebord.data.AlerteFinance
+import fr.rbb.tableaudebord.data.EtatAnalyse
+import fr.rbb.tableaudebord.data.ReleveAImporter
+import fr.rbb.tableaudebord.data.ReleveRefuse
+import fr.rbb.tableaudebord.data.Releves
+import fr.rbb.tableaudebord.net.JetonInvalide
+import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.time.YearMonth
+
+class FinanceViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as TdbApp
+    private val depot = app.finance
+
+    /** null tant que la base n'est pas lue. */
+    val etat: StateFlow<EtatFinance?> = depot.etat.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _mois = MutableStateFlow(DepotFinance.moisCourant())
+    val mois: StateFlow<String> = _mois.asStateFlow()
+
+    private val _annee = MutableStateFlow(YearMonth.now().year)
+    val annee: StateFlow<Int> = _annee.asStateFlow()
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _import = MutableStateFlow(false)
+    val importEnCours: StateFlow<Boolean> = _import.asStateFlow()
+
+    fun messageLu() {
+        _message.value = null
+    }
+
+    // ---------- Navigation ----------
+
+    fun decalerMois(n: Long) {
+        _mois.value = YearMonth.parse(_mois.value).plusMonths(n).toString()
+    }
+
+    fun moisActuel() {
+        _mois.value = DepotFinance.moisCourant()
+    }
+
+    fun allerAuMois(m: String) {
+        _mois.value = m
+    }
+
+    fun decalerAnnee(n: Int) {
+        _annee.value += n
+    }
+
+    // ---------- Saisie ----------
+
+    fun salaire(m: String, valeur: Double?) = lancer { depot.definirSalaire(m, valeur) }
+    fun enregistrer(l: LigneFinance) = lancer { depot.enregistrerLigne(l) }
+    fun supprimer(l: LigneFinance) = lancer { depot.supprimerLigne(l) }
+    fun archiver(m: String, archive: Boolean) = lancer {
+        depot.archiver(m, archive)
+        _message.value = if (archive) "Mois archivé." else "Mois rouvert : tu peux le modifier."
+    }
+    fun preparer(m: String, modele: String?) = lancer { depot.preparer(m, modele) }
+
+    private fun lancer(bloc: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                bloc()
+            } catch (e: Exception) {
+                _message.value = e.message ?: "Erreur"
+            }
+        }
+    }
+
+    // ---------- Import de l'Excel ----------
+
+    fun importer() {
+        if (_import.value) return
+        if (app.auth.jeton == null) {
+            _message.value = "Connecte-toi d'abord à Google : touche Actualiser en haut, puis réessaie."
+            return
+        }
+        _import.value = true
+        viewModelScope.launch {
+            _message.value = try {
+                val n = depot.importerDepuisDrive(app.api)
+                "Excel importé : $n lignes."
+            } catch (e: JetonInvalide) {
+                app.auth.oublierJeton()
+                "Connexion Google expirée : touche Actualiser, puis réessaie."
+            } catch (e: IOException) {
+                "Pas de connexion internet."
+            } catch (e: Exception) {
+                e.message ?: "Import impossible."
+            }
+            _import.value = false
+        }
+    }
+
+    // ---------- Analyse de Claude ----------
+
+    val analyse: StateFlow<EtatAnalyse> = app.analyse.etat
+
+    /** Onglet à ouvrir (depuis Aujourd'hui ou un partage) : 3 = Analyse. */
+    private val _ongletDemande = MutableStateFlow<Int?>(null)
+    val ongletDemande: StateFlow<Int?> = _ongletDemande.asStateFlow()
+
+    fun ouvrirAnalyse() {
+        _ongletDemande.value = ONGLET_ANALYSE
+    }
+
+    fun ongletOuvert() {
+        _ongletDemande.value = null
+    }
+
+    fun marquerAlerte(a: AlerteFinance, statut: String?) = app.analyse.marquer(a, statut)
+
+    fun toutVu() = app.analyse.toutMarquerVu()
+
+    // ---------- Import de relevés ----------
+
+    private val _aImporter = MutableStateFlow<List<ReleveAImporter>>(emptyList())
+    val aImporter: StateFlow<List<ReleveAImporter>> = _aImporter.asStateFlow()
+
+    private val _refuses = MutableStateFlow<List<ReleveRefuse>>(emptyList())
+    val refuses: StateFlow<List<ReleveRefuse>> = _refuses.asStateFlow()
+
+    private val _envoiReleves = MutableStateFlow(false)
+    val envoiReleves: StateFlow<Boolean> = _envoiReleves.asStateFlow()
+
+    /** Copie tout de suite les fichiers reçus (l'accès à un fichier partagé ne dure pas) et devine banque et mois. */
+    fun preparerImport(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        ouvrirAnalyse()
+        viewModelScope.launch {
+            val acceptes = mutableListOf<ReleveAImporter>()
+            val refuses = mutableListOf<ReleveRefuse>()
+            withContext(Dispatchers.IO) {
+                val cr = app.contentResolver
+                val dossier = File(app.cacheDir, "releves").apply { mkdirs() }
+                for (uri in uris) {
+                    val (nom, taille) = runCatching {
+                        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) to (if (c.isNull(1)) -1L else c.getLong(1)) else null
+                        }
+                    }.getOrNull() ?: ((uri.lastPathSegment?.substringAfterLast('/') ?: "releve") to -1L)
+                    // Taille inconnue : on la vérifie après la copie.
+                    val refusAvant = Releves.refus(nom, if (taille < 0) 1 else taille)
+                    if (refusAvant != null) {
+                        refuses += ReleveRefuse(nom, refusAvant)
+                        continue
+                    }
+                    val cible = File(dossier, System.nanoTime().toString() + "." + Releves.extension(nom))
+                    val ok = runCatching { cr.openInputStream(uri)!!.use { e -> cible.outputStream().use { e.copyTo(it) } } }.isSuccess
+                    val raison = if (!ok) "illisible" else Releves.refus(nom, cible.length())
+                    if (raison != null) {
+                        cible.delete()
+                        refuses += ReleveRefuse(nom, raison)
+                    } else {
+                        acceptes += Releves.preparer(cible, nom, cr.getType(uri) ?: "application/octet-stream")
+                    }
+                }
+            }
+            _aImporter.value = _aImporter.value + acceptes
+            _refuses.value = refuses
+        }
+    }
+
+    fun modifierImport(ancien: ReleveAImporter, nouveau: ReleveAImporter) {
+        _aImporter.value = _aImporter.value.map { if (it === ancien) nouveau else it }
+    }
+
+    fun retirerImport(r: ReleveAImporter) {
+        r.fichier.delete()
+        _aImporter.value = _aImporter.value - r
+    }
+
+    fun annulerImport() {
+        _aImporter.value.forEach { it.fichier.delete() }
+        _aImporter.value = emptyList()
+        _refuses.value = emptyList()
+    }
+
+    fun importerReleves() {
+        val releves = _aImporter.value
+        if (releves.isEmpty() || _envoiReleves.value) return
+        if (app.auth.jeton == null) {
+            _message.value = "Connecte-toi d'abord à Google : touche Actualiser en haut, puis réessaie."
+            return
+        }
+        _envoiReleves.value = true
+        viewModelScope.launch {
+            _message.value = try {
+                val n = app.analyse.importer(app.api, releves)
+                _aImporter.value = emptyList()
+                _refuses.value = emptyList()
+                "$n relevé(s) déposé(s) dans Drive. Claude les analysera au prochain tri (ou touche Actualiser)."
+            } catch (e: JetonInvalide) {
+                app.auth.oublierJeton()
+                "Connexion Google expirée : touche Actualiser, puis réessaie."
+            } catch (e: IOException) {
+                "Pas de connexion internet : les relevés restent prêts à envoyer."
+            } catch (e: Exception) {
+                e.message ?: "Envoi impossible."
+            }
+            // Envoi interrompu : ceux déjà partis ne sont plus proposés.
+            _aImporter.value = _aImporter.value.filter { it.fichier.exists() }
+            _envoiReleves.value = false
+        }
+    }
+
+    companion object {
+        const val ONGLET_ANALYSE = 3
+    }
+}
