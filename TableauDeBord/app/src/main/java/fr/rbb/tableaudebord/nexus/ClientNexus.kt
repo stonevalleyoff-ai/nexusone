@@ -149,6 +149,13 @@ class ClientNexus(context: Context, private val coffre: Coffre) {
     private fun certificat(der: ByteArray): X509Certificate =
         CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(der)) as X509Certificate
 
+    /**
+     * Seulement pour UN appel : télécharger le certificat de l'autorité de la maison avant de le connaître.
+     * Rien de ce qui arrive par ce canal n'est cru tel quel : l'empreinte est montrée à la personne, qui la
+     * compare à celle du PC (`nexus serveur appairer`) avant que l'appli l'adopte. Ensuite, seule l'autorité
+     * de la maison est crue (voir construire()). C'est le même principe que l'appli web de NEXUS.
+     */
+    @android.annotation.SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
     private fun confianceAveugle(): Pair<javax.net.ssl.SSLSocketFactory, X509TrustManager> {
         val tm = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
