@@ -72,7 +72,7 @@ data class Reglages(
     val tarifs: Tarifs? = null,
     /** Description du logement pour l'analyse de la consommation. */
     val foyer: Foyer? = null,
-    /** Volet Factures en haut de Finance. */
+    /** Onglet Factures de Finance : contrats masqués. */
     val factures: ReglagesFactures? = null,
 )
 
@@ -276,13 +276,9 @@ object ValidationReglages {
         d.factures?.let { f ->
             when {
                 f.blocsMasques.size > 200 || f.blocsMasques.any { it.isBlank() || it.length > 120 } -> refus += "Factures : liste de blocs masqués invalide"
-                f != actuel.factures -> {
-                    sortie = sortie.copy(factures = f)
-                    changements += "Factures : " + listOf(
-                        if (f.afficher) "volet affiché" else "volet caché",
-                        if (f.replie) "replié" else "déplié",
-                        "${f.blocsMasques.size} bloc(s) masqué(s)",
-                    ).joinToString(", ")
+                f.blocsMasques != actuel.factures?.blocsMasques.orEmpty() -> {
+                    sortie = sortie.copy(factures = (actuel.factures ?: ReglagesFactures()).copy(blocsMasques = f.blocsMasques))
+                    changements += "Factures : ${f.blocsMasques.size} contrat(s) masqué(s)"
                 }
             }
         }

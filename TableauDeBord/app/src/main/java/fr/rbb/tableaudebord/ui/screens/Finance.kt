@@ -155,10 +155,10 @@ fun EcranFinance(
     val ongletDemande by vm.ongletDemande.collectAsStateWithLifecycle()
     val energie by vm.energie.collectAsStateWithLifecycle()
     val suivi by vm.suivi.collectAsStateWithLifecycle()
-    var aResilier by remember { mutableStateOf<fr.rbb.tableaudebord.data.Recurrent?>(null) }
-    aResilier?.let { r ->
-        DialogueResiliation(r.libelle, fermer = { aResilier = null }, valider = { motif ->
-            vm.demanderResiliation("prel:" + r.libelle, r.libelle, motif)
+    var aResilier by remember { mutableStateOf<Pair<String, String>?>(null) }
+    aResilier?.let { (cle, nom) ->
+        DialogueResiliation(nom, fermer = { aResilier = null }, valider = { motif ->
+            vm.demanderResiliation(cle, nom, motif)
             aResilier = null
         })
     }
@@ -167,16 +167,18 @@ fun EcranFinance(
     val factures by vm.factures.collectAsStateWithLifecycle()
     val contratsSuivi = suivi.suivi?.contrats.orEmpty()
     var blocOuvert by rememberSaveable { mutableStateOf<String?>(null) }
-    var toutesFactures by rememberSaveable { mutableStateOf(false) }
+    var energieOuverte by rememberSaveable { mutableStateOf(false) }
+    var prelevementOuvert by rememberSaveable { mutableStateOf<String?>(null) }
+    val prelevements = remember(etat) { etat?.prelevements.orEmpty() }
+    val rapprochement = remember(factures.blocs, prelevements, analyse.analyse) {
+        fr.rbb.tableaudebord.data.Charges.rapprocher(factures.blocs, prelevements, analyse.analyse?.recurrents.orEmpty())
+    }
     var aResilierBloc by remember { mutableStateOf<fr.rbb.tableaudebord.data.BlocFacture?>(null) }
     aResilierBloc?.let { b ->
         DialogueResiliation(b.fournisseur.ifBlank { fr.rbb.tableaudebord.data.Factures.nom(b) }, fermer = { aResilierBloc = null }, valider = { motif ->
             vm.demanderResiliation(b.contrat?.suiviId ?: ("facture:" + b.id), b.fournisseur.ifBlank { fr.rbb.tableaudebord.data.Factures.nom(b) }, motif)
             aResilierBloc = null
         })
-    }
-    if (toutesFactures) {
-        EcranToutesFactures(factures, contratsSuivi, fermer = { toutesFactures = false }, ouvrir = { blocOuvert = it.id })
     }
     factures.blocs.firstOrNull { it.id == blocOuvert }?.let { b ->
         EcranBlocFacture(
@@ -189,8 +191,29 @@ fun EcranFinance(
             masquer = { vm.masquerBloc(b.id); blocOuvert = null },
             resilier = { aResilierBloc = b },
             question = { vm.questionContrat(b, it) },
-            versEnergie = if (b.categorie == "electricite") ({ blocOuvert = null; toutesFactures = false; onglet = FinanceViewModel.ONGLET_ENERGIE }) else null,
+            versEnergie = if (b.categorie == "electricite") ({ blocOuvert = null; energieOuverte = true }) else null,
+            lien = rapprochement.parBloc[b.id],
+            ouvrirPrelevement = { prelevementOuvert = it.cle },
         )
+    }
+    prelevements.firstOrNull { it.cle == prelevementOuvert }?.let { s ->
+        PleinEcran(s.nom, fermer = { prelevementOuvert = null }) { DetailPrelevement(s, retour = { prelevementOuvert = null }, entete = false) }
+    }
+    if (energieOuverte) {
+        PleinEcran("⚡  Électricité", fermer = { energieOuverte = false }) {
+            VueEnergie(
+                etat = energie,
+                importer = vm::importerLinky,
+                recalculer = vm::recalculerEnergie,
+                changerTarifs = vm::changerTarifs,
+                effacer = vm::effacerEnergie,
+                changerFoyer = vm::changerFoyer,
+                avis = avisEnergie,
+                demandeEnCours = demandeEnergie,
+                demanderClaude = vm::demanderConseilsEnergie,
+                conseilClaude = vm::conseilEnergie,
+            )
+        }
     }
 
     LaunchedEffect(message) {
@@ -219,20 +242,11 @@ fun EcranFinance(
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         } else {
             Column(Modifier.fillMaxSize()) {
-                VoletFactures(
-                    factures,
-                    contratsSuivi,
-                    replier = vm::replierFactures,
-                    ouvrir = { blocOuvert = it.id },
-                    toutVoir = { toutesFactures = true },
-                    retrouver = vm::retrouverFactures,
-                )
                 val nonLues = analyse.nonLues.size
                 OngletsPilules(
                     listOf(
-                        "Mois", "Année", "Prélèvements",
+                        "Mois", "Année", "Factures",
                         if (nonLues > 0) "Analyse · $nonLues" else "Analyse",
-                        "Énergie",
                         if (salaires.nouveau != null) "Salaire · 1" else "Salaire",
                     ),
                     choisi = onglet,
@@ -244,21 +258,22 @@ fun EcranFinance(
                         importer = deposer,
                         marquer = vm::marquerAlerte,
                         toutVu = vm::toutVu,
-                        resilier = { aResilier = it },
-                        demandee = { r -> suivi.demandeEnCours("prel:" + r.libelle) != null },
                     )
                     onglet == FinanceViewModel.ONGLET_SALAIRE -> VueSalaires(salaires, deposer, vm::salaireVu)
-                    onglet == FinanceViewModel.ONGLET_ENERGIE -> VueEnergie(
-                        etat = energie,
-                        importer = vm::importerLinky,
-                        recalculer = vm::recalculerEnergie,
-                        changerTarifs = vm::changerTarifs,
-                        effacer = vm::effacerEnergie,
-                        changerFoyer = vm::changerFoyer,
-                        avis = avisEnergie,
-                        demandeEnCours = demandeEnergie,
-                        demanderClaude = vm::demanderConseilsEnergie,
-                        conseilClaude = vm::conseilEnergie,
+                    onglet == FinanceViewModel.ONGLET_FACTURES -> VueCharges(
+                        etat = factures,
+                        suivi = contratsSuivi,
+                        rapprochement = rapprochement,
+                        prelevements = prelevements,
+                        energie = energie,
+                        ouvrir = { blocOuvert = it.id },
+                        ouvrirEnergie = { energieOuverte = true },
+                        ouvrirPrelevement = { prelevementOuvert = it.cle },
+                        resilier = { cle, nom -> aResilier = cle to nom },
+                        demandee = { cle -> suivi.demandeEnCours(cle) != null },
+                        retrouver = vm::retrouverFactures,
+                        importEnCours = importEnCours,
+                        reimporter = vm::importer,
                     )
                     e.vide -> Accueil(importEnCours, importer = vm::importer, commencer = { vm.preparer(mois, null) })
                     onglet == 0 -> VueMois(
@@ -276,8 +291,7 @@ fun EcranFinance(
                             )
                         },
                     )
-                    onglet == 1 -> VueAnnee(e, annee, decalerAnnee = vm::decalerAnnee, versMois = { m -> vm.allerAuMois(m); onglet = 0 })
-                    else -> VuePrelevements(e, importEnCours, vm::importer)
+                    else -> VueAnnee(e, annee, decalerAnnee = vm::decalerAnnee, versMois = { m -> vm.allerAuMois(m); onglet = 0 })
                 }
             }
         }
@@ -938,101 +952,10 @@ private fun GraphiqueAnnee(annee: Int, bilans: List<BilanMois>) {
 // ---------------------------------------------------------------------------
 
 @Composable
-internal fun VuePrelevements(e: EtatFinance, importEnCours: Boolean = false, importer: () -> Unit = {}) {
-    var choisi by rememberSaveable { mutableStateOf<String?>(null) }
-    val suivis = e.prelevements
-    val detail = suivis.firstOrNull { it.cle == choisi }
-    if (detail != null) {
-        BackHandler { choisi = null }
-        DetailPrelevement(detail, retour = { choisi = null })
-        return
-    }
-    // « En cours » : vu dans les 3 derniers mois saisis (le mois en préparation peut être incomplet).
-    val seuil = suivis.maxOfOrNull { it.dernier.first }?.let { YearMonth.parse(it).minusMonths(2).toString() } ?: ""
-    val actifs = suivis.filter { it.dernier.first >= seuil }
-    val arretes = suivis.filter { it.dernier.first < seuil }
-    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "actifs") {
-            Column {
-                TitreSection("En cours · ${euros(actifs.sumOf { it.dernier.second })} par mois")
-                Carte(Modifier.fillMaxWidth()) {
-                    actifs.forEachIndexed { i, s ->
-                        if (i > 0) Filet(retrait = 16.dp)
-                        LignePrelevement(s) { choisi = s.cle }
-                    }
-                }
-                Text(
-                    "Touche un prélèvement pour voir l'évolution de son prix d'année en année.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
-                )
-            }
-        }
-        if (arretes.isNotEmpty()) {
-            item(key = "arretes") {
-                Column {
-                    TitreSection("Arrêtés")
-                    Carte(Modifier.fillMaxWidth()) {
-                        arretes.forEachIndexed { i, s ->
-                            if (i > 0) Filet(retrait = 16.dp)
-                            LignePrelevement(s) { choisi = s.cle }
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "import") {
-            var confirmer by remember { mutableStateOf(false) }
-            if (confirmer) {
-                AlertDialog(
-                    onDismissRequest = { confirmer = false },
-                    title = { Text("Réimporter l'Excel ?") },
-                    text = {
-                        Text(
-                            "Les mois présents dans finance-import.json remplaceront ceux de l'appli, avec leurs lignes et " +
-                                "les modifications faites depuis. Les mois saisis seulement dans l'appli sont gardés.",
-                        )
-                    },
-                    confirmButton = { TextButton(onClick = { confirmer = false; importer() }) { Text("Réimporter") } },
-                    dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
-                )
-            }
-            TextButton(onClick = { confirmer = true }, enabled = !importEnCours, modifier = Modifier.padding(top = 8.dp)) {
-                Text(if (importEnCours) "Import en cours…" else "Réimporter l'Excel")
-            }
-        }
-    }
-}
-
-@Composable
-private fun LignePrelevement(s: SuiviPrelevement, onClick: () -> Unit) {
-    val ev = s.evolution
-    LigneRepere(
-        titre = s.categorie,
-        detail = listOfNotNull(s.organisme, "depuis ${moisCourt(s.premier.first)}").joinToString(" · "),
-        maxLignesTitre = 2,
-        onClick = onClick,
-        fin = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(euros(s.dernier.second), style = MaterialTheme.typography.titleMedium)
-                if (ev != null && abs(ev) >= 0.005) {
-                    Pilule(
-                        pourcent(ev, signe = true),
-                        couleur = if (ev > 0) Rouge else Vert,
-                        fond = if (ev > 0) Sens.fondUrgent else Sens.fondPositif,
-                    )
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun DetailPrelevement(s: SuiviPrelevement, retour: () -> Unit) {
+internal fun DetailPrelevement(s: SuiviPrelevement, retour: () -> Unit, entete: Boolean = true) {
     val annees = s.parAnnee
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
+        if (entete) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = retour) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 Column {

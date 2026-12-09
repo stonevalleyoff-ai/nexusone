@@ -337,7 +337,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     val factures: StateFlow<fr.rbb.tableaudebord.data.EtatFactures> = app.factures.etat
 
-    fun replierFactures(replie: Boolean) = app.factures.replier(replie)
 
     fun masquerBloc(id: String) = app.factures.masquer(id)
 
@@ -400,8 +399,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     companion object {
+        const val ONGLET_FACTURES = 2
         const val ONGLET_ANALYSE = 3
-        const val ONGLET_ENERGIE = 4
-        const val ONGLET_SALAIRE = 5
+        const val ONGLET_SALAIRE = 4
     }
 }

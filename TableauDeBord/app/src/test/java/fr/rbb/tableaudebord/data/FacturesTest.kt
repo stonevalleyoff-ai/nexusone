@@ -79,11 +79,11 @@ class FacturesTest {
     }
 
     @Test
-    fun reglagesDuVoletParClaude() {
+    fun contratsMasquesParClaude() {
         val actuel = Reglages(factures = ReglagesFactures())
         val v = ValidationReglages.valider(Reglages(factures = ReglagesFactures(replie = true, blocsMasques = listOf("mobile-free"))), actuel)
         assertEquals(listOf("mobile-free"), v.aAppliquer.factures!!.blocsMasques)
-        assertTrue(v.changements.single().startsWith("Factures : volet affiché, replié"))
+        assertEquals("Factures : 1 contrat(s) masqué(s)", v.changements.single())
         assertTrue(ValidationReglages.valider(Reglages(factures = ReglagesFactures(blocsMasques = listOf(""))), actuel).refus.isNotEmpty())
         assertTrue(ValidationReglages.valider(actuel, actuel).changements.isEmpty())
     }

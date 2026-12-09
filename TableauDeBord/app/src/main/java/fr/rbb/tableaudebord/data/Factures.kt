@@ -199,11 +199,12 @@ object Factures {
     fun lire(json: String): Result<FichierFactures> = runCatching { JsonTdb.decodeFromString(FichierFactures.serializer(), json) }
 }
 
-/** Réglages du volet (réglables aussi par Claude, reglages.json section « factures »). */
+/** Réglages de l'onglet Factures (réglables aussi par Claude, reglages.json section « factures »). */
 @Serializable
 data class ReglagesFactures(
+    /** Ancien volet en haut de Finance : lu pour les anciens fichiers, sans effet depuis l'onglet Factures. */
     val afficher: Boolean = true,
-    /** Volet replié en haut de Finance (une ligne de total). */
+    /** Idem : sans effet. */
     val replie: Boolean = false,
     @SerialName("blocs_masques") val blocsMasques: List<String> = emptyList(),
 )
@@ -268,7 +269,6 @@ class DepotFactures(context: Context, private val coffre: Coffre, private val fi
         _etat.value = _etat.value.copy(reglages = r)
     }
 
-    fun replier(replie: Boolean) = changerReglages(_etat.value.reglages.copy(replie = replie))
 
     fun masquer(blocId: String) = changerReglages(_etat.value.reglages.let { it.copy(blocsMasques = (it.blocsMasques + blocId).distinct()) })
 

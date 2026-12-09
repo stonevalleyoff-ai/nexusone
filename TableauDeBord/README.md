@@ -233,21 +233,27 @@ L'onglet Finance reprend le fonctionnement de l'Excel « Finance » :
 
 - **Mois** : salaire, prélèvements (catégorie, organisme, banque), dépenses courantes et épargne ; bilan avec la part du salaire, l'argent de poche (salaire − dépenses − épargne) et l'objectif d'épargne de 15 %. Flèches pour changer de mois. « Préparer à partir de… » reprend les prélèvements du mois précédent. « Archiver » verrouille le mois (« Rouvrir » pour le modifier).
 - **Année** : totaux et moyennes, comparaison avec l'année précédente, graphique mois par mois, tableau des mois et de toutes les années.
-- **Prélèvements** : chaque prélèvement suivi dans le temps (même catégorie + même organisme), avec le prix moyen par année, la hausse en %, la courbe mois par mois et la liste des changements de prix.
+- **Factures** : contrats, prélèvements et électricité au même endroit (voir « Factures, prélèvements et énergie » plus bas).
 
 Les données sont dans une base chiffrée à part (`finance.db`, même clé que la base principale). L'import initial lit `finance-import.json` dans le dossier Drive « Tableau de bord » (bouton « Importer les données de l'Excel »). « Réimporter » en bas de l'onglet Prélèvements demande confirmation puis remplace les mois présents dans le fichier ; les mois saisis seulement dans l'appli sont gardés. Ce fichier n'est jamais mis dans le dépôt.
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
-## Factures par contrat (en haut de Finance)
+## Factures, prélèvements et énergie (Finance → Factures)
 
-Un volet en haut de Finance montre le total de tes contrats (par mois et par an), puis un bloc par contrat : électricité, gaz, eau, chaque assurance (habitation, auto, moto, mutuelle, emprunteur, prévoyance, scolaire, juridique, animaux, garanties), internet, mobile, loyer et charges, crédits, impôts locaux, entretien, abonnements, banque… Chaque bloc donne le fournisseur, le montant par mois et par an (« ≈ » quand il est calculé), et une pastille « Hausse », « Échéance » (résiliation dans les 45 jours) ou « À vérifier ». Le volet se replie sur une ligne.
+Un seul onglet réunit ce que tu paies chaque mois :
+
+- **En haut** : le total par mois (contrats + autres prélèvements) et par an.
+- **⚡ Ma consommation d'électricité** : ouvre l'analyse énergie (voir « Énergie » plus bas). Le contrat d'électricité y mène aussi.
+- **Les contrats, par famille** (énergie et eau, télécom, assurances, logement et crédits, abonnements…), chacun avec le prélèvement qui le paie (« prélevé 92 € »). L'appli rapproche le contrat du prélèvement par le nom du fournisseur, sinon par la catégorie quand elle est sans ambiguïté ; elle signale un prélèvement qui ne correspond pas au montant des factures.
+- **Autres prélèvements** : ceux qu'aucun contrat n'explique, des mois saisis (Excel) et des relevés bancaires analysés par Claude réunis quand ils désignent le même fournisseur. Toucher → prix d'année en année ou « Préparer la résiliation… ». Puis les prélèvements arrêtés et « Réimporter l'Excel ».
+
+Chaque contrat : électricité, gaz, eau, chaque assurance (habitation, auto, moto, mutuelle, emprunteur, prévoyance, scolaire, juridique, animaux, garanties), internet, mobile, loyer et charges, crédits, impôts locaux, entretien, abonnements, banque… Chaque bloc donne le fournisseur, le montant par mois et par an (« ≈ » quand il est calculé), et une pastille « Hausse », « Échéance » (résiliation dans les 45 jours) ou « À vérifier ». Le volet se replie sur une ligne.
 
 - **Qui le remplit** : Claude, au tri du matin. Chaque facture, échéancier, avis d'échéance ou contrat reçu (mail, boîte relayée, fichier déposé) va dans le bloc de son contrat, dans `Finance/factures.json`. L'archivage du dimanche, ou le bouton « Retrouver mes factures des 12 derniers mois », fait une fois l'inventaire des 12 derniers mois.
-- **Le détail d'un bloc** : montants, fréquence et mode de paiement, hausse, contrat (ouvrable dans Drive, avec l'échéance et la date limite de résiliation du suivi administratif), factures et documents (ouvrables), évolution des 12 dernières échéances. Actions : « Voir ma consommation » (électricité), « Poser une question à Claude », « Préparer la résiliation », « Masquer ce contrat ».
+- **Le détail d'un bloc** : montants, fréquence et mode de paiement, hausse, contrat (ouvrable dans Drive, avec l'échéance et la date limite de résiliation du suivi administratif), factures et documents (ouvrables), évolution des 12 dernières échéances. Le prélèvement qui le paie (relevés bancaires et mois saisis, avec le prix d'année en année). Actions : « Voir ma consommation d'électricité », « Poser une question à Claude », « Préparer la résiliation », « Masquer ce contrat ».
 - **Une facture dans le mauvais contrat** : menu de la facture → « Pas le bon contrat… ». Elle change de bloc tout de suite, et Claude reprend la correction au tri suivant.
-- **Tout voir** : tous les contrats par famille, avec le total de chaque famille.
-- **Réglable par Claude** : section `factures` de `reglages.json` (volet affiché ou caché, replié, contrats masqués).
+- **Réglable par Claude** : section `factures` de `reglages.json` (contrats masqués).
 
 ## Analyse des relevés bancaires (Finance → Analyse)
 
@@ -321,7 +327,7 @@ L'onglet Salaire montre le bulletin du mois choisi avec la variation, le comment
 
 La première fois, l'archivage du dimanche reprend les bulletins et relevés déjà présents dans les archives et dans Gmail (24 derniers mois).
 
-## Énergie (Finance → Énergie)
+## Énergie (Finance → Factures → ⚡ Ma consommation d'électricité)
 
 Import d'un export Linky (site Enedis, « Mes données » : le classeur Excel .xlsx tel quel, ou un CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
 

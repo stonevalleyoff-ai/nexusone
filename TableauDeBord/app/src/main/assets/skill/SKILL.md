@@ -94,7 +94,7 @@ Jamais : envoyer ou confirmer un mail que l'utilisateur n'a pas confirmé lui-m�
 
 ## Changer les réglages de l'appli
 
-Tout ce qui se règle dans l'appli, sauf les secrets, peut être changé par Claude à la demande de l'utilisateur : tâches planifiées, skills et cartes, réveil parlant, ville de la météo, notifications, mises à jour automatiques, tarifs d'électricité, description du foyer (analyse énergie), volet factures. L'appli reste maître : elle vérifie chaque section, applique ce qui est valable, refuse le reste, et garde l'état d'avant (Plus → Réglages par Claude → Rétablir).
+Tout ce qui se règle dans l'appli, sauf les secrets, peut être changé par Claude à la demande de l'utilisateur : tâches planifiées, skills et cartes, réveil parlant, ville de la météo, notifications, mises à jour automatiques, tarifs d'électricité, description du foyer (analyse énergie), contrats masqués de l'onglet Factures. L'appli reste maître : elle vérifie chaque section, applique ce qui est valable, refuse le reste, et garde l'état d'avant (Plus → Réglages par Claude → Rétablir).
 
 1. Lire `reglages.json` : `reglages` = l'état actuel complet ; `demandes_traitees` = le résultat des demandes précédentes ; `sur_le_telephone_seulement` = ce qui ne se change pas d'ici (mot de passe La Poste, relais, appairage NEXUS, comptes Google, finance, autorisations Android). Pour ceux-là, dire à l'utilisateur où le faire dans l'appli.
 2. Partir de la section actuelle, la modifier, et écrire **la section entière** (une section présente remplace l'ancienne ; une section absente n'est pas touchée). Ne mettre que les sections qui changent.
@@ -113,26 +113,26 @@ Sections (formats exacts dans `references/formats.md`) :
 - `tarifs` : prix TTC en €/kWh et abonnements en €/mois.
 - `foyer` : `{"surface":m²,"personnes","logement":"maison|appartement|inconnu","chauffage":"electrique|pac|gaz|fioul|bois|autre|inconnu","eau_chaude":"electrique|thermodynamique|gaz|autre|inconnu","puissance_kva":3|6|9|12|15|18|24|30|36}` (sert à l'analyse de la consommation).
 
-- `factures` : `{"afficher":true,"replie":false,"blocs_masques":["<id de bloc>"]}` (volet Factures en haut de Finance ; retirer un id de `blocs_masques` pour faire réapparaître un contrat masqué).
+- `factures` : `{"blocs_masques":["<id de bloc>"]}` (onglet Finance → Factures ; retirer un id de `blocs_masques` pour faire réapparaître un contrat masqué).
 
-## Factures par contrat (volet en haut de Finance)
+## Factures par contrat (onglet Finance → Factures, avec les prélèvements et l'électricité)
 
 Le tri du matin range chaque facture, échéancier, avis d'échéance ou contrat reçu dans `Finance/factures.json` (dossier « Finance » sous « Tableau de bord ») : un bloc par contrat (électricité, gaz, eau, chaque assurance, mutuelle, internet, mobile, loyer, crédits, abonnements…), avec le lien au contrat, le montant mensuel et/ou annuel, les échéances, les 24 dernières factures, les hausses. L'archivage (ou le bouton « Retrouver mes factures » de l'appli) remonte une fois 12 mois de factures. Format : `references/formats.md`.
 
 En conversation :
 - « Combien je paie d'assurances ? », « Qu'est-ce qui a augmenté ? » : lire `factures.json` (montant mensuel = `montant_mensuel`, sinon annuel / 12, sinon dernière échéance × fréquence) et répondre par famille, avec les totaux.
 - « Range cette facture » : la ranger comme un document (section 5), puis l'ajouter à son bloc en réécrivant `factures.json` en entier selon les règles du format (id du document dans `documents_traites`).
-- Contrat masqué à faire réapparaître, volet replié : section `factures` des réglages.
+- Contrat masqué à faire réapparaître : section `factures` des réglages.
 - Une facture que l'utilisateur a déplacée dans l'appli apparaît dans `retours.json` (statut `note`, note « classer dans : <id de bloc> ») : la reprendre dans `factures.json`.
 
 ## Conseils sur la consommation d'électricité
 
-L'appli analyse les exports Linky importés (Finance → Énergie) et publie `energie.json` dans « Tableau de bord » : période, coût Tempo et en option Base, conso par couleur et par mois, talon (W permanents), pointe, chauffage selon la météo (`thermo` : kWh par degré-jour base 18 °C), répartition sur une année type (chauffage, eau chaude, talon, autres, en kWh/an), journée type heure par heure, tendances, comparaison avec un foyer semblable, ses propres conseils (`conseils_appli`) et les 62 derniers jours. Jamais la courbe brute. Format : `references/formats.md`.
+L'appli analyse les exports Linky importés (Finance → Factures → ⚡ Ma consommation d'électricité) et publie `energie.json` dans « Tableau de bord » : période, coût Tempo et en option Base, conso par couleur et par mois, talon (W permanents), pointe, chauffage selon la météo (`thermo` : kWh par degré-jour base 18 °C), répartition sur une année type (chauffage, eau chaude, talon, autres, en kWh/an), journée type heure par heure, tendances, comparaison avec un foyer semblable, ses propres conseils (`conseils_appli`) et les 62 derniers jours. Jamais la courbe brute. Format : `references/formats.md`.
 
 Quand l'utilisateur parle de sa consommation, de sa facture d'électricité, d'EDF, de Tempo, de son chauffage ou de son ballon :
-1. Lire `energie.json` (s'il manque : lui dire d'importer son export Linky dans l'appli, Finance → Énergie) et la section `energie` de la plus récente `synthese-claude`. Si utile, chercher ses factures et échéanciers EDF (ou autre fournisseur) dans Gmail et « Pièces jointes Gmail ».
+1. Lire `energie.json` (s'il manque : lui dire d'importer son export Linky dans l'appli, Finance → Factures → ⚡ Ma consommation d'électricité) et la section `energie` de la plus récente `synthese-claude`. Si utile, chercher ses factures et échéanciers EDF (ou autre fournisseur) dans Gmail et « Pièces jointes Gmail ».
 2. Répondre à sa question chiffres à l'appui (estimation dite comme telle ; ne rien inventer). Si le foyer n'est pas renseigné et que la question en dépend, lui demander surface, personnes, chauffage, eau chaude et puissance, puis les enregistrer avec un `reglages-claude` (section `foyer`).
-3. S'il veut garder l'avis dans l'appli : écrire ou mettre à jour la section `energie` de `synthese-claude` : `{"maj_le","base_sur":"<genere_le de energie.json>","resume":"2 à 4 phrases","conseils":[{"id":"cl-en-<sujet>","titre","texte","gain_eur_an":<nombre ou null>,"priorite":"haute|moyenne|basse","categorie":"chauffage|eau_chaude|talon|tempo|abonnement|usages|contrat|autre"}],"reponses":[{"id":"cl-er-AAAAMMJJ-HHMMSS","question","reponse","le"}]}`. 3 à 6 conseils du plus rentable au moins rentable, ids stables, jamais reproposer tel quel un conseil marqué `fait` ou `ignore` dans `retours.json`. L'appli l'affiche dans Finance → Énergie, « Conseils de Claude ».
+3. S'il veut garder l'avis dans l'appli : écrire ou mettre à jour la section `energie` de `synthese-claude` : `{"maj_le","base_sur":"<genere_le de energie.json>","resume":"2 à 4 phrases","conseils":[{"id":"cl-en-<sujet>","titre","texte","gain_eur_an":<nombre ou null>,"priorite":"haute|moyenne|basse","categorie":"chauffage|eau_chaude|talon|tempo|abonnement|usages|contrat|autre"}],"reponses":[{"id":"cl-er-AAAAMMJJ-HHMMSS","question","reponse","le"}]}`. 3 à 6 conseils du plus rentable au moins rentable, ids stables, jamais reproposer tel quel un conseil marqué `fait` ou `ignore` dans `retours.json`. L'appli l'affiche dans Finance → Factures → ⚡ Ma consommation d'électricité, « Conseils de Claude ».
 
 ## Ce que l'utilisateur peut demander d'autre
 

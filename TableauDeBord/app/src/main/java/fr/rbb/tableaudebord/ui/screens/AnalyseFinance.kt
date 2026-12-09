@@ -53,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.rbb.tableaudebord.data.AlerteFinance
 import fr.rbb.tableaudebord.data.EtatAnalyse
-import fr.rbb.tableaudebord.data.Recurrent
 import fr.rbb.tableaudebord.data.ReleveAImporter
 import fr.rbb.tableaudebord.data.ReleveRefuse
 import fr.rbb.tableaudebord.data.Releves
@@ -83,18 +82,6 @@ fun iconeAlerte(type: String) = when (type) {
     else -> "⚠️"
 }
 
-/** « +3,20 € » en rouge pour une hausse, en vert pour une baisse. */
-@Composable
-private fun Variation(v: Double?) {
-    if (v == null || abs(v) < 0.005) return
-    Text(
-        (if (v > 0) "+" else "−") + euro.format(abs(v)),
-        style = MaterialTheme.typography.labelMedium,
-        color = if (v > 0) RougeUrgent else VertBaisse,
-        fontWeight = FontWeight.SemiBold,
-    )
-}
-
 @Composable
 fun VueAnalyse(
     etat: EtatAnalyse,
@@ -102,8 +89,6 @@ fun VueAnalyse(
     importer: (List<android.net.Uri>) -> Unit,
     marquer: (AlerteFinance, String?) -> Unit,
     toutVu: () -> Unit,
-    resilier: (Recurrent) -> Unit = {},
-    demandee: (Recurrent) -> Boolean = { false },
 ) {
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importer(it) }
     val a = etat.analyse
@@ -194,18 +179,15 @@ fun VueAnalyse(
             }
         }
 
-        // Prélèvements récurrents
+        // Les prélèvements récurrents vivent dans l'onglet Factures, avec les contrats qu'ils paient.
         if (a.recurrents.isNotEmpty()) {
             item {
-                TitreSection("Prélèvements récurrents (${a.recurrents.size})")
                 Text(
-                    "Touche un prélèvement pour faire préparer sa lettre de résiliation par Claude.",
+                    "${a.recurrents.size} prélèvements récurrents repérés : ils sont dans l'onglet Factures, à côté du contrat qu'ils paient.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val tries = a.recurrents.sortedWith(compareByDescending<Recurrent> { (it.variation ?: 0.0) > 0.005 }.thenByDescending { it.montantActuel ?: 0.0 })
-            itemsSurs(tries, cle = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r, demandee(r)) { resilier(r) } }
         }
 
         // Synthèse mensuelle
@@ -272,55 +254,6 @@ private fun CarteAlerte(a: AlerteFinance, statut: String?, marquer: (AlerteFinan
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LigneRecurrent(r: Recurrent, demandee: Boolean, resilier: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Carte(Modifier.fillMaxWidth(), onClick = { menu = true }) {
-        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(if (demandee) "Lettre de résiliation déjà demandée" else "Préparer la résiliation…") },
-                enabled = !demandee,
-                onClick = { menu = false; resilier() },
-            )
-        }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(r.libelle, fontWeight = FontWeight.Medium)
-                Text(
-                    listOfNotNull(r.categorie, r.frequence, r.banque, r.dernierDebit?.let { "dernier " + jourLisible(it) }).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            val points = r.historique.sortedBy { it.mois }.mapNotNull { it.montant }
-            if (points.size >= 2) {
-                MiniCourbe(points, Modifier.size(width = 64.dp, height = 28.dp).padding(horizontal = 6.dp))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(e(r.montantActuel), fontWeight = FontWeight.SemiBold)
-                Variation(r.variation ?: r.montantActuel?.let { act -> r.montantPrecedent?.let { act - it } })
-            }
-        }
-    }
-}
-
-/** Petite courbe de l'évolution d'un prélèvement, mois par mois. */
-@Composable
-private fun MiniCourbe(points: List<Double>, modifier: Modifier) {
-    val couleur = if (points.last() > points.first() + 0.005) RougeUrgent else MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        val mini = points.min()
-        val maxi = points.max()
-        val ecart = (maxi - mini).takeIf { it > 0.0001 } ?: 1.0
-        val pas = size.width / (points.size - 1)
-        fun y(v: Double) = (size.height - (v - mini) / ecart * size.height).toFloat()
-        val chemin = Path()
-        points.forEachIndexed { i, v -> if (i == 0) chemin.moveTo(0f, y(v)) else chemin.lineTo(i * pas, y(v)) }
-        drawPath(chemin, couleur, style = Stroke(width = 2.dp.toPx()))
-        drawCircle(couleur, 2.5.dp.toPx(), Offset(size.width, y(points.last())))
     }
 }
 

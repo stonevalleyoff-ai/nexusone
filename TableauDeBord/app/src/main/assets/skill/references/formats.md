@@ -271,7 +271,7 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
     "tarifs": {"bleuHc": 0.1356, "bleuHp": 0.1654, "blancHc": 0.1536, "blancHp": 0.1921, "rougeHc": 0.1615, "rougeHp": 0.7295,
                "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0},
     "foyer": {"surface": 80, "personnes": 2, "logement": "maison", "chauffage": "electrique", "eau_chaude": "electrique", "puissance_kva": 9},
-    "factures": {"afficher": true, "replie": false, "blocs_masques": []}
+    "factures": {"blocs_masques": []}
   },
   "sur_le_telephone_seulement": ["mot de passe de la boîte La Poste", "…"],
   "demandes_traitees": [

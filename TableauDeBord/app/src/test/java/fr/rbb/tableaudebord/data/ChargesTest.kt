@@ -1,0 +1,79 @@
+package fr.rbb.tableaudebord.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ChargesTest {
+
+    private fun bloc(id: String, categorie: String, fournisseur: String, mensuel: Double? = null, statut: String = "actif") =
+        BlocFacture(id = id, categorie = categorie, fournisseur = fournisseur, montantMensuel = mensuel, statut = statut)
+
+    private fun excel(categorie: String, organisme: String?, montant: Double) =
+        SuiviPrelevement(categorie, organisme, listOf("2026-10" to montant, "2026-11" to montant))
+
+    private fun banque(libelle: String, montant: Double) = Recurrent(libelle = libelle, montantActuel = montant)
+
+    @Test
+    fun parLeFournisseur() {
+        val r = Charges.rapprocher(
+            listOf(bloc("elec", "electricite", "EDF"), bloc("hab", "assurance_habitation", "MAIF")),
+            listOf(excel("Électricité", "EDF", 92.0), excel("Assurance maison", "Maif", 21.5), excel("Netflix", null, 13.49)),
+            listOf(banque("PRLV SEPA EDF CLIENTS PARTICULIERS", 92.0), banque("PRLV SEPA FREE MOBILE", 19.99)),
+        )
+        assertEquals("EDF", r.parBloc.getValue("elec").excel?.organisme)
+        assertEquals(92.0, r.parBloc.getValue("elec").banque?.montantActuel)
+        assertEquals("Maif", r.parBloc.getValue("hab").excel?.organisme)
+        assertNull(r.parBloc.getValue("hab").banque)
+        assertEquals(listOf("Netflix"), r.excelSeuls.map { it.categorie })
+        assertEquals(listOf("PRLV SEPA FREE MOBILE"), r.banqueSeuls.map { it.libelle })
+    }
+
+    @Test
+    fun autresPrelevementsReunis() {
+        val r = Charges.rapprocher(
+            emptyList(),
+            listOf(excel("Streaming", "Netflix", 13.49), excel("Salle de sport", null, 30.0)),
+            listOf(banque("PRLV SEPA NETFLIX.COM", 13.49), banque("PRLV SEPA FREE MOBILE", 19.99)),
+        )
+        assertEquals(listOf("Netflix", null, null), r.autres.map { it.excel?.organisme })
+        assertEquals(listOf("PRLV SEPA NETFLIX.COM", null, "PRLV SEPA FREE MOBILE"), r.autres.map { it.banque?.libelle })
+    }
+
+    @Test
+    fun lesMotsGeneriquesNeSuffisentPas() {
+        // « Assurance » et « France » sont partout : ils ne rapprochent rien.
+        val r = Charges.rapprocher(
+            listOf(bloc("auto", "assurance_auto", "Assurance France Auto")),
+            listOf(excel("Assurance", "Groupama France", 40.0)),
+            emptyList(),
+        )
+        assertEquals(emptyMap<String, LienPrelevements>(), r.parBloc)
+    }
+
+    @Test
+    fun parLaCategorieSeulementSansAmbiguite() {
+        val un = Charges.rapprocher(listOf(bloc("eau", "eau", "")), listOf(excel("Eau", null, 30.0)), emptyList())
+        assertEquals(30.0, un.parBloc.getValue("eau").excel?.dernier?.second)
+        val deux = Charges.rapprocher(listOf(bloc("eau", "eau", "")), listOf(excel("Eau", null, 30.0), excel("Eau", "Veolia", 12.0)), emptyList())
+        assertNull(deux.parBloc["eau"])
+    }
+
+    @Test
+    fun unPrelevementPourUnSeulContratEtLeMontantDeparage() {
+        val r = Charges.rapprocher(
+            listOf(bloc("auto", "assurance_auto", "MACIF", mensuel = 48.0), bloc("hab", "assurance_habitation", "MACIF", mensuel = 17.0)),
+            listOf(excel("Assurance", "MACIF", 17.2), excel("Assurance", "Macif", 47.9)),
+            emptyList(),
+        )
+        assertEquals(47.9, r.parBloc.getValue("auto").excel?.dernier?.second)
+        assertEquals(17.2, r.parBloc.getValue("hab").excel?.dernier?.second)
+        assertEquals(0, r.excelSeuls.size)
+    }
+
+    @Test
+    fun contratResilieSansPrelevement() {
+        val r = Charges.rapprocher(listOf(bloc("tel", "mobile", "Orange", statut = "resilie")), listOf(excel("Mobile", "Orange", 15.0)), emptyList())
+        assertEquals(1, r.excelSeuls.size)
+    }
+}
