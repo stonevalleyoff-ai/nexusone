@@ -115,9 +115,30 @@ Pas encore essayé sur un vrai téléphone : l'appli a été compilée et ses te
 | --- | --- | --- |
 | `synthese-gmail-AAAA-MM-JJ.json` | tri Gmail de Claude | l'appli (le plus récent) |
 | `synthese-laposte-AAAA-MM-JJ.json` | tri laposte.net de Claude | l'appli (le plus récent) |
+| `synthese-claude-AAAA-MM-JJ.json` | Claude en conversation (skill) et tri du matin | l'appli (le plus récent) |
+| `skills.json` | l'appli (page Skills de Claude) | Claude, à chaque conversation et au tri |
 | `retours.json` | l'appli | Claude, au tri suivant |
 
 Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Une question posée avec « Demander à Claude » part tout de suite au relais s'il est configuré ; sinon (ou si l'envoi échoue) elle attend dans `retours.json` et Claude y répond dans les conseils du tri suivant.
+
+## Skills de Claude (page Plus → Skills de Claude)
+
+Quand tu parles à Claude sur claude.ai (« rappelle-moi d'appeler le garage demain », « note que… », « ajoute du lait aux courses »), la skill **tableau-de-bord** de ton compte écrit le résultat dans `synthese-claude-*.json`, et l'appli l'affiche à la synchronisation suivante (au plus tard 15 minutes, ou Actualiser).
+
+- **Réglages dans l'appli :** chaque skill a un nom, un interrupteur, ses phrases déclencheuses (une par ligne), ses réglages propres et des précisions libres pour Claude ; « Demander confirmation » fait que Claude montre ce qu'il va écrire avant de l'écrire. L'appli les envoie dans `skills.json` ; Claude les relit à chaque fois, donc rien à réinstaller quand tu les changes.
+- **Rappel :** heure par défaut quand seul le jour est dit. Le rappel apparaît sur Aujourd'hui (48 heures à l'avance) et dans Plus → Rappels, et **sonne à l'heure** par une notification avec « C'est fait », même appli fermée (alarme exacte si Android l'autorise). L'appli regarde Drive toutes les 15 minutes : un rappel demandé pour dans 10 minutes peut arriver en retard. Un rappel manqué de moins de 12 heures sonne au réveil du téléphone.
+- **Note :** rangée dans un carnet (par défaut « Notes ») ; Plus → Notes, la corbeille la supprime.
+- **Listes :** listes connues (Courses, Cadeaux, Bricolage, la première par défaut), et Claude peut en créer une nouvelle si tu le permets. Plus → Listes : cocher un élément le retire.
+- **Personnalisée :** ta propre consigne et tes phrases ; le résultat ne peut être qu'une tâche, un rappel, une note, un élément de liste ou une carte.
+- **Ce qui revient à Claude :** rappel fait ou annulé, note supprimée, élément coché et carte masquée partent dans `retours.json` (`fait` ou `ignore`), comme les tâches ; Claude les retire et ne les recrée pas.
+
+**Installer la skill dans Claude (une fois) :** Plus → Skills de Claude → « Envoyer la skill tableau-de-bord ». L'appli prépare `tableau-de-bord.zip` avec les identifiants de **tes** dossiers Drive (le modèle est dans `app/src/main/assets/skill/`, sans aucun identifiant) ; enregistre-le, puis claude.ai → Réglages → Capacités → Skills → téléverser (il remplace l'ancienne). À refaire seulement quand une mise à jour de l'appli change ce modèle.
+
+## Cartes de Claude (page Aujourd'hui)
+
+Claude peut tenir librement des **cartes de suivi** en haut de la page Aujourd'hui : projets en cours, dossiers importants, démarches qui durent. Il les crée, les met à jour et les retire lui-même, au tri du matin et en conversation (« suis ce dossier »). Une carte a un titre, l'état du sujet en quelques phrases, une couleur de sens (alerte, à surveiller, info, bonne nouvelle), une icône, des étapes cochées ou non, un avancement en pourcentage, et des liens vers une tâche, un document ou l'agenda. Les cartes épinglées passent d'abord, puis par sens ; 12 au plus.
+
+Réglages (Plus → Skills de Claude → Cartes) : interrupteur, ce que Claude doit suivre en cartes (texte libre) et le nombre de cartes au plus. La croix d'une carte la **masque** : Claude ne la recrée pas sur le même sujet. Format exact : `app/src/main/assets/skill/references/formats.md`.
 
 ## Navigation et apparence
 
@@ -127,7 +148,7 @@ L'allure est la même sur tous les téléphones, en clair comme en sombre (l'app
 
 ## Aujourd'hui (page d'accueil)
 
-En haut, le résumé du jour (nombre de choses à faire, tâches, rendez-vous sous 7 jours, argent de poche), puis la météo et la couleur Tempo. Ensuite un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance) et conseils de Claude (toucher pour lire). En bas : « Demander à Claude ».
+En haut, le résumé du jour (nombre de choses à faire, tâches, rendez-vous sous 7 jours, argent de poche), puis la météo et la couleur Tempo, les rappels des prochaines 48 heures et les cartes de suivi de Claude. Ensuite un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance) et conseils de Claude (toucher pour lire). En bas : « Demander à Claude ».
 
 ## Notifications et jours Tempo
 
@@ -223,7 +244,7 @@ L'appli décide quand Claude travaille. Sur claude.ai, il ne reste qu'**une tâc
   - Archivage des documents.
   - Analyse des relevés.
   - Suivi administratif.
-  - **Tâche personnalisée** : ta propre consigne, encadrée par l'appli. Le résultat ne peut être que des tâches, rendez-vous, conseils, documents rangés ou brouillons Gmail, écrits dans `synthese-claude-*.json`.
+  - **Tâche personnalisée** : ta propre consigne, encadrée par l'appli. Le résultat ne peut être que des tâches, rendez-vous, conseils, rappels, notes, éléments de liste, cartes, documents rangés ou brouillons Gmail, écrits dans `synthese-claude-*.json`.
 - **Horaires :** jours au choix (raccourcis Tous les jours, Jours ouvrés, Week-end) et une ou plusieurs heures. Une alarme Android réveille le téléphone à l'heure du prochain programme, même verrouillé. Les programmes manqués de moins de 20 minutes sont rattrapés.
 - **Tri avec boîte relayée :** l'appli fait d'abord la relève IMAP, puis envoie le tri.
 - **« Demander à Claude »** (page Aujourd'hui) : la question part tout de suite au relais. La réponse revient en conseil « Réponse : … ».

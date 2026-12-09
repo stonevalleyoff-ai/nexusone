@@ -1,0 +1,128 @@
+---
+name: tableau-de-bord
+description: Lire et alimenter l'appli Android « Tableau de bord » (tâches, rappels, notes, listes de courses ou autres, cartes de suivi sur la page Aujourd'hui, rendez-vous, échéances, conseils, documents, sujets d'actualité, expéditeurs à prévenir), dont les données vivent dans le Google Drive de l'utilisateur, dossier « Tableau de bord ». Utilise cette skill dès que l'utilisateur parle de son tableau de bord, de « l'appli », de ses tâches ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « fais-moi penser à… », « note que… », « retiens… », « ajoute… aux courses », « mets… sur la liste », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous », « note ce conseil » ; quand il veut ranger un document dans ses papiers, suivre un sujet dans ses actualités, ou demande ce qui est en retard, prévu cette semaine, ce qu'il y a dans ses notes ou ses listes, même sans prononcer le mot « tableau de bord ».
+---
+
+# Tableau de bord
+
+L'appli Android de l'utilisateur affiche ce que lui préparent ses tris de mails par Claude et ses conversations avec Claude. Tout passe par des **fichiers JSON dans son Google Drive** : l'appli les lit à chaque synchronisation (au plus tard toutes les 15 minutes, ou en touchant **Actualiser**). Une conversation ne parle jamais directement à l'appli ; elle lit et écrit ces fichiers.
+
+Il faut le connecteur **Google Drive** (et **Google Calendar** pour les rendez-vous). S'ils manquent, le dire et proposer de les connecter ; ne rien inventer.
+
+## Où sont les données
+
+Dossier Drive « Tableau de bord » : ID `{{DOSSIER_TDB}}`.
+
+| Fichier | Écrit par | Cette skill peut… |
+|---|---|---|
+| `skills.json` | l'appli (réglages des skills et des cartes) | **lire seulement** |
+| `synthese-gmail-AAAA-MM-JJ.json` | tri Gmail du matin | **lire seulement** |
+| `synthese-laposte-AAAA-MM-JJ.json` | tri Gmail (boîte laposte.net relayée) | **lire seulement** |
+| `synthese-claude-AAAA-MM-JJ.json` | **cette skill** (conversations) | lire et écrire |
+| `retours.json` | l'appli (tâches cochées, rappels faits, notes supprimées, cartes masquées, questions) | **lire seulement, jamais modifier** |
+| sous-dossiers « À trier », « Relais mails » | l'appli | ne pas toucher |
+
+Documents rangés : dossier « Pièces jointes Gmail » (ID `{{DOSSIER_PJ}}`), un sous-dossier par mois nommé exactement `AAAA-MM`.
+
+Formats complets et exemples : `references/formats.md` (à lire avant d'écrire un fichier).
+
+## Toujours commencer par les réglages
+
+Avant d'écrire quoi que ce soit, lire `skills.json` (il est réglé dans l'appli, page Plus → Skills de Claude). Il contient :
+- `skills` : une liste de skills, chacune avec `genre` (`rappel`, `note`, `liste`, `perso`), `nom`, `actif`, `declencheurs` (phrases qui la déclenchent), ses réglages propres, `consigne` (précisions de l'utilisateur, à suivre) et `confirmer`.
+- `cartes` : `actif`, `sujets` (ce que l'utilisateur veut voir suivi en cartes), `max`.
+
+Choisir la skill **active** dont une phrase de `declencheurs` correspond le mieux à ce que dit l'utilisateur (le sens compte plus que les mots exacts). Si aucune ne correspond, appliquer les sections 2 à 6 ci-dessous comme avant. Une skill **inactive** ne s'applique pas : si l'utilisateur demande exactement ce qu'elle fait, le lui dire (« la skill Rappel est désactivée dans l'appli »). Si `confirmer` est vrai, montrer ce qui va être écrit et attendre son accord. Si `skills.json` n'existe pas, utiliser les réglages par défaut : rappel à 09:00, carnet « Notes », listes « Courses », cartes actives (6 au plus).
+
+### Rappel (`genre: "rappel"`)
+« Rappelle-moi d'appeler le garage demain » → un élément de `rappels` : `{"id":"cl-r-AAAAMMJJ-HHMMSS","texte":"Appeler le garage","le":"2026-12-10T09:00:00+01:00","skill":"<id de la skill>"}`.
+- `le` : date-heure ISO **avec fuseau** (Europe/Paris). Seul le jour est dit → `heure_par_defaut` de la skill. « Dans 20 minutes » → l'heure exacte. Toujours dire à l'utilisateur le jour et l'heure retenus.
+- `texte` : court, à l'impératif, lisible dans une notification.
+- L'appli sonne à l'heure (notification), même fermée. Elle vérifie Drive toutes les 15 minutes environ : un rappel à moins d'un quart d'heure peut arriver en retard, le dire.
+- Pas d'événement d'agenda pour un rappel, sauf si la `consigne` de la skill le demande.
+
+### Note (`genre: "note"`)
+« Note que le code du portail est changé » → un élément de `notes` : `{"id":"cl-n-AAAAMMJJ-HHMMSS","texte":"…","carnet":"<carnet>","le":"AAAA-MM-JJ"}`.
+- `carnet` : celui que nomme l'utilisateur, sinon le `carnet` de la skill.
+- Garder le texte de l'utilisateur, reformulé seulement pour être clair. **Jamais** de mot de passe, code de carte, IBAN ou numéro complet : refuser poliment et expliquer pourquoi (le fichier est dans Drive, en clair).
+
+### Liste (`genre: "liste"`)
+« Ajoute du lait et des œufs aux courses » → dans `listes`, la liste `{"nom":"Courses","elements":[…]}`, un élément par chose : `{"id":"cl-l-AAAAMMJJ-HHMMSS-1","texte":"Lait","ajoute_le":"AAAA-MM-JJ"}`.
+- Liste nommée par l'utilisateur, sinon la première des `listes` de la skill. Une liste inconnue n'est créée que si `creer_liste` est vrai ; sinon demander laquelle prendre.
+- Ne pas ajouter un élément déjà présent (même texte, sans tenir compte des majuscules) dans la liste.
+
+### Skill personnalisée (`genre: "perso"`)
+Suivre sa `consigne`. Le résultat ne peut être qu'une tâche, un rappel, une note, un élément de liste ou une carte, dans `synthese-claude`.
+
+## Les cartes de la page Aujourd'hui
+
+Si `cartes.actif` est vrai, Claude a **toute liberté** pour tenir sur la page Aujourd'hui des cartes qui l'aident à suivre ce qui compte : les `sujets` de `skills.json` (par exemple projets en cours, dossiers importants, démarches qui durent plusieurs jours), et tout ce que Claude juge utile de garder à l'œil. Une carte = un sujet suivi dans la durée, pas une tâche isolée (les tâches ont leur place).
+
+Format : un élément de `cartes`, voir `references/formats.md`. L'essentiel :
+- `titre` court ; `texte` de 1 à 3 phrases, l'état du sujet **aujourd'hui** ; `sens` (`info`, `surveiller`, `bon`, `alerte`) ; `icone` (`projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif`, `info`).
+- `lignes` : étapes ou points à suivre (`{"texte","fait"}`), 8 au plus. `avancement` : 0 à 100, seulement s'il a un sens.
+- `liens` : vers une tâche (`{"type":"tache","id":"…"}`), un document (`{"type":"document","id":"<drive_id>","titre":"…"}`) ou l'agenda (`{"type":"agenda","id":"…"}`).
+- `epinglee` : vrai seulement si l'utilisateur l'a demandé. `expire_le` (AAAA-MM-JJ) : quand la carte n'aura plus lieu d'être.
+- `maj_le` : date-heure de la dernière mise à jour de son contenu.
+
+Règles :
+- **Garder le même `id`** quand on met une carte à jour (`cl-k-<sujet-court>`, ex. `cl-k-travaux-cuisine`) ; ne pas en créer une seconde sur le même sujet.
+- Pas plus de `cartes.max` cartes. Retirer celles qui n'ont plus d'objet (dossier clos, projet terminé) plutôt que les laisser vieillir.
+- Une carte dont l'`id` est marqué `ignore` dans `retours.json` a été **masquée** par l'utilisateur : la retirer et ne pas la recréer sur le même sujet, sauf s'il le demande.
+- En conversation, proposer une carte quand un sujet dure (« je te mets une carte pour suivre ce dossier ? ») ou la créer directement si l'utilisateur dit « suis ce dossier ». La mettre à jour quand la conversation apporte du nouveau.
+- Si `cartes.actif` est faux, ne pas créer ni mettre à jour de cartes, et retirer celles qui existent.
+
+## Ce que l'utilisateur peut demander d'autre
+
+### 1. « Qu'est-ce que j'ai à faire ? » : lire l'état
+1. `search_files` dans le dossier : prendre la plus récente `synthese-gmail-*`, `synthese-laposte-*` et `synthese-claude-*` ; les lire (`download_file_content`), plus `retours.json`.
+2. Tâches ouvertes = toutes les tâches des trois fichiers, **moins** celles dont l'`id` est marqué `fait` ou `ignore` dans `retours.json` ; appliquer les reports (`reporte` → `nouvelle_echeance`) et tenir compte des `note`.
+3. Répondre court, trié : en retard, aujourd'hui, cette semaine, plus tard, sans date ; avec la source (Gmail, La Poste, Claude). Puis les rappels à venir, les rendez-vous et échéances (`echeances`) et, si utile, les conseils récents.
+
+Même principe pour « qu'est-ce que j'ai noté ? », « qu'est-ce qu'il y a sur la liste des courses ? » : `notes` et `listes` de `synthese-claude`, moins les ids marqués `fait`/`ignore`.
+
+Autres lectures possibles : conseils (`conseils`), documents récents (`documents`), sujets d'actualité (`centres_interet`), **expéditeurs à prévenir** du changement d'adresse laposte.net (`expediteurs` de la synthèse La Poste : classes `priorite`, `a_changer`, `personne`, `inutile`).
+
+### 2. Ajouter, modifier ou retirer une tâche
+Une tâche : `{"id":"cl-AAAAMMJJ-HHMMSS","titre":"…","action":"ce qu'il faut faire concrètement","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur":"Conversation avec Claude","objet":"<sujet de la conversation>","date":"AAAA-MM-JJ"}}`
+- Titre court (≤ 60 caractères), action concrète ; `priorite` haute seulement si c'est urgent ou coûteux à rater.
+- Date relative (« vendredi », « dans 15 jours ») → calculer la date exacte (fuseau Europe/Paris) et la dire.
+- Modifier/retirer : seulement les tâches de `synthese-claude`. Les tâches des tris (`gm-…`, `lp-…`, `dep-…`) ne se modifient pas ici : dire de les cocher ou reporter dans l'appli.
+- « Rappelle-moi de… » sans heure ni jour précis et qui est vraiment une chose à faire : préférer la skill Rappel si elle est active (demander le jour) ; une tâche si l'utilisateur parle de « tâche ».
+
+### 3. Rendez-vous et échéances
+1. Avec Google Calendar (agenda principal, Europe/Paris) : chercher d'abord un événement du même sujet ce jour-là (anti-doublon). Rendez-vous → à l'heure (durée donnée, sinon 1 h), rappels 1 jour et 1 h avant. Échéance → journée entière, titre commençant par « ⏰ », rappel la veille. Jamais d'invité.
+2. L'ajouter aussi dans `echeances` de `synthese-claude` avec l'`agenda_id` renvoyé ; si une action est à faire avant, ajouter aussi une tâche.
+3. Sans Calendar : seulement l'échéance dans `synthese-claude` (sans `agenda_id`), et le signaler.
+
+### 4. Conseils
+Un conseil ou une marche à suivre à garder : un élément de `conseils` — `{"id":"cl-c-AAAAMMJJ-HHMMSS","titre":"…","texte":"3 à 6 phrases utiles","lie_a":"<id de tâche>" ou null}`. Garder au plus ~10 conseils : retirer les plus anciens.
+
+### 5. Ranger un document
+Fichier fourni dans la conversation ou déjà dans Drive : le lire pour savoir ce que c'est, puis le placer dans « Pièces jointes Gmail / AAAA-MM » (mois du document, sinon du jour ; créer le sous-dossier s'il manque) avec le titre « Organisme - objet.ext » (vérifier qu'un fichier du même nom n'existe pas déjà) : `create_file` (avec `disableConversionToGoogleType` = true) ou `copy_file`. L'ajouter à `documents` : `{"titre","drive_id","type","date"}`. Si le document demande une action, créer aussi la tâche ou l'échéance ; s'il relève d'un dossier suivi en carte, mettre la carte à jour (lien `document`). Ne pas utiliser le dossier « À trier ».
+
+### 6. Suivre un sujet dans les actualités
+Ajouter le sujet à `centres_interet` (1 à 4 mots utilisables comme recherche Google Actualités). Optionnel : 1 à 3 articles récents dans `actualites` (`{"titre","resume","lien","source","theme"}`), lien direct vers l'éditeur uniquement.
+
+### 7. Ce que la skill ne peut pas faire
+- **Finance** : les comptes du mois sont dans une base chiffrée **sur le téléphone**, pas dans Drive.
+- Cocher une tâche des tris, poser une question au tri du matin, relever la boîte La Poste, régler les skills ou les tâches planifiées : ça se fait **dans l'appli**.
+- Ne jamais modifier `skills.json`, `retours.json`, les synthèses Gmail/La Poste, ni les dossiers « À trier » et « Relais mails ».
+
+## Écrire synthese-claude
+
+1. Lire la plus récente `synthese-claude-*.json` (s'il n'y en a pas, partir de `{"version":1,"boite":"claude","taches":[]}`), `retours.json` et `skills.json`.
+2. Repartir de **tout** son contenu (garder les champs qu'on ne touche pas). Faire le ménage :
+   - retirer tâches, rappels, notes, éléments de liste et cartes dont l'`id` est marqué `fait` ou `ignore` dans `retours.json` ; appliquer les reports des tâches ;
+   - retirer les rappels passés de plus de 2 jours, les échéances passées, les documents de plus de 60 jours, les cartes dont `expire_le` est passé, les listes vides.
+3. Faire la modification demandée. Mettre `genere_le` à l'heure actuelle (ISO avec fuseau, ex. `2026-11-29T14:05:00+01:00`).
+4. Écrire le fichier dans un dossier de travail, **vérifier qu'il se relit** (`python3 -c "import json,sys; json.load(open(sys.argv[1]))" fichier`), calculer son sha256.
+5. `create_file` : `title` = `synthese-claude-<date du jour>.json`, `parentId` = `{{DOSSIER_TDB}}`, `contentMimeType` = `application/json`, `disableConversionToGoogleType` = true, `base64Content` = `sha256:<hash>:<chemin absolu>` (ou le contenu en base64 si cette référence n'est pas disponible). Si un fichier du même titre existait déjà (même jour), mettre l'ancien à la corbeille (`trash_file`) **après** avoir créé le nouveau. Mettre à la corbeille les `synthese-claude-*` de plus de 30 jours.
+6. Dire en une phrase ce qui a été ajouté (avec le jour et l'heure pour un rappel) et que l'appli l'affichera à sa prochaine synchronisation.
+
+## Règles
+- Français, réponses courtes, lisibles sur téléphone.
+- Jamais de numéro de carte, de mot de passe, d'IBAN ou de numéro de compte complet dans un fichier.
+- Un champ = un type : `lie_a` est un seul id (ou null) ; plusieurs tâches liées → les joindre « id1, id2 ».
+- Ne jamais réutiliser l'id d'un élément retiré.
+- En cas de doute sur une date ou une priorité, demander plutôt que deviner.

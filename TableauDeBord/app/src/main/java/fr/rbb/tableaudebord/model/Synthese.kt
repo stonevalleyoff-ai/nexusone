@@ -63,6 +63,81 @@ data class Synthese(
     /** Organismes qui écrivent à cette adresse (pour le changement d'adresse). */
     val expediteurs: List<Expediteur> = emptyList(),
     val bilan: JsonObject? = null,
+    // --- Écrit par les skills de Claude (conversation) et par les tris ---
+    /** « Rappelle-moi de… » : une notification de l'appli à l'heure dite. */
+    val rappels: List<Rappel> = emptyList(),
+    /** « Note que… » : des notes rangées par carnet. */
+    val notes: List<Note> = emptyList(),
+    /** « Ajoute… aux courses » : des listes à cocher. */
+    val listes: List<Liste> = emptyList(),
+    /** Cartes libres de Claude sur la page Aujourd'hui (projets, dossiers importants…). */
+    val cartes: List<Carte> = emptyList(),
+)
+
+@Serializable
+data class Rappel(
+    val id: String,
+    val texte: String,
+    /** Date et heure du rappel : « AAAA-MM-JJTHH:MM », avec ou sans fuseau (heure de Paris sinon). */
+    val le: String,
+    val skill: String? = null,
+)
+
+@Serializable
+data class Note(
+    val id: String,
+    val texte: String,
+    val carnet: String? = null,
+    val le: String? = null,
+)
+
+@Serializable
+data class Liste(
+    val nom: String,
+    val elements: List<ElementListe> = emptyList(),
+)
+
+@Serializable
+data class ElementListe(
+    val id: String,
+    val texte: String,
+    @SerialName("ajoute_le") val ajouteLe: String? = null,
+)
+
+/**
+ * Une carte que Claude compose à sa convenance : un projet en cours, un dossier important, une démarche qui dure.
+ * L'appli ne fait que l'afficher : du texte, jamais de lien qu'elle ouvrirait d'elle-même vers Internet.
+ */
+@Serializable
+data class Carte(
+    val id: String,
+    val titre: String,
+    val texte: String? = null,
+    /** « info », « surveiller », « bon » ou « alerte » : la couleur de la carte. */
+    val sens: String? = null,
+    /** projet, dossier, argent, sante, maison, voiture, travail, famille, voyage, administratif, info. */
+    val icone: String? = null,
+    /** Étapes ou points, cochés ou non. */
+    val lignes: List<LigneCarte> = emptyList(),
+    /** Avancement en pourcentage (0 à 100), facultatif. */
+    val avancement: Int? = null,
+    /** Renvois vers une tâche, un document Drive ou un rendez-vous de l'appli. */
+    val liens: List<LienCarte> = emptyList(),
+    val epinglee: Boolean = false,
+    /** La carte disparaît d'elle-même après ce jour (AAAA-MM-JJ). */
+    @SerialName("expire_le") val expireLe: String? = null,
+    @SerialName("maj_le") val majLe: String? = null,
+)
+
+@Serializable
+data class LigneCarte(val texte: String, val fait: Boolean = false)
+
+@Serializable
+data class LienCarte(
+    /** « tache », « document » ou « agenda ». */
+    val type: String,
+    val id: String,
+    val titre: String? = null,
 )
 
 @Serializable

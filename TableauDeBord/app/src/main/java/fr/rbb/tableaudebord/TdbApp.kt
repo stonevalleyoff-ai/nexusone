@@ -1,5 +1,7 @@
 package fr.rbb.tableaudebord
 
+import kotlinx.coroutines.launch
+
 import androidx.glance.appwidget.updateAll
 import android.app.Application
 import fr.rbb.tableaudebord.auth.GoogleAuth
@@ -47,12 +49,15 @@ class TdbApp : Application() {
     val lanceur: fr.rbb.tableaudebord.data.LanceurTris by lazy { fr.rbb.tableaudebord.data.LanceurTris(this, coffre, taches) }
     /** NEXUS, le PC de la maison (Home Assistant, propositions) : sur le réseau de la maison, sans cloud. */
     val nexus: fr.rbb.tableaudebord.nexus.ClientNexus by lazy { fr.rbb.tableaudebord.nexus.ClientNexus(this, coffre) }
+    /** Skills de Claude réglées dans l'appli (skills.json dans Drive). */
+    val skills: fr.rbb.tableaudebord.data.DepotSkills by lazy { fr.rbb.tableaudebord.data.DepotSkills(this) }
 
     override fun onCreate() {
         super.onCreate()
         fr.rbb.tableaudebord.data.Dossiers.init(this)
         // Notifications : catégories Android.
         fr.rbb.tableaudebord.notif.Notifs.creerCanaux(this)
+        fr.rbb.tableaudebord.notif.Rappels.creerCanal(this)
         // Mises à jour publiées par GitHub (vérification toutes les 6 heures).
         fr.rbb.tableaudebord.maj.MiseAJour.planifier(this)
         // Tâches planifiées de l'appli : le relais Claude reçoit la consigne complète à chaque lancement.
@@ -84,5 +89,10 @@ class TdbApp : Application() {
         // Tâches planifiées de l'appli.
         fr.rbb.tableaudebord.notif.Programmation.armer(this)
         fr.rbb.tableaudebord.reveil.PlanReveil.armer(this)
+        // Rappels demandés à Claude : veille en arrière-plan, et alarmes réarmées depuis ce que l'appli a déjà.
+        fr.rbb.tableaudebord.notif.Rappels.planifierVeille(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { fr.rbb.tableaudebord.notif.Rappels.reprogrammer(this@TdbApp) }
+        }
     }
 }

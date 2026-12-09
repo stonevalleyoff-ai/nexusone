@@ -62,6 +62,8 @@ data class VueTableau(
     val passages: List<PassageClaude> = emptyList(),
     /** Organismes qui écrivent encore aux anciennes adresses (rattrapage La Poste). */
     val expediteurs: List<Pair<fr.rbb.tableaudebord.model.Expediteur, String>> = emptyList(),
+    /** Rappels, notes, listes et cartes écrits par les skills de Claude. */
+    val contenus: ContenusClaude = ContenusClaude(),
 ) {
     val aTraiter: List<TacheVue> get() = taches.filterNot { it.terminee }
 }
@@ -115,7 +117,8 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             )
         }.sortedBy { it.boite }
         val expediteurs = lues.flatMap { (boite, s) -> s.expediteurs.map { it to boite } }
-        return VueTableau(taches, echeances, documents, conseils, passages, expediteurs)
+        val termines = etats.filter { it.statut == "fait" || it.statut == "ignore" }.map { it.id }.toSet()
+        return VueTableau(taches, echeances, documents, conseils, passages, expediteurs, Contenus.extraire(lues, termines))
     }
 
     // ---------- Synchronisation avec Drive ----------
@@ -183,6 +186,13 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         return BilanSynchro(nouvelles, envoyes, illisibles)
     }
 
+    /** Ids des rappels, notes, éléments de liste et cartes encore écrits par Claude : leur coche reste à envoyer. */
+    private suspend fun idsContenus(): Set<String> = dao.synthesesMaintenant().flatMap { e ->
+        runCatching { JsonTdb.decodeFromString(Synthese.serializer(), e.json) }.getOrNull()?.let { s ->
+            s.rappels.map { it.id } + s.notes.map { it.id } + s.listes.flatMap { l -> l.elements.map { it.id } } + s.cartes.map { it.id }
+        }.orEmpty()
+    }.toSet()
+
     private suspend fun tachesListees(): List<Tache> = dao.synthesesMaintenant().flatMap { e ->
         runCatching { JsonTdb.decodeFromString(Synthese.serializer(), e.json).taches }.getOrDefault(emptyList())
     }
@@ -222,7 +232,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             val limite = System.currentTimeMillis() - TRENTE_JOURS_MS
             // Une coche de plus de 30 jours n'est oubliée que si Claude a retiré la tâche : tant qu'elle est
             // listée, l'oublier la ferait réapparaître « à faire ».
-            val listees = tachesListees().map { it.id }.toSet()
+            val listees = tachesListees().map { it.id }.toSet() + idsContenus()
             dao.etatsMaintenant().filter { it.le < limite && it.id !in listees }.forEach { dao.effacerEtat(it.id) }
             dao.purgerQuestions(limite)
             val retours = Retours(

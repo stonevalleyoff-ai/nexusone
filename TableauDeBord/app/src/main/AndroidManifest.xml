@@ -97,6 +97,11 @@
             android:name=".notif.PassageProgrammes"
             android:exported="false" />
 
+        <!-- Rappels demandés à Claude : l'alarme, et « C'est fait » sur la notification. -->
+        <receiver
+            android:name=".notif.RappelSonne"
+            android:exported="false" />
+
         <!-- Résultat de l'installation d'une mise à jour. -->
         <receiver
             android:name=".maj.ResultatInstallation"

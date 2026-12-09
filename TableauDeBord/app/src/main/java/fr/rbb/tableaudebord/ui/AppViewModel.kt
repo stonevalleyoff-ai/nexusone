@@ -404,6 +404,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.archives.synchroniser(api) }
             runCatching { app.suivi.synchroniser(api) }
             runCatching { app.salaires.synchroniser(api) }
+            // Skills de Claude : réglages envoyés dans Drive, rappels réarmés sur ce qui vient d'arriver.
+            runCatching { app.skills.envoyer(api) }
+            runCatching { fr.rbb.tableaudebord.notif.Rappels.reprogrammer(app) }
             // Nouvelle version de l'appli ? (au plus une vérification par heure à l'ouverture)
             if (System.currentTimeMillis() - app.maj.etat.value.verifieeLe > 3_600_000L) {
                 viewModelScope.launch {
@@ -471,6 +474,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             depot.annuler(id)
             majWidget()
+            envoyerSiConnecte()
+        }
+    }
+
+    // --- Skills de Claude (réglées ici, lues par la skill du compte Claude dans skills.json) ---
+    val skills = app.skills.etat
+
+    fun sauverSkill(s: fr.rbb.tableaudebord.data.Skill) { app.skills.sauver(s); envoyerSkills() }
+    fun supprimerSkill(id: String) { app.skills.supprimer(id); envoyerSkills() }
+    fun reglerCartes(c: fr.rbb.tableaudebord.data.ReglagesCartes) { app.skills.reglerCartes(c); envoyerSkills() }
+
+    private fun envoyerSkills() {
+        viewModelScope.launch {
+            if (auth.jeton == null && auth.autoriser(getApplication<Application>()) !is GoogleAuth.Resultat.Ok) return@launch
+            runCatching { app.skills.envoyer(api) }
+        }
+    }
+
+    /** Rappel fait, note supprimée, élément coché, carte masquée : même retour qu'une tâche, puis réarmer les alarmes. */
+    fun terminer(id: String, statut: String = "fait") {
+        viewModelScope.launch {
+            depot.marquer(id, statut, null, null)
+            runCatching { fr.rbb.tableaudebord.notif.Rappels.reprogrammer(app) }
             envoyerSiConnecte()
         }
     }

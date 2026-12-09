@@ -1,0 +1,472 @@
+package fr.rbb.tableaudebord.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import fr.rbb.tableaudebord.data.FichierSkills
+import fr.rbb.tableaudebord.data.GenreSkill
+import fr.rbb.tableaudebord.data.ListeVue
+import fr.rbb.tableaudebord.data.RappelVue
+import fr.rbb.tableaudebord.data.ReglagesCartes
+import fr.rbb.tableaudebord.data.Skill
+import fr.rbb.tableaudebord.data.Skills
+import fr.rbb.tableaudebord.data.SkillsParDefaut
+import fr.rbb.tableaudebord.model.Carte as CarteClaude
+import fr.rbb.tableaudebord.model.Note
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.EtatVide
+import fr.rbb.tableaudebord.ui.Filet
+import fr.rbb.tableaudebord.ui.LigneRepere
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.PastilleEmoji
+import fr.rbb.tableaudebord.ui.PastilleIcone
+import fr.rbb.tableaudebord.ui.Pilule
+import fr.rbb.tableaudebord.ui.TitreSection
+import fr.rbb.tableaudebord.ui.theme.Sens
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// ---------------------------------------------------------------------------
+// Cartes libres de Claude (page Aujourd'hui)
+// ---------------------------------------------------------------------------
+
+private val EMOJIS = mapOf(
+    "projet" to "🚀", "dossier" to "🗂️", "argent" to "💶", "sante" to "🩺", "maison" to "🏠", "voiture" to "🚗",
+    "travail" to "💼", "famille" to "👨‍👩‍👧", "voyage" to "✈️", "administratif" to "📋", "info" to "💡",
+)
+
+@Composable
+private fun couleurSens(sens: String?): Color = when (sens) {
+    "alerte" -> Sens.urgent
+    "surveiller" -> Sens.attention
+    "bon" -> Sens.positif
+    else -> Sens.info
+}
+
+/** Les cartes que Claude compose lui-même : projets en cours, dossiers importants… Rendu générique, texte seul. */
+@Composable
+fun CartesDeClaude(
+    cartes: List<CarteClaude>,
+    masquer: (String) -> Unit,
+    versTaches: () -> Unit,
+    ouvrirDocument: (driveId: String, titre: String) -> Unit,
+    versAgenda: () -> Unit,
+) {
+    if (cartes.isEmpty()) return
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TitreSection("Suivi par Claude")
+        cartes.forEach { c -> CarteDeClaude(c, masquer, versTaches, ouvrirDocument, versAgenda) }
+    }
+}
+
+@Composable
+private fun CarteDeClaude(
+    c: CarteClaude,
+    masquer: (String) -> Unit,
+    versTaches: () -> Unit,
+    ouvrirDocument: (String, String) -> Unit,
+    versAgenda: () -> Unit,
+) {
+    val teinte = couleurSens(c.sens)
+    var menu by remember { mutableStateOf(false) }
+    Carte(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            PastilleEmoji(EMOJIS[c.icone] ?: "✦", teinte = teinte, taille = 36.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(c.titre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                c.majLe?.takeIf { it.length >= 10 }?.let {
+                    Text("Mis à jour " + fr.rbb.tableaudebord.ui.jourLisible(it), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (c.epinglee) Icon(Icons.Outlined.PushPin, contentDescription = "Épinglée", Modifier.size(18.dp), tint = teinte)
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.Close, contentDescription = "Masquer la carte") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Masquer cette carte") }, onClick = { menu = false; masquer(c.id) })
+            }
+        }
+        Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            c.texte?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            c.avancement?.let { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(progress = { a / 100f }, Modifier.weight(1f).height(6.dp), color = teinte)
+                    Spacer(Modifier.width(8.dp))
+                    Text("$a %", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            c.lignes.forEach { l ->
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(if (l.fait) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, contentDescription = null,
+                        Modifier.size(18.dp), tint = if (l.fait) Sens.positif else MaterialTheme.colorScheme.outline)
+                    Spacer(Modifier.width(8.dp))
+                    Text(l.texte, style = MaterialTheme.typography.bodyMedium,
+                        textDecoration = if (l.fait) TextDecoration.LineThrough else null,
+                        color = if (l.fait) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            if (c.liens.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    c.liens.take(3).forEach { l ->
+                        val titre = l.titre ?: when (l.type) { "document" -> "Document"; "agenda" -> "Agenda"; else -> "Tâche" }
+                        TextButton(onClick = {
+                            when (l.type) {
+                                "document" -> ouvrirDocument(l.id, titre)
+                                "agenda" -> versAgenda()
+                                else -> versTaches()
+                            }
+                        }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(titre, maxLines = 1) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rappels (page Aujourd'hui), notes et listes (page Plus)
+// ---------------------------------------------------------------------------
+
+private val formatRappel = DateTimeFormatter.ofPattern("EEE d MMM 'à' HH'h'mm", Locale.FRENCH)
+
+fun quandLisible(quand: LocalDateTime, maintenant: LocalDateTime = LocalDateTime.now()): String {
+    val heure = DateTimeFormatter.ofPattern("HH'h'mm").format(quand)
+    return when (java.time.temporal.ChronoUnit.DAYS.between(maintenant.toLocalDate(), quand.toLocalDate())) {
+        0L -> "aujourd'hui à $heure"
+        1L -> "demain à $heure"
+        else -> formatRappel.format(quand)
+    }
+}
+
+/** Les rappels des prochaines 48 heures, en haut de la page Aujourd'hui. */
+@Composable
+fun RappelsProches(rappels: List<RappelVue>, fait: (String) -> Unit) {
+    val proches = rappels.filter { it.quand.isBefore(LocalDateTime.now().plusHours(48)) }
+    if (proches.isEmpty()) return
+    Column(Modifier.padding(top = 10.dp)) {
+        TitreSection("Rappels")
+        Carte(Modifier.fillMaxWidth()) {
+            proches.forEachIndexed { i, r ->
+                if (i > 0) Filet()
+                val passe = r.quand.isBefore(LocalDateTime.now())
+                LigneRepere(
+                    r.rappel.texte,
+                    detail = quandLisible(r.quand),
+                    repere = { PastilleIcone(Icons.Outlined.Alarm, if (passe) Sens.urgent else MaterialTheme.colorScheme.secondary) },
+                    fin = { TextButton(onClick = { fait(r.rappel.id) }) { Text("Fait") } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EcranRappels(rappels: List<RappelVue>, fait: (String) -> Unit) {
+    if (rappels.isEmpty()) {
+        EtatVide(Icons.Outlined.Alarm, "Aucun rappel", "Dis à Claude « rappelle-moi de… demain à 9 h » : le rappel arrive ici, et sonne à l'heure.")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(MargeEcran)) {
+        item {
+            Carte(Modifier.fillMaxWidth()) {
+                rappels.forEachIndexed { i, r ->
+                    if (i > 0) Filet()
+                    LigneRepere(r.rappel.texte, detail = quandLisible(r.quand),
+                        repere = { PastilleIcone(Icons.Outlined.Alarm, MaterialTheme.colorScheme.secondary) },
+                        fin = { TextButton(onClick = { fait(r.rappel.id) }) { Text(if (r.quand.isAfter(LocalDateTime.now())) "Annuler" else "Fait") } })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EcranNotes(notes: List<Pair<Note, String>>, supprimer: (String) -> Unit) {
+    if (notes.isEmpty()) {
+        EtatVide(Icons.Outlined.EditNote, "Aucune note", "Dis à Claude « note que… » : la note arrive ici, rangée dans son carnet.")
+        return
+    }
+    val carnets = notes.groupBy { it.first.carnet?.trim()?.ifEmpty { null } ?: "Notes" }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, bottom = 24.dp)) {
+        carnets.forEach { (carnet, liste) ->
+            item(key = "c$carnet") {
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection(carnet)
+                    Carte(Modifier.fillMaxWidth()) {
+                        liste.forEachIndexed { i, (n, _) ->
+                            if (i > 0) Filet(retrait = 14.dp)
+                            LigneRepere(n.texte, detail = n.le?.takeIf { it.length >= 10 }?.let { fr.rbb.tableaudebord.ui.jourLisible(it) },
+                                maxLignesTitre = 12,
+                                fin = { IconButton(onClick = { supprimer(n.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Supprimer la note") } })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EcranListes(listes: List<ListeVue>, cocher: (String) -> Unit) {
+    if (listes.all { it.elements.isEmpty() }) {
+        EtatVide(Icons.AutoMirrored.Outlined.ListAlt, "Listes vides", "Dis à Claude « ajoute du lait aux courses » : l'élément arrive ici. Coché, il disparaît.")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, bottom = 24.dp)) {
+        listes.filter { it.elements.isNotEmpty() }.forEach { l ->
+            item(key = "l" + l.nom) {
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection("${l.nom} (${l.elements.size})")
+                    Carte(Modifier.fillMaxWidth()) {
+                        l.elements.forEachIndexed { i, e ->
+                            if (i > 0) Filet(retrait = 52.dp)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = false, onCheckedChange = { cocher(e.id) })
+                                Text(e.texte, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Réglages des skills (page Plus → Skills de Claude)
+// ---------------------------------------------------------------------------
+
+@Composable
+fun EcranSkills(
+    etat: FichierSkills,
+    sauver: (Skill) -> Unit,
+    supprimer: (String) -> Unit,
+    reglerCartes: (ReglagesCartes) -> Unit,
+    partagerSkill: () -> Unit,
+) {
+    var edition by remember { mutableStateOf<Skill?>(null) }
+    var choixGenre by remember { mutableStateOf(false) }
+    var cartes by remember { mutableStateOf(false) }
+    edition?.let { s -> DialogueSkill(s, sauver = { sauver(it); edition = null }, supprimer = { supprimer(it); edition = null }, fermer = { edition = null }) }
+    if (cartes) DialogueCartes(etat.cartes, valider = { reglerCartes(it); cartes = false }, fermer = { cartes = false })
+    if (choixGenre) {
+        AlertDialog(
+            onDismissRequest = { choixGenre = false },
+            title = { Text("Nouvelle skill") },
+            text = {
+                Column {
+                    GenreSkill.entries.forEach { g ->
+                        LigneRepere(g.nom, detail = g.description, onClick = { choixGenre = false; edition = SkillsParDefaut.nouvelle(g) })
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choixGenre = false }) { Text("Annuler") } },
+        )
+    }
+    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, bottom = 24.dp)) {
+        item {
+            Text(
+                "Quand tu parles à Claude (« rappelle-moi… », « note… », « ajoute aux courses… »), il applique la skill " +
+                    "dont une phrase correspond, avec ces réglages. Le résultat arrive dans l'appli à la synchronisation suivante.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(4.dp, 8.dp),
+            )
+        }
+        item {
+            Carte(Modifier.fillMaxWidth()) {
+                etat.skills.forEachIndexed { i, s ->
+                    if (i > 0) Filet()
+                    val genre = GenreSkill.de(s.genre)
+                    LigneRepere(
+                        s.nom,
+                        detail = (genre.nom + " · " + s.declencheurs.take(3).joinToString(", ") { "« $it »" }).trimEnd(' ', '·'),
+                        repere = { PastilleIcone(icone(genre), if (s.actif) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) },
+                        onClick = { edition = s },
+                        fin = { Switch(checked = s.actif, onCheckedChange = { sauver(s.copy(actif = it)) }) },
+                    )
+                }
+            }
+        }
+        item {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { choixGenre = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Ajouter une skill")
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(top = 14.dp)) {
+                TitreSection("Cartes sur la page Aujourd'hui")
+                Carte(Modifier.fillMaxWidth()) {
+                    LigneRepere(
+                        if (etat.cartes.actif) "Claude crée ses cartes" else "Pas de cartes",
+                        detail = if (etat.cartes.actif) "${etat.cartes.sujets} · ${etat.cartes.max} au plus" else "Claude n'en crée pas",
+                        repere = { PastilleIcone(Icons.Outlined.AutoAwesome, MaterialTheme.colorScheme.tertiary) },
+                        onClick = { cartes = true },
+                        fin = { Switch(checked = etat.cartes.actif, onCheckedChange = { reglerCartes(etat.cartes.copy(actif = it)) }) },
+                    )
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(top = 14.dp)) {
+                TitreSection("Installer dans Claude (une seule fois)")
+                Carte(Modifier.fillMaxWidth()) {
+                    LigneRepere(
+                        "Envoyer la skill « tableau-de-bord »",
+                        detail = "Le fichier à téléverser dans claude.ai → Réglages → Capacités → Skills. Les réglages ci-dessus, eux, " +
+                            "restent dans l'appli : pas besoin de réinstaller quand tu les changes.",
+                        repere = { PastilleIcone(Icons.Outlined.Share, MaterialTheme.colorScheme.tertiary) },
+                        onClick = partagerSkill,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun icone(g: GenreSkill) = when (g) {
+    GenreSkill.RAPPEL -> Icons.Outlined.Alarm
+    GenreSkill.NOTE -> Icons.Outlined.EditNote
+    GenreSkill.LISTE -> Icons.AutoMirrored.Outlined.ListAlt
+    GenreSkill.PERSO -> Icons.Outlined.AutoAwesome
+}
+
+@Composable
+private fun DialogueSkill(s: Skill, sauver: (Skill) -> Unit, supprimer: (String) -> Unit, fermer: () -> Unit) {
+    val genre = GenreSkill.de(s.genre)
+    var nom by remember { mutableStateOf(s.nom) }
+    var phrases by remember { mutableStateOf(s.declencheurs.joinToString("\n")) }
+    var heure by remember { mutableStateOf(s.heureParDefaut.orEmpty()) }
+    var carnet by remember { mutableStateOf(s.carnet.orEmpty()) }
+    var listes by remember { mutableStateOf(s.listes.joinToString("\n")) }
+    var creerListe by remember { mutableStateOf(s.creerListe) }
+    var consigne by remember { mutableStateOf(s.consigne.orEmpty()) }
+    var confirmer by remember { mutableStateOf(s.confirmer) }
+    val parDefaut = s.id in setOf("rappel", "note", "listes")
+    AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text(genre.nom) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(nom, { nom = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(phrases, { phrases = it }, label = { Text("Phrases qui la déclenchent (une par ligne)") },
+                    minLines = 3, modifier = Modifier.fillMaxWidth())
+                when (genre) {
+                    GenreSkill.RAPPEL -> OutlinedTextField(heure, { heure = it }, label = { Text("Heure si seul le jour est dit (ex. 9:00)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    GenreSkill.NOTE -> OutlinedTextField(carnet, { carnet = it }, label = { Text("Carnet par défaut") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    GenreSkill.LISTE -> {
+                        OutlinedTextField(listes, { listes = it }, label = { Text("Listes (une par ligne, la première par défaut)") },
+                            minLines = 2, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Claude peut créer une nouvelle liste", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = creerListe, onCheckedChange = { creerListe = it })
+                        }
+                    }
+                    GenreSkill.PERSO -> Unit
+                }
+                OutlinedTextField(consigne, { consigne = it },
+                    label = { Text(if (genre == GenreSkill.PERSO) "Ce que Claude doit faire" else "Précisions pour Claude (facultatif)") },
+                    minLines = if (genre == GenreSkill.PERSO) 4 else 2, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Demander confirmation avant d'écrire", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = confirmer, onCheckedChange = { confirmer = it })
+                }
+                if (genre == GenreSkill.PERSO) {
+                    Text("Le résultat ne peut être qu'une tâche, une note, un rappel, un élément de liste ou une carte dans l'appli.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                sauver(s.copy(nom = nom, declencheurs = Skills.phrases(phrases), heureParDefaut = heure.ifBlank { null },
+                    carnet = carnet, listes = Skills.phrases(listes), creerListe = creerListe, consigne = consigne, confirmer = confirmer))
+            }) { Text("Enregistrer") }
+        },
+        dismissButton = {
+            Row {
+                if (!parDefaut) TextButton(onClick = { supprimer(s.id) }) { Text("Supprimer") }
+                TextButton(onClick = fermer) { Text("Annuler") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun DialogueCartes(r: ReglagesCartes, valider: (ReglagesCartes) -> Unit, fermer: () -> Unit) {
+    var sujets by remember { mutableStateOf(r.sujets) }
+    var max by remember { mutableStateOf(r.max.toString()) }
+    AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text("Cartes de Claude") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Claude crée, met à jour et retire lui-même ses cartes sur la page Aujourd'hui, au tri du matin et en " +
+                    "conversation. Tu peux masquer une carte ; il ne la recrée pas.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(sujets, { sujets = it }, label = { Text("Ce qu'il doit suivre en cartes") }, minLines = 3,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(max, { max = it.filter { c -> c.isDigit() }.take(2) }, label = { Text("Nombre de cartes au plus") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { valider(r.copy(sujets = sujets.trim().ifEmpty { r.sujets }, max = max.toIntOrNull() ?: r.max)) }) {
+                Text("Enregistrer")
+            }
+        },
+        dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } },
+    )
+}

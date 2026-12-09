@@ -234,6 +234,8 @@ fun EcranAujourdhui(
     rafraichirMeteo: () -> Unit = {},
     choisirVille: () -> Unit = {},
     versAgenda: () -> Unit = {},
+    rappelFait: (String) -> Unit = {},
+    masquerCarte: (String) -> Unit = {},
 ) {
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
     var demander by rememberSaveable { mutableStateOf(false) }
@@ -247,6 +249,10 @@ fun EcranAujourdhui(
             item(key = "resume") { Resume(vue, fil, finance, versTaches, versAgenda, versFinance) }
             if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
             if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }
+            if (vue.contenus.rappels.isNotEmpty()) item(key = "rappels") { RappelsProches(vue.contenus.rappels, rappelFait) }
+            if (vue.contenus.cartes.isNotEmpty()) item(key = "cartes") {
+                CartesDeClaude(vue.contenus.cartes, masquerCarte, versTaches, ouvrirDocument, versAgenda)
+            }
 
             if (fil.none { it.groupe != Groupe.SansDate }) {
                 item(key = "vide") {

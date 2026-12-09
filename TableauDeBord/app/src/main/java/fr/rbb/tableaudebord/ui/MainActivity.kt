@@ -45,6 +45,10 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -100,6 +104,10 @@ private const val ROUTE_SUIVI = "suivi"
 private const val ROUTE_PROGRAMMES = "programmes"
 private const val ROUTE_PLUS = "plus"
 private const val ROUTE_MAISON = "maison"
+private const val ROUTE_SKILLS = "skills"
+private const val ROUTE_NOTES = "notes"
+private const val ROUTE_LISTES = "listes"
+private const val ROUTE_RAPPELS = "rappels"
 
 private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_EXPEDITEURS to "Expéditeurs à prévenir",
@@ -107,6 +115,10 @@ private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_PROGRAMMES to "Tâches planifiées",
     ROUTE_PLUS to "Plus",
     ROUTE_MAISON to "Maison",
+    ROUTE_SKILLS to "Skills de Claude",
+    ROUTE_NOTES to "Notes",
+    ROUTE_LISTES to "Listes",
+    ROUTE_RAPPELS to "Rappels",
 )
 
 private val formatDateDuJour = java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)
@@ -248,6 +260,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val vmFinance: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val vmMaison: MaisonViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val vueMaison by vmMaison.vue.collectAsStateWithLifecycle()
+    val reglagesSkills by vm.skills.collectAsStateWithLifecycle()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
@@ -461,6 +474,8 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         allerOnglet(Onglet.Finance.route)
                     },
                     versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
+                    rappelFait = { vm.terminer(it) },
+                    masquerCarte = { vm.terminer(it, "ignore") },
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
                         allerOnglet(Onglet.Finance.route)
@@ -525,6 +540,30 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     onClick = { nav.navigate(ROUTE_MAISON) { launchSingleTop = true } },
                                 ),
                                 fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.NotificationsActive,
+                                    "Rappels",
+                                    vue.contenus.rappels.firstOrNull()?.let { "Prochain : " + it.rappel.texte }
+                                        ?: "« Rappelle-moi de… » dit à Claude",
+                                    teinte = caramel,
+                                    etiquette = vue.contenus.rappels.size.takeIf { it > 0 }?.toString(),
+                                    onClick = { nav.navigate(ROUTE_RAPPELS) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.EditNote,
+                                    "Notes",
+                                    if (vue.contenus.notes.isEmpty()) "« Note que… » dit à Claude" else "${vue.contenus.notes.size} note(s)",
+                                    teinte = caramel,
+                                    onClick = { nav.navigate(ROUTE_NOTES) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.AutoMirrored.Outlined.ListAlt,
+                                    "Listes",
+                                    vue.contenus.listes.filter { it.elements.isNotEmpty() }
+                                        .joinToString(" · ") { "${it.nom} (${it.elements.size})" }.ifEmpty { "Courses, cadeaux, bricolage…" },
+                                    teinte = caramel,
+                                    onClick = { nav.navigate(ROUTE_LISTES) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.Alarm, "Réveil parlant", reveil, teinte = caramel,
                                     onClick = { reglageReveil = true },
                                 ),
@@ -559,6 +598,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     "Le texte à coller dans la tâche Claude",
                                     teinte = terre,
                                     onClick = { consignes = true },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Psychology,
+                                    "Skills de Claude",
+                                    reglagesSkills.skills.filter { it.actif }.joinToString(", ") { it.nom }.ifEmpty { "Aucune skill active" } +
+                                        if (reglagesSkills.cartes.actif) " · cartes" else "",
+                                    teinte = terre,
+                                    onClick = { nav.navigate(ROUTE_SKILLS) { launchSingleTop = true } },
                                 ),
                                 if (romain) fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.MarkunreadMailbox,
@@ -601,6 +648,22 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     configurerRelais = { reglagesTris = true },
                 )
             }
+            composable(ROUTE_SKILLS) {
+                fr.rbb.tableaudebord.ui.screens.EcranSkills(
+                    reglagesSkills,
+                    sauver = vm::sauverSkill,
+                    supprimer = vm::supprimerSkill,
+                    reglerCartes = vm::reglerCartes,
+                    partagerSkill = {
+                        runCatching { fr.rbb.tableaudebord.data.PaquetSkill.creer(contexte) }
+                            .onSuccess { partager(contexte, it, "Skill tableau-de-bord pour Claude") }
+                            .onFailure { android.widget.Toast.makeText(contexte, it.message ?: "Impossible de préparer la skill", android.widget.Toast.LENGTH_LONG).show() }
+                    },
+                )
+            }
+            composable(ROUTE_RAPPELS) { fr.rbb.tableaudebord.ui.screens.EcranRappels(vue.contenus.rappels) { vm.terminer(it) } }
+            composable(ROUTE_NOTES) { fr.rbb.tableaudebord.ui.screens.EcranNotes(vue.contenus.notes) { vm.terminer(it, "ignore") } }
+            composable(ROUTE_LISTES) { fr.rbb.tableaudebord.ui.screens.EcranListes(vue.contenus.listes) { vm.terminer(it) } }
             composable(ROUTE_MAISON) {
                 // Rafraîchi tant que la page est affichée, plus du tout ensuite.
                 androidx.compose.runtime.DisposableEffect(Unit) {
