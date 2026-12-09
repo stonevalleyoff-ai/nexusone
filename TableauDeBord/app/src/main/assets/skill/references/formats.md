@@ -137,6 +137,49 @@ Les rappels faits ou annulés, les notes supprimées et les éléments de liste 
 
 Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite comme `perso`.
 
+## reglages.json (écrit par l'appli, lecture seule) et reglages-claude-*.json (écrit par Claude)
+
+`reglages.json` :
+
+```json
+{
+  "version": 1,
+  "maj_le": "2026-12-09T10:00:00+01:00",
+  "appli": "romain",
+  "version_appli": 52,
+  "reglages": {
+    "programmes": [
+      {"id": "tri", "modele": "tri", "nom": "Tri boîte mail", "actif": true, "jours": [1,2,3,4,5,6,7], "heures": ["06:42"]},
+      {"id": "p-1", "modele": "perso", "nom": "Veille prix du fioul", "actif": true, "jours": [1], "heures": ["08:00"], "consigne": "…"}
+    ],
+    "skills": [ … comme dans skills.json … ],
+    "cartes": {"actif": true, "sujets": "projets en cours, dossiers importants", "max": 6},
+    "reveil": {"actif": true, "heure": "07:00", "jours": [1,2,3,4,5], "parler_seul": true, "vitesse": 1.0, "repetition_minutes": 10,
+               "sections": ["METEO", "AGENDA", "CLAUDE", "TACHES", "FINANCE", "SUIVI", "SALAIRE", "CONSEIL"]},
+    "meteo": {"nom": "Annecy", "lat": 45.9, "lon": 6.12},
+    "notifications": {"resume_du_matin": true, "tempo": "rouge_blanc", "releve": true, "suivi": true},
+    "mises_a_jour": {"automatique": true},
+    "tarifs": {"bleuHc": 0.1356, "bleuHp": 0.1654, "blancHc": 0.1536, "blancHp": 0.1921, "rougeHc": 0.1615, "rougeHp": 0.7295,
+               "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0}
+  },
+  "sur_le_telephone_seulement": ["mot de passe de la boîte La Poste", "…"],
+  "demandes_traitees": [
+    {"id": "reg-20261209-101500", "le": "…", "resultat": "partiel", "raison": "Réveil à 7 h 30",
+     "changements": ["Réveil : 07:30, en semaine"], "refus": ["Météo : ville « Xyz » introuvable"]}
+  ]
+}
+```
+
+`reglages-claude-20261209-101500.json` (une demande ; seules les sections présentes changent, chacune remplacée en entier) :
+
+```json
+{"id": "reg-20261209-101500", "le": "2026-12-09T10:15:00+01:00", "raison": "Réveil à 7 h 30 en semaine",
+ "reglages": {"reveil": {"actif": true, "heure": "07:30", "jours": [1,2,3,4,5], "parler_seul": true, "vitesse": 1.0,
+                         "repetition_minutes": 10, "sections": ["METEO", "AGENDA", "CLAUDE", "TACHES"]}}}
+```
+
+Règles de l'appli : heures « HH:mm » ; jours 1 (lundi) à 7 (dimanche) ; 20 tâches planifiées et 20 skills au plus ; `perso` sans consigne refusé ; vitesse 0,5 à 2 ; répétition 0 à 60 minutes ; prix entre 0 et 5 €/kWh. Une section invalide est refusée en entier (sauf les tâches planifiées, vérifiées une par une) ; le reste de la demande s'applique.
+
 ## Noms et dossiers
 
 - Synthèses : `synthese-<boite>-AAAA-MM-JJ.json` ; l'appli prend la plus récente de chaque boîte.

@@ -470,3 +470,56 @@ private fun DialogueCartes(r: ReglagesCartes, valider: (ReglagesCartes) -> Unit,
         dismissButton = { TextButton(onClick = fermer) { Text("Annuler") } },
     )
 }
+
+// ---------------------------------------------------------------------------
+// Réglages changés par Claude (page Plus → Réglages par Claude)
+// ---------------------------------------------------------------------------
+
+@Composable
+fun EcranReglagesClaude(journal: List<fr.rbb.tableaudebord.data.ChangementClaude>, retablir: (Int) -> Unit) {
+    var aConfirmer by remember { mutableStateOf<Int?>(null) }
+    aConfirmer?.let { i ->
+        AlertDialog(
+            onDismissRequest = { aConfirmer = null },
+            title = { Text("Revenir en arrière ?") },
+            text = { Text("Les réglages touchés par ce changement reprennent leur valeur d'avant. Les autres ne bougent pas.") },
+            confirmButton = { TextButton(onClick = { aConfirmer = null; retablir(i) }) { Text("Rétablir") } },
+            dismissButton = { TextButton(onClick = { aConfirmer = null }) { Text("Annuler") } },
+        )
+    }
+    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, bottom = 24.dp)) {
+        item {
+            Text(
+                "Demande à Claude de changer un réglage (« décale le réveil à 7 h 30 », « lance le tri à midi en semaine », " +
+                    "« coupe les notifications Tempo »…) : il l'écrit dans Drive, l'appli vérifie et l'applique à la synchronisation " +
+                    "suivante. Les mots de passe, jetons, l'appairage NEXUS et la finance restent sur le téléphone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(4.dp, 8.dp),
+            )
+        }
+        if (journal.isEmpty()) {
+            item { EtatVide(Icons.Outlined.AutoAwesome, "Aucun changement", "Les réglages changés par Claude apparaîtront ici, avec un bouton pour revenir en arrière.") }
+        }
+        journal.forEachIndexed { i, c ->
+            item(key = "j$i" + c.traitee.id) {
+                Carte(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.traitee.raison ?: "Changement de réglages", style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            if (c.retabli) Pilule("Rétabli", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                        Text(fr.rbb.tableaudebord.ui.jourLisible(c.traitee.le), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        c.traitee.changements.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                        c.traitee.refus.forEach { Text("✕ $it", style = MaterialTheme.typography.bodySmall, color = Sens.urgent) }
+                        if (!c.retabli) {
+                            OutlinedButton(onClick = { aConfirmer = i }, modifier = Modifier.padding(top = 4.dp)) { Text("Rétablir comme avant") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

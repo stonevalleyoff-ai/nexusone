@@ -406,6 +406,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.salaires.synchroniser(api) }
             // Skills de Claude : réglages envoyés dans Drive, rappels réarmés sur ce qui vient d'arriver.
             runCatching { app.skills.envoyer(api) }
+            // Réglages demandés par Claude (reglages-claude-*.json), puis reglages.json à jour.
+            runCatching { app.reglages.synchroniser(api) }.onSuccess { if (it.isNotEmpty()) rafraichirReglagesNotifs() }
             runCatching { fr.rbb.tableaudebord.notif.Rappels.reprogrammer(app) }
             // Nouvelle version de l'appli ? (au plus une vérification par heure à l'ouverture)
             if (System.currentTimeMillis() - app.maj.etat.value.verifieeLe > 3_600_000L) {
@@ -489,6 +491,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (auth.jeton == null && auth.autoriser(getApplication<Application>()) !is GoogleAuth.Resultat.Ok) return@launch
             runCatching { app.skills.envoyer(api) }
+        }
+    }
+
+    val journalReglages = app.reglages.journal
+
+    fun retablirReglages(index: Int) {
+        viewModelScope.launch {
+            runCatching { app.reglages.retablir(index) }
+            rafraichirReglagesNotifs()
+            if (auth.jeton != null) runCatching { app.reglages.publier(api) }
         }
     }
 

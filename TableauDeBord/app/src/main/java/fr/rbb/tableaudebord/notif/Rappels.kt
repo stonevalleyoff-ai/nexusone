@@ -177,6 +177,7 @@ class VeilleRappels(context: Context, params: WorkerParameters) : CoroutineWorke
         if (app.auth.autoriser(app) is GoogleAuth.Resultat.Ok) {
             runCatching { app.depot.synchroniser(app.api) }
             runCatching { app.skills.envoyer(app.api) }
+            runCatching { app.reglages.synchroniser(app.api) }
         }
         Rappels.reprogrammer(app)
         return Result.success()

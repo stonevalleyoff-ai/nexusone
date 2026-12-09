@@ -51,6 +51,8 @@ class TdbApp : Application() {
     val nexus: fr.rbb.tableaudebord.nexus.ClientNexus by lazy { fr.rbb.tableaudebord.nexus.ClientNexus(this, coffre) }
     /** Skills de Claude réglées dans l'appli (skills.json dans Drive). */
     val skills: fr.rbb.tableaudebord.data.DepotSkills by lazy { fr.rbb.tableaudebord.data.DepotSkills(this) }
+    /** Réglages de l'appli pilotables par Claude depuis Drive (reglages.json, reglages-claude-*.json). */
+    val reglages: fr.rbb.tableaudebord.data.DepotReglages by lazy { fr.rbb.tableaudebord.data.DepotReglages(this) }
 
     override fun onCreate() {
         super.onCreate()

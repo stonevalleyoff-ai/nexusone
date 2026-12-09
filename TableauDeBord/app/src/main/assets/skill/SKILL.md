@@ -1,6 +1,6 @@
 ---
 name: tableau-de-bord
-description: Lire et alimenter l'appli Android « Tableau de bord » (tâches, rappels, notes, listes de courses ou autres, cartes de suivi sur la page Aujourd'hui, rendez-vous, échéances, conseils, documents, sujets d'actualité, expéditeurs à prévenir), dont les données vivent dans le Google Drive de l'utilisateur, dossier « Tableau de bord ». Utilise cette skill dès que l'utilisateur parle de son tableau de bord, de « l'appli », de ses tâches ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « fais-moi penser à… », « note que… », « retiens… », « ajoute… aux courses », « mets… sur la liste », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous », « note ce conseil » ; quand il veut ranger un document dans ses papiers, suivre un sujet dans ses actualités, ou demande ce qui est en retard, prévu cette semaine, ce qu'il y a dans ses notes ou ses listes, même sans prononcer le mot « tableau de bord ».
+description: Lire et alimenter l'appli Android « Tableau de bord » (tâches, rappels, notes, listes de courses ou autres, cartes de suivi sur la page Aujourd'hui, rendez-vous, échéances, conseils, documents, sujets d'actualité, expéditeurs à prévenir), dont les données vivent dans le Google Drive de l'utilisateur, dossier « Tableau de bord ». Utilise cette skill dès que l'utilisateur parle de son tableau de bord, de « l'appli », de ses tâches ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « fais-moi penser à… », « note que… », « retiens… », « ajoute… aux courses », « mets… sur la liste », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous », « note ce conseil » ; quand il veut changer un réglage de l'appli (réveil, tâches planifiées, skills, notifications, météo, mises à jour, tarifs d'électricité), veut ranger un document dans ses papiers, suivre un sujet dans ses actualités, ou demande ce qui est en retard, prévu cette semaine, ce qu'il y a dans ses notes ou ses listes, même sans prononcer le mot « tableau de bord ».
 ---
 
 # Tableau de bord
@@ -15,6 +15,8 @@ Dossier Drive « Tableau de bord » : ID `{{DOSSIER_TDB}}`.
 
 | Fichier | Écrit par | Cette skill peut… |
 |---|---|---|
+| `reglages.json` | l'appli (tous ses réglages, à jour, et les demandes déjà traitées) | **lire seulement** |
+| `reglages-claude-AAAAMMJJ-HHMMSS.json` | **cette skill** (changements de réglages demandés) | écrire, puis mettre à la corbeille une fois traités |
 | `skills.json` | l'appli (réglages des skills et des cartes) | **lire seulement** |
 | `synthese-gmail-AAAA-MM-JJ.json` | tri Gmail du matin | **lire seulement** |
 | `synthese-laposte-AAAA-MM-JJ.json` | tri Gmail (boîte laposte.net relayée) | **lire seulement** |
@@ -72,6 +74,26 @@ Règles :
 - En conversation, proposer une carte quand un sujet dure (« je te mets une carte pour suivre ce dossier ? ») ou la créer directement si l'utilisateur dit « suis ce dossier ». La mettre à jour quand la conversation apporte du nouveau.
 - Si `cartes.actif` est faux, ne pas créer ni mettre à jour de cartes, et retirer celles qui existent.
 
+## Changer les réglages de l'appli
+
+Tout ce qui se règle dans l'appli, sauf les secrets, peut être changé par Claude à la demande de l'utilisateur : tâches planifiées, skills et cartes, réveil parlant, ville de la météo, notifications, mises à jour automatiques, tarifs d'électricité. L'appli reste maître : elle vérifie chaque section, applique ce qui est valable, refuse le reste, et garde l'état d'avant (Plus → Réglages par Claude → Rétablir).
+
+1. Lire `reglages.json` : `reglages` = l'état actuel complet ; `demandes_traitees` = le résultat des demandes précédentes ; `sur_le_telephone_seulement` = ce qui ne se change pas d'ici (mot de passe La Poste, relais, appairage NEXUS, comptes Google, finance, autorisations Android). Pour ceux-là, dire à l'utilisateur où le faire dans l'appli.
+2. Partir de la section actuelle, la modifier, et écrire **la section entière** (une section présente remplace l'ancienne ; une section absente n'est pas touchée). Ne mettre que les sections qui changent.
+3. Écrire `reglages-claude-AAAAMMJJ-HHMMSS.json` dans le dossier « Tableau de bord » (même méthode que pour `synthese-claude`, titre unique, jamais réécrit) :
+   `{"id":"reg-AAAAMMJJ-HHMMSS","le":"<ISO avec fuseau>","raison":"<la demande en une phrase>","reglages":{ <sections> }}`
+4. L'utilisateur a demandé le changement : inutile de redemander son accord. Pour un changement qui coupe quelque chose d'important (toutes les tâches planifiées, le réveil, les notifications), le reformuler en une phrase avant d'écrire.
+5. Dire que l'appli l'appliquera à sa prochaine synchronisation (au plus tard 15 minutes, ou Actualiser) et enverra une notification. À la conversation suivante, `demandes_traitees` dit ce qui a été appliqué (`applique`, `partiel`, `refuse`, avec `changements` et `refus`) : le signaler si quelque chose a été refusé. Mettre à la corbeille les `reglages-claude-*` dont l'id figure dans `demandes_traitees`.
+
+Sections (formats exacts dans `references/formats.md`) :
+- `programmes` : liste des tâches planifiées `{"id","modele":"tri|archivage|releves|suivi|perso","nom","actif","jours":[1..7, 1 = lundi],"heures":["HH:mm"],"consigne"}` (consigne obligatoire pour `perso`). Garder les `id` existants ; un nouveau programme peut avoir un id vide.
+- `skills` et `cartes` : comme dans `skills.json`. Les skills `rappel`, `note` et `listes` se coupent (`actif: false`), elles ne se suppriment pas.
+- `reveil` : `{"actif","heure":"HH:mm","jours":[1..7],"parler_seul","vitesse":0.5-2,"repetition_minutes":0-60,"sections":[…]}`.
+- `meteo` : `{"nom":"Lyon"}` (l'appli cherche la ville) ou avec `lat`/`lon` ; `{"nom":""}` = plus de ville.
+- `notifications` : `{"resume_du_matin","tempo":"rouge_blanc|rouge|toujours|aucune","releve","suivi"}`.
+- `mises_a_jour` : `{"automatique"}`.
+- `tarifs` : prix TTC en €/kWh et abonnements en €/mois.
+
 ## Ce que l'utilisateur peut demander d'autre
 
 ### 1. « Qu'est-ce que j'ai à faire ? » : lire l'état
@@ -106,8 +128,8 @@ Ajouter le sujet à `centres_interet` (1 à 4 mots utilisables comme recherche G
 
 ### 7. Ce que la skill ne peut pas faire
 - **Finance** : les comptes du mois sont dans une base chiffrée **sur le téléphone**, pas dans Drive.
-- Cocher une tâche des tris, poser une question au tri du matin, relever la boîte La Poste, régler les skills ou les tâches planifiées : ça se fait **dans l'appli**.
-- Ne jamais modifier `skills.json`, `retours.json`, les synthèses Gmail/La Poste, ni les dossiers « À trier » et « Relais mails ».
+- Cocher une tâche des tris, poser une question au tri du matin, relever la boîte La Poste : ça se fait **dans l'appli**. Les réglages, eux, passent par `reglages-claude-*.json` (voir plus haut).
+- Ne jamais modifier `reglages.json`, `skills.json`, `retours.json`, les synthèses Gmail/La Poste, ni les dossiers « À trier » et « Relais mails ».
 
 ## Écrire synthese-claude
 

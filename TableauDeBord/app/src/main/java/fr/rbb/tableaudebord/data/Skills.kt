@@ -131,6 +131,14 @@ class DepotSkills(context: Context) {
 
     fun reglerCartes(c: ReglagesCartes) = ecrire(_etat.value.copy(cartes = c.copy(max = c.max.coerceIn(1, 12))))
 
+    /** Skills et cartes d'un coup (réglages demandés par Claude dans Drive, déjà validés). */
+    fun remplacer(skills: List<Skill>?, cartes: ReglagesCartes?) = ecrire(
+        _etat.value.copy(
+            skills = skills?.map { Skills.nettoyer(it) } ?: _etat.value.skills,
+            cartes = cartes?.let { it.copy(max = it.max.coerceIn(1, 12)) } ?: _etat.value.cartes,
+        ),
+    )
+
     /** Envoie skills.json dans le dossier « Tableau de bord » (l'appli seule l'écrit ; Claude le lit). */
     suspend fun envoyer(api: GoogleApi) {
         if (!aEnvoyer) return

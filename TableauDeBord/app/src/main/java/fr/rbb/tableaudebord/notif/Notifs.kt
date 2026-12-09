@@ -68,6 +68,7 @@ object Notifs {
     private const val ID_RELEVE = 3
     private const val ID_SUIVI = 4
     private const val ID_MAJ = 5
+    private const val ID_REGLAGES_CLAUDE = 6
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -305,6 +306,21 @@ object Notifs {
                 .setContentText(texte)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(texte))
                 .setContentIntent(action)
+                .setAutoCancel(true),
+        )
+    }
+
+    /** Claude a changé des réglages de l'appli à ta demande (fichier reglages-claude-*.json dans Drive). */
+    fun envoyerReglagesClaude(context: Context, texte: String) {
+        envoyer(
+            context,
+            ID_REGLAGES_CLAUDE,
+            NotificationCompat.Builder(context, CANAL_MAJ)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle("Claude a changé tes réglages")
+                .setContentText(texte)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(texte + "\nPlus → Réglages par Claude pour revenir en arrière."))
+                .setContentIntent(ouvrirAppli(context))
                 .setAutoCancel(true),
         )
     }

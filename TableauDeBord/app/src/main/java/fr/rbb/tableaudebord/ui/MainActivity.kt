@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.outlined.EditNote
@@ -108,6 +109,7 @@ private const val ROUTE_SKILLS = "skills"
 private const val ROUTE_NOTES = "notes"
 private const val ROUTE_LISTES = "listes"
 private const val ROUTE_RAPPELS = "rappels"
+private const val ROUTE_REGLAGES_CLAUDE = "reglages_claude"
 
 private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_EXPEDITEURS to "Expéditeurs à prévenir",
@@ -119,6 +121,7 @@ private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_NOTES to "Notes",
     ROUTE_LISTES to "Listes",
     ROUTE_RAPPELS to "Rappels",
+    ROUTE_REGLAGES_CLAUDE to "Réglages par Claude",
 )
 
 private val formatDateDuJour = java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)
@@ -261,6 +264,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val vmMaison: MaisonViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val vueMaison by vmMaison.vue.collectAsStateWithLifecycle()
     val reglagesSkills by vm.skills.collectAsStateWithLifecycle()
+    val journalReglages by vm.journalReglages.collectAsStateWithLifecycle()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
@@ -607,6 +611,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     teinte = terre,
                                     onClick = { nav.navigate(ROUTE_SKILLS) { launchSingleTop = true } },
                                 ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Tune,
+                                    "Réglages par Claude",
+                                    journalReglages.firstOrNull()?.let { "Dernier : " + (it.traitee.raison ?: it.traitee.changements.firstOrNull().orEmpty()) }
+                                        ?: "Claude peut changer les réglages de l'appli quand tu le lui demandes",
+                                    teinte = terre,
+                                    onClick = { nav.navigate(ROUTE_REGLAGES_CLAUDE) { launchSingleTop = true } },
+                                ),
                                 if (romain) fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.MarkunreadMailbox,
                                     "Boîte La Poste",
@@ -660,6 +672,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                             .onFailure { android.widget.Toast.makeText(contexte, it.message ?: "Impossible de préparer la skill", android.widget.Toast.LENGTH_LONG).show() }
                     },
                 )
+            }
+            composable(ROUTE_REGLAGES_CLAUDE) {
+                fr.rbb.tableaudebord.ui.screens.EcranReglagesClaude(journalReglages) { vm.retablirReglages(it) }
             }
             composable(ROUTE_RAPPELS) { fr.rbb.tableaudebord.ui.screens.EcranRappels(vue.contenus.rappels) { vm.terminer(it) } }
             composable(ROUTE_NOTES) { fr.rbb.tableaudebord.ui.screens.EcranNotes(vue.contenus.notes) { vm.terminer(it, "ignore") } }

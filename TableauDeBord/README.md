@@ -117,6 +117,8 @@ Pas encore essayé sur un vrai téléphone : l'appli a été compilée et ses te
 | `synthese-laposte-AAAA-MM-JJ.json` | tri laposte.net de Claude | l'appli (le plus récent) |
 | `synthese-claude-AAAA-MM-JJ.json` | Claude en conversation (skill) et tri du matin | l'appli (le plus récent) |
 | `skills.json` | l'appli (page Skills de Claude) | Claude, à chaque conversation et au tri |
+| `reglages.json` | l'appli (tous ses réglages, à jour) | Claude, avant de changer un réglage |
+| `reglages-claude-AAAAMMJJ-HHMMSS.json` | Claude (réglage demandé) | l'appli, qui vérifie puis applique |
 | `retours.json` | l'appli | Claude, au tri suivant |
 
 Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Une question posée avec « Demander à Claude » part tout de suite au relais s'il est configuré ; sinon (ou si l'envoi échoue) elle attend dans `retours.json` et Claude y répond dans les conseils du tri suivant.
@@ -133,6 +135,18 @@ Quand tu parles à Claude sur claude.ai (« rappelle-moi d'appeler le garage dem
 - **Ce qui revient à Claude :** rappel fait ou annulé, note supprimée, élément coché et carte masquée partent dans `retours.json` (`fait` ou `ignore`), comme les tâches ; Claude les retire et ne les recrée pas.
 
 **Installer la skill dans Claude (une fois) :** Plus → Skills de Claude → « Envoyer la skill tableau-de-bord ». L'appli prépare `tableau-de-bord.zip` avec les identifiants de **tes** dossiers Drive (le modèle est dans `app/src/main/assets/skill/`, sans aucun identifiant) ; enregistre-le, puis claude.ai → Réglages → Capacités → Skills → téléverser (il remplace l'ancienne). À refaire seulement quand une mise à jour de l'appli change ce modèle.
+
+## Réglages pilotés par Claude (page Plus → Réglages par Claude)
+
+L'appli se règle aussi depuis Drive : dis à Claude « décale le réveil à 7 h 30 », « lance le tri à midi en semaine », « ajoute une skill pour les idées de cadeaux », « coupe les notifications Tempo », « mets la météo de Lyon »…
+
+- **L'appli publie** `reglages.json` dans le dossier « Tableau de bord » : tous ses réglages à jour (tâches planifiées, skills, cartes, réveil parlant, ville de la météo, notifications, mises à jour automatiques, tarifs d'électricité) et le résultat des demandes de Claude.
+- **Claude écrit** une demande `reglages-claude-<horodatage>.json` avec seulement les sections qui changent, chacune en entier.
+- **L'appli décide** : à la synchronisation (ouverture, Actualiser, ou toutes les 15 minutes en arrière-plan), elle vérifie chaque section (heures, jours, modèles connus, consignes présentes, bornes), applique ce qui est valable, refuse le reste avec la raison, réarme les alarmes et envoie une notification. Les skills Rappel, Note et Listes se coupent mais ne se suppriment pas.
+- **Retour en arrière** : Plus → Réglages par Claude liste les 20 derniers changements, avec ce qui a été refusé, et « Rétablir comme avant » remet les sections touchées.
+- **Jamais par Drive** : mot de passe La Poste, adresse et jeton du relais, appairage NEXUS, comptes Google, finance (base chiffrée sur le téléphone) et autorisations Android. Ils ne figurent pas dans `reglages.json`.
+
+L'appli ne lit Drive qu'en lecture seule pour ce qui n'est pas à elle : c'est Claude qui met ses demandes traitées à la corbeille. Formats : `app/src/main/assets/skill/references/formats.md`. Code : `data/ReglagesDrive.kt` (validation testée dans `ReglagesDriveTest`).
 
 ## Cartes de Claude (page Aujourd'hui)
 

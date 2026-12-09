@@ -161,6 +161,10 @@ class DepotProgrammes(context: Context) {
 
     fun supprimer(id: String) = enregistrer(programmes.filterNot { it.id == id })
 
+    /** Toute la liste d'un coup (réglages demandés par Claude dans Drive, déjà validés). */
+    fun remplacer(ps: List<Programme>) =
+        enregistrer(ps.map { p -> p.copy(heures = p.heures.mapNotNull { Planning.heure(it)?.toString() }.distinct().sorted(), jours = p.jours.distinct().sorted()) })
+
     fun nouveau(modele: Modele): Programme = Programme(
         id = modele.cle + "-" + System.currentTimeMillis(),
         modele = modele.cle,
