@@ -71,6 +71,11 @@ object Programmation {
             Modele.ARCHIVAGE -> Consignes.archivage(tdb, pj)
             Modele.RELEVES -> Consignes.releves(tdb)
             Modele.SUIVI -> Consignes.suivi(tdb, pj)
+            Modele.ENERGIE -> {
+                // Claude lit energie.json : le publier d'abord (Drive), sinon il travaillerait sur une version ancienne.
+                runCatching { app.energie.recalculer(); app.energie.publier(app.api) }
+                Consignes.energie(null, tdb, pj)
+            }
             Modele.PERSO -> p.consigne?.takeIf { it.isNotBlank() }?.let { Consignes.perso(it, tdb) } ?: return null
         }
         val quand = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
@@ -109,7 +114,7 @@ object Programmation {
                 } else {
                     val attendus = when (Modele.de(p.modele)) {
                         Modele.TRI -> listOf("gmail")
-                        Modele.PERSO -> listOf("claude")
+                        Modele.PERSO, Modele.ENERGIE -> listOf("claude")
                         else -> emptyList()
                     }
                     app.lanceur.envoyer(p.id, texte, attendus)

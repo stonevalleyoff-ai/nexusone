@@ -145,6 +145,8 @@ fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit 
     val analyse by vm.analyse.collectAsStateWithLifecycle()
     val aImporter by vm.aImporter.collectAsStateWithLifecycle()
     val refuses by vm.refuses.collectAsStateWithLifecycle()
+    val avisEnergie by vm.avisEnergie.collectAsStateWithLifecycle()
+    val demandeEnergie by vm.demandeEnergie.collectAsStateWithLifecycle()
     val envoiReleves by vm.envoiReleves.collectAsStateWithLifecycle()
     val ongletDemande by vm.ongletDemande.collectAsStateWithLifecycle()
     val energie by vm.energie.collectAsStateWithLifecycle()
@@ -212,6 +214,11 @@ fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit 
                         recalculer = vm::recalculerEnergie,
                         changerTarifs = vm::changerTarifs,
                         effacer = vm::effacerEnergie,
+                        changerFoyer = vm::changerFoyer,
+                        avis = avisEnergie,
+                        demandeEnCours = demandeEnergie,
+                        demanderClaude = vm::demanderConseilsEnergie,
+                        conseilClaude = vm::conseilEnergie,
                     )
                     e.vide -> Accueil(importEnCours, importer = vm::importer, commencer = { vm.preparer(mois, null) })
                     onglet == 0 -> VueMois(

@@ -106,6 +106,24 @@ object OpenMeteo {
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_gusts_10m_max" +
             "&timezone=auto&forecast_days=3"
 
+    private fun coords(v: Ville) = "latitude=${"%.4f".format(Locale.US, v.lat)}&longitude=${"%.4f".format(Locale.US, v.lon)}"
+
+    /** Températures moyennes journalières passées (archives, quelques jours de retard). */
+    fun urlArchive(v: Ville, de: LocalDate, a: LocalDate): String =
+        "https://archive-api.open-meteo.com/v1/archive?${coords(v)}&start_date=$de&end_date=$a&daily=temperature_2m_mean&timezone=Europe%2FParis"
+
+    /** Les 92 derniers jours (comble le retard des archives). */
+    fun urlRecentes(v: Ville): String =
+        "https://api.open-meteo.com/v1/forecast?${coords(v)}&daily=temperature_2m_mean&past_days=92&forecast_days=1&timezone=Europe%2FParis"
+
+    /** « AAAA-MM-JJ » → température moyenne du jour ; les jours sans valeur sont omis. */
+    fun lireTemperatures(json: String): Map<String, Double> {
+        val daily = JsonTdb.parseToJsonElement(json).jsonObject["daily"]?.jsonObject ?: return emptyMap()
+        val dates = daily.tab("time") ?: return emptyMap()
+        val temps = daily.tab("temperature_2m_mean")
+        return buildMap { for (i in 0 until dates.size) { val d = dates.s(i) ?: continue; temps.d(i)?.let { put(d, it) } } }
+    }
+
     fun urlRecherche(nom: String): String =
         "https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(nom.trim(), "UTF-8")}&count=8&language=fr&format=json"
 
@@ -263,6 +281,17 @@ class Meteo(context: Context) {
                 { err -> _etat.value = _etat.value.copy(chargement = false, erreur = "Météo : ${err.message ?: "hors ligne"}"); p },
             )
         }
+    }
+
+    /** Températures moyennes de [de] à [a] (archives, puis les jours récents), pour la ville choisie. */
+    suspend fun temperatures(ville: Ville, de: LocalDate, a: LocalDate): Map<String, Double> = withContext(Dispatchers.IO) {
+        val res = runCatching { OpenMeteo.lireTemperatures(lire(OpenMeteo.urlArchive(ville, de, a))) }.getOrDefault(emptyMap()).toMutableMap()
+        if (a.isAfter(LocalDate.now().minusDays(92)) && (generateSequence(maxOf(de, LocalDate.now().minusDays(91))) { it.plusDays(1) }.takeWhile { !it.isAfter(a) }.any { it.toString() !in res })) {
+            runCatching { OpenMeteo.lireTemperatures(lire(OpenMeteo.urlRecentes(ville))) }.getOrNull()?.forEach { (d, t) ->
+                if (d !in res && !LocalDate.parse(d).isAfter(a)) res[d] = t
+            }
+        }
+        res
     }
 
     suspend fun chercher(nom: String): List<Ville> = withContext(Dispatchers.IO) {

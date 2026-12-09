@@ -416,6 +416,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.skills.envoyer(api) }
             // Réglages demandés par Claude (reglages-claude-*.json), puis reglages.json à jour.
             runCatching { app.reglages.synchroniser(api) }.onSuccess { if (it.isNotEmpty()) rafraichirReglagesNotifs() }
+            // Conso électrique pour Claude (seulement si elle a changé depuis la dernière publication).
+            runCatching { app.energie.publier(api) }
             // Mails préparés par Claude : notification des nouveaux, envoi de ceux confirmés de vive voix.
             runCatching { app.expediteur.traiter(app.depot.vue.first().contenus.envois, api, auth) }
             runCatching { fr.rbb.tableaudebord.notif.Rappels.reprogrammer(app) }

@@ -74,7 +74,22 @@ data class Synthese(
     val cartes: List<Carte> = emptyList(),
     /** Mails préparés par Claude, à confirmer dans l'appli (ou confirmés de vive voix). */
     val envois: List<EnvoiMail> = emptyList(),
+    /** Avis de Claude sur la consommation d'électricité (à partir d'energie.json). */
+    val energie: AvisEnergie? = null,
 )
+
+@Serializable
+data class AvisEnergie(
+    @SerialName("maj_le") val majLe: String? = null,
+    /** « genere_le » du energie.json lu par Claude. */
+    @SerialName("base_sur") val baseSur: String? = null,
+    val resume: String? = null,
+    val conseils: List<fr.rbb.tableaudebord.data.ConseilEnergie> = emptyList(),
+    val reponses: List<ReponseEnergie> = emptyList(),
+)
+
+@Serializable
+data class ReponseEnergie(val id: String = "", val question: String = "", val reponse: String = "", val le: String? = null)
 
 @Serializable
 data class Rappel(

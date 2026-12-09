@@ -28,6 +28,8 @@ data class ContenusClaude(
     val cartes: List<Carte> = emptyList(),
     /** Mails préparés par Claude et pas encore envoyés ni annulés. */
     val envois: List<fr.rbb.tableaudebord.model.EnvoiMail> = emptyList(),
+    /** Le plus récent avis de Claude sur l'énergie, sans les conseils faits ou écartés. */
+    val energie: fr.rbb.tableaudebord.model.AvisEnergie? = null,
 )
 
 object Contenus {
@@ -83,7 +85,11 @@ object Contenus {
             .filter { it.id !in termines && it.statut in ENVOIS_EN_ATTENTE && (it.a + it.cc + it.cci).isNotEmpty() }
             .sortedBy { it.majLe.orEmpty() }
 
-        return ContenusClaude(rappels, notes, listes, cartes, envois)
+        val energie = syntheses.mapNotNull { (_, s) -> s.energie?.let { it to (it.majLe ?: s.genereLe ?: "") } }
+            .maxByOrNull { it.second }?.first
+            ?.let { e -> e.copy(conseils = e.conseils.filter { it.id !in termines && it.titre.isNotBlank() }, reponses = e.reponses.filter { it.id !in termines }.takeLast(5)) }
+
+        return ContenusClaude(rappels, notes, listes, cartes, envois, energie)
     }
 
     /** « 2026-12-09T14:30 », « 2026-12-09T14:30:00+01:00 », « 2026-12-09 14:30 » → heure locale ; null si illisible. */

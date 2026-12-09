@@ -70,6 +70,8 @@ data class Reglages(
     val notifications: NotifsDrive? = null,
     @SerialName("mises_a_jour") val misesAJour: MajDrive? = null,
     val tarifs: Tarifs? = null,
+    /** Description du logement pour l'analyse de la consommation. */
+    val foyer: Foyer? = null,
 )
 
 @Serializable
@@ -250,6 +252,25 @@ object ValidationReglages {
             }
         }
 
+        d.foyer?.let { f ->
+            when {
+                f.surface != null && f.surface !in 10..1000 -> refus += "Foyer : surface entre 10 et 1000 m²"
+                f.personnes != null && f.personnes !in 1..15 -> refus += "Foyer : entre 1 et 15 personnes"
+                f.logement !in Foyer.LOGEMENTS -> refus += "Foyer : logement « ${f.logement} » inconnu (${Foyer.LOGEMENTS.joinToString()})"
+                f.chauffage !in Foyer.CHAUFFAGES -> refus += "Foyer : chauffage « ${f.chauffage} » inconnu (${Foyer.CHAUFFAGES.joinToString()})"
+                f.eauChaude !in Foyer.EAUX_CHAUDES -> refus += "Foyer : eau chaude « ${f.eauChaude} » inconnue (${Foyer.EAUX_CHAUDES.joinToString()})"
+                f.puissanceKva != null && f.puissanceKva !in Foyer.PUISSANCES -> refus += "Foyer : puissance souscrite parmi ${Foyer.PUISSANCES.joinToString()} kVA"
+                f != actuel.foyer -> {
+                    sortie = sortie.copy(foyer = f)
+                    changements += "Foyer : " + listOfNotNull(
+                        f.surface?.let { "$it m²" }, f.personnes?.let { "$it pers." },
+                        Foyer.nomChauffage(f.chauffage).lowercase(), "eau chaude " + Foyer.nomEauChaude(f.eauChaude).lowercase(),
+                        f.puissanceKva?.let { "$it kVA" },
+                    ).joinToString(", ")
+                }
+            }
+        }
+
         return Verdict(sortie, changements, refus)
     }
 
@@ -307,6 +328,7 @@ class DepotReglages(private val app: TdbApp) {
             notifications = NotifsDrive(n.resume, n.tempo, n.releve, n.suivi),
             misesAJour = MajDrive(app.maj.automatique),
             tarifs = app.energie.etat.value.tarifs,
+            foyer = app.energie.etat.value.foyer,
         )
     }
 
@@ -339,6 +361,7 @@ class DepotReglages(private val app: TdbApp) {
         }
         r.misesAJour?.let { app.maj.automatique = it.automatique }
         r.tarifs?.let { app.energie.changerTarifs(it) }
+        r.foyer?.let { app.energie.changerFoyer(it) }
         app.reprogrammer()
         return refus
     }
@@ -426,6 +449,7 @@ class DepotReglages(private val app: TdbApp) {
             notifications = a.notifications.takeIf { "Notifications" in noms },
             misesAJour = a.misesAJour.takeIf { "Mises à jour" in noms },
             tarifs = a.tarifs.takeIf { "Tarifs" in noms },
+            foyer = (a.foyer ?: Foyer()).takeIf { "Foyer" in noms },
         )
         appliquer(touche)
         ecrireJournal(j.mapIndexed { i, x -> if (i == index) x.copy(retabli = true) else x })

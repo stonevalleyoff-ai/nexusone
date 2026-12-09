@@ -125,6 +125,56 @@ Types :
 
 Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"organisme","domaine","classe":"priorite|a_changer|personne|inutile","categorie","nb","dernier"}]`, plus des consignes techniques pour l'appli (`relais_traites`, `pieces_demandees`, `rangements`) à ne pas toucher.
 
+### Avis sur l'énergie (synthese-claude seulement)
+
+```json
+"energie": {
+  "maj_le": "2026-12-09T18:20:00+01:00",
+  "base_sur": "2026-12-09T18:15:02+01:00",
+  "resume": "Ton chauffage fait plus de la moitié de ta consommation, et ton talon est deux fois plus haut que la normale.",
+  "conseils": [
+    {"id": "cl-en-talon", "titre": "Trouver ce qui tourne en permanence (320 W)", "texte": "…", "gain_eur_an": 180,
+     "priorite": "haute", "categorie": "talon"}
+  ],
+  "reponses": [
+    {"id": "cl-er-20261209-182000", "question": "Mon ballon est-il bien réglé ?", "reponse": "…", "le": "2026-12-09T18:20:00+01:00"}
+  ]
+}
+```
+
+- `categorie` : `chauffage`, `eau_chaude`, `talon`, `tempo`, `abonnement`, `usages`, `contrat` ou `autre`. `priorite` : `haute`, `moyenne` ou `basse`.
+- `gain_eur_an` : estimation en euros par an, ou `null`. Ids stables (`cl-en-<sujet>`) ; un conseil marqué `fait` ou `ignore` dans `retours.json` disparaît de l'appli.
+- L'appli montre l'avis le plus récent (`maj_le`), les conseils encore ouverts et les 5 dernières réponses.
+
+## energie.json (écrit par l'appli, lecture seule)
+
+Publié dans « Tableau de bord » quand l'analyse change. Agrégats seulement :
+
+```json
+{
+  "version": 1, "genere_le": "2026-12-09T18:15:02+01:00",
+  "debut": "2025-12-01", "fin": "2026-12-07", "jours_complets": 370, "jours_horaires": 370,
+  "foyer": {"surface": 80, "personnes": 2, "logement": "maison", "chauffage": "electrique", "eau_chaude": "electrique", "puissance_kva": 9},
+  "tarifs": {"bleuHc": 0.1356, "…": 0},
+  "cout_tempo": 1520.4, "cout_base": 1655.1,
+  "par_couleur": [{"couleur": "rouge", "jours": 22, "hp_kwh": 410.2, "hc_kwh": 180.5, "cout": 328.4}],
+  "mois": [{"mois": "2026-01", "kwh": 1210.5, "cout_tempo": 260.1, "cout_base": 236.3}],
+  "kwh_jour": 24.6, "prix_moyen_kwh": 0.1692,
+  "talon_w": 320, "talon_eur_an": 474, "pointe_w": 6100, "pointe_le": "2026-01-12",
+  "thermo": {"kwh_par_dju": 2.1, "base_kwh_jour": 11.8, "r2": 0.86, "jours": 365},
+  "repartition": {"chauffage": 4830, "eau_chaude": 1460, "talon": 2803, "autres": 1050},
+  "profil_semaine_kwh": [0.61, "… 24 valeurs, indice 0 = 0h-1h"], "profil_weekend_kwh": ["…"],
+  "tendances": [{"libelle": "30 derniers jours, par rapport à l'an dernier", "kwh_jour": 31.2, "kwh_jour_avant": 28.0, "corrige_meteo": true}],
+  "comparaison": {"toi_kwh_an": 10143, "reference_kwh_an": 9300, "detail": "chauffage, eau chaude et usages, année type"},
+  "conseils_appli": [{"id": "talon", "titre": "…", "texte": "…", "gain_eur_an": 205, "priorite": "moyenne", "categorie": "talon"}],
+  "jours_recents": [{"jour": "2026-12-07", "couleur": "blanc", "hp_kwh": 22.4, "hc_kwh": 9.1, "temperature": 3.2}]
+}
+```
+
+- Heures creuses Tempo : 22h-6h ; un « jour » Tempo va de 6h à 6h le lendemain.
+- `thermo` absent : pas assez de jours avec météo, ou pas de chauffage électrique visible. `repartition` sur une année type de 2 300 degrés-jours, estimation.
+- `foyer` à `"inconnu"` ou champs absents : non renseigné.
+
 ## retours.json (écrit par l'appli, lecture seule)
 
 ```json
@@ -191,7 +241,8 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
     "notifications": {"resume_du_matin": true, "tempo": "rouge_blanc", "releve": true, "suivi": true},
     "mises_a_jour": {"automatique": true},
     "tarifs": {"bleuHc": 0.1356, "bleuHp": 0.1654, "blancHc": 0.1536, "blancHp": 0.1921, "rougeHc": 0.1615, "rougeHp": 0.7295,
-               "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0}
+               "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0},
+    "foyer": {"surface": 80, "personnes": 2, "logement": "maison", "chauffage": "electrique", "eau_chaude": "electrique", "puissance_kva": 9}
   },
   "sur_le_telephone_seulement": ["mot de passe de la boîte La Poste", "…"],
   "demandes_traitees": [

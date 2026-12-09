@@ -312,6 +312,16 @@ La première fois, l'archivage du dimanche reprend les bulletins et relevés dé
 
 Import d'un export Linky (site Enedis, « Mes données » : le classeur Excel .xlsx tel quel, ou un CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
 
+L'écran analyse aussi la consommation comme un comparateur d'énergie :
+- **Où part ton électricité** : chauffage, eau chaude, talon et autres usages, sur une année type, en kWh, en euros et en pourcentage. Le chauffage est déduit du lien entre la consommation de chaque jour et sa température (archives Open-Meteo, pour la ville choisie dans la météo de l'appli). L'eau chaude vient des nuits sans chauffage, le talon de l'heure la plus calme des jours doux.
+- **Ta journée type** : consommation moyenne heure par heure, en semaine et le week-end, heures creuses et pleines distinguées ; touche une barre pour sa valeur. Il faut un export horaire ; les jours importés avant cette version n'ont pas ce détail : réimporte le fichier.
+- **Repères** : talon en W et en €/an, pointe, kWh par degré de froid, tendances (30 derniers jours contre les 30 d'avant et contre l'an dernier, corrigées du froid), comparaison avec un foyer semblable (ordre de grandeur).
+- **Pistes d'économie** : conseils chiffrés en €/an (talon, jours rouges, chauffage, eau chaude, puissance souscrite, option Base…).
+- **Ton foyer** : surface, personnes, logement, chauffage, eau chaude, puissance souscrite. Sert à la comparaison et à l'eau chaude ; réglable aussi par Claude (`reglages.json`, section `foyer`).
+- **Conseils de Claude** : l'appli publie `energie.json` dans le dossier Drive « Tableau de bord » (agrégats, jamais la courbe brute). « Demander l'avis de Claude » ou une question précise passe par le relais : Claude lit ce fichier et tes factures d'électricité, puis écrit son avis (résumé, 3 à 6 conseils chiffrés, réponses) dans sa synthèse ; il s'affiche ici en quelques minutes. Menu d'un conseil : « C'est fait » ou « Pas pour moi ». Une tâche planifiée « Conseils énergie » peut le refaire chaque semaine.
+
+Ces chiffres sont des estimations : une année type de 2 300 degrés-jours, des repères nationaux arrondis, une pointe mesurée en moyenne sur 30 ou 60 minutes.
+
 ## Météo (page Aujourd'hui)
 
 Touche « Ajouter la météo » sur la page Aujourd'hui et cherche ta ville (ou son code postal). La carte montre le temps actuel, les minimales et maximales, la pluie, les prochaines heures, les points à retenir (pluie à partir de telle heure, gel, vent fort, chaleur) et demain. Touche la carte pour changer de ville ou retirer la météo. Les prévisions viennent d'Open-Meteo (gratuit, sans compte, mises en cache 30 minutes) : seules les coordonnées de la ville sont envoyées. La météo du jour est aussi dans le résumé du matin et dans le réveil.

@@ -262,6 +262,66 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun effacerEnergie() = app.energie.effacer()
 
+    fun changerFoyer(f: fr.rbb.tableaudebord.data.Foyer) = app.energie.changerFoyer(f)
+
+    /** Dernier avis de Claude sur la consommation (section « energie » de ses synthèses). */
+    val avisEnergie: StateFlow<fr.rbb.tableaudebord.model.AvisEnergie?> =
+        kotlinx.coroutines.flow.flow { app.depot.vue.collect { emit(it.contenus.energie) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _demandeEnergie = MutableStateFlow(false)
+    /** Une demande de conseils part (publication d'energie.json, puis relais Claude). */
+    val demandeEnergie: StateFlow<Boolean> = _demandeEnergie.asStateFlow()
+
+    /** Demande à Claude ses conseils (analyse complète, ou réponse à [question]) : energie.json publié d'abord. */
+    fun demanderConseilsEnergie(question: String?) {
+        if (_demandeEnergie.value) return
+        _demandeEnergie.value = true
+        viewModelScope.launch {
+            _message.value = try {
+                when {
+                    !app.lanceur.relaisPret -> "Le relais Claude n'est pas réglé : Plus → Tâches planifiées → Relais."
+                    app.auth.autoriser(app) !is fr.rbb.tableaudebord.auth.GoogleAuth.Resultat.Ok -> "Connexion Google à refaire."
+                    else -> {
+                        runCatching { fr.rbb.tableaudebord.data.Dossiers.assurer(app.api) }
+                        if (!fr.rbb.tableaudebord.data.Dossiers.prets) {
+                            "Dossiers Drive introuvables : réessaie après une synchronisation."
+                        } else if (!app.energie.publier(app.api)) {
+                            "Importe d'abord un export Linky."
+                        } else {
+                            val quand = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                            val q = question?.trim()?.takeIf { it.isNotEmpty() }
+                            val r = app.lanceur.envoyer(
+                                "energie-" + (q?.hashCode() ?: quand.hashCode()),
+                                fr.rbb.tableaudebord.data.Consignes.enveloppe(
+                                    if (q == null) "Conseils énergie" else "Question énergie", "demandé depuis l'appli", quand,
+                                    fr.rbb.tableaudebord.data.Consignes.energie(q, fr.rbb.tableaudebord.data.Dossiers.tdb, fr.rbb.tableaudebord.data.Dossiers.pj),
+                                ),
+                                listOf("claude"),
+                            )
+                            if (r == "Envoyé à Claude") "Demande envoyée à Claude : ses conseils arrivent dans quelques minutes, ici même." else r
+                        }
+                    }
+                }
+            } catch (e: JetonInvalide) {
+                app.auth.oublierJeton()
+                "Connexion Google à refaire."
+            } catch (e: IOException) {
+                "Pas de connexion : réessaie plus tard."
+            } finally {
+                _demandeEnergie.value = false
+            }
+        }
+    }
+
+    /** Un conseil de Claude fait ou écarté : il disparaît, et Claude ne le repropose pas tel quel. */
+    fun conseilEnergie(id: String, statut: String) {
+        viewModelScope.launch {
+            app.depot.marquer(id, statut, null, null)
+            runCatching { if (app.auth.jeton != null) app.depot.synchroniser(app.api) }
+        }
+    }
+
     // ---------- Résiliation assistée (depuis un prélèvement récurrent) ----------
 
     val suivi: StateFlow<fr.rbb.tableaudebord.data.EtatSuiviVue> = app.suivi.etat

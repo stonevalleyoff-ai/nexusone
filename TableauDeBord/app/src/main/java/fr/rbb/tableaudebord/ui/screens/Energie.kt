@@ -71,12 +71,19 @@ fun VueEnergie(
     recalculer: () -> Unit,
     changerTarifs: (Tarifs) -> Unit,
     effacer: () -> Unit,
+    changerFoyer: (fr.rbb.tableaudebord.data.Foyer) -> Unit = {},
+    avis: fr.rbb.tableaudebord.model.AvisEnergie? = null,
+    demandeEnCours: Boolean = false,
+    demanderClaude: (String?) -> Unit = {},
+    conseilClaude: (String, String) -> Unit = { _, _ -> },
 ) {
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(importer) }
     var tarifs by remember { mutableStateOf(false) }
     if (tarifs) DialogueTarifs(etat.tarifs, fermer = { tarifs = false }, valider = { changerTarifs(it); tarifs = false })
     // Calcul à l'ouverture, et nouvel essai tant que des couleurs Tempo manquaient (réseau absent la fois d'avant).
     LaunchedEffect(etat.jours.size) { if (etat.jours.isNotEmpty() && (etat.bilan == null || etat.message != null)) recalculer() }
+    var foyer by remember { mutableStateOf(false) }
+    if (foyer) DialogueFoyer(etat.foyer, fermer = { foyer = false }, valider = { changerFoyer(it); foyer = false })
     var confirmerEffacement by remember { mutableStateOf(false) }
     if (confirmerEffacement) {
         AlertDialog(
@@ -125,6 +132,25 @@ fun VueEnergie(
                     }
                 }
             }
+            item(key = "claude") { SectionAvisClaude(avis, demandeEnCours, demanderClaude, conseilClaude) }
+            etat.analyse?.let { a ->
+                if (a.repartition != null) item(key = "repartition") { SectionRepartition(a) }
+                if (a.profilSemaine != null || a.profilWeekend != null) {
+                    item(key = "journee") { SectionJournee(a) }
+                } else if (etat.jours.any { !it.estime }) {
+                    item(key = "reimport") {
+                        Carte(Modifier.fillMaxWidth(), couleur = MaterialTheme.colorScheme.surfaceContainer) {
+                            Text(
+                                "Réimporte ton export de consommation horaire : l'appli garde désormais le détail heure par heure (journée type, talon, pointe).",
+                                Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+                item(key = "reperes") { SectionReperes(a, etat.foyer, etat.meteo) }
+                if (a.conseils.isNotEmpty()) item(key = "pistes") { SectionConseilsAppli(a.conseils) }
+            }
             item(key = "couleurs") {
                 Column {
                     TitreSection("Par couleur de jour")
@@ -156,7 +182,7 @@ fun VueEnergie(
                     )
                 }
             }
-            if (b.conseils.isNotEmpty()) {
+            if (etat.analyse == null && b.conseils.isNotEmpty()) {
                 item(key = "conseils") {
                     Column {
                         TitreSection("Conseils")
@@ -212,6 +238,8 @@ fun VueEnergie(
                 )
             }
         }
+
+        if (etat.jours.isNotEmpty()) item(key = "foyer") { SectionFoyer(etat.foyer) { foyer = true } }
 
         item(key = "import") {
             Carte(Modifier.fillMaxWidth(), couleur = MaterialTheme.colorScheme.surfaceContainer) {

@@ -89,7 +89,7 @@ Jamais : envoyer ou confirmer un mail que l'utilisateur n'a pas confirmé lui-m�
 
 ## Changer les réglages de l'appli
 
-Tout ce qui se règle dans l'appli, sauf les secrets, peut être changé par Claude à la demande de l'utilisateur : tâches planifiées, skills et cartes, réveil parlant, ville de la météo, notifications, mises à jour automatiques, tarifs d'électricité. L'appli reste maître : elle vérifie chaque section, applique ce qui est valable, refuse le reste, et garde l'état d'avant (Plus → Réglages par Claude → Rétablir).
+Tout ce qui se règle dans l'appli, sauf les secrets, peut être changé par Claude à la demande de l'utilisateur : tâches planifiées, skills et cartes, réveil parlant, ville de la météo, notifications, mises à jour automatiques, tarifs d'électricité, description du foyer (analyse énergie). L'appli reste maître : elle vérifie chaque section, applique ce qui est valable, refuse le reste, et garde l'état d'avant (Plus → Réglages par Claude → Rétablir).
 
 1. Lire `reglages.json` : `reglages` = l'état actuel complet ; `demandes_traitees` = le résultat des demandes précédentes ; `sur_le_telephone_seulement` = ce qui ne se change pas d'ici (mot de passe La Poste, relais, appairage NEXUS, comptes Google, finance, autorisations Android). Pour ceux-là, dire à l'utilisateur où le faire dans l'appli.
 2. Partir de la section actuelle, la modifier, et écrire **la section entière** (une section présente remplace l'ancienne ; une section absente n'est pas touchée). Ne mettre que les sections qui changent.
@@ -99,13 +99,23 @@ Tout ce qui se règle dans l'appli, sauf les secrets, peut être changé par Cla
 5. Dire que l'appli l'appliquera à sa prochaine synchronisation (au plus tard 15 minutes, ou Actualiser) et enverra une notification. À la conversation suivante, `demandes_traitees` dit ce qui a été appliqué (`applique`, `partiel`, `refuse`, avec `changements` et `refus`) : le signaler si quelque chose a été refusé. Mettre à la corbeille les `reglages-claude-*` dont l'id figure dans `demandes_traitees`.
 
 Sections (formats exacts dans `references/formats.md`) :
-- `programmes` : liste des tâches planifiées `{"id","modele":"tri|archivage|releves|suivi|perso","nom","actif","jours":[1..7, 1 = lundi],"heures":["HH:mm"],"consigne"}` (consigne obligatoire pour `perso`). Garder les `id` existants ; un nouveau programme peut avoir un id vide.
+- `programmes` : liste des tâches planifiées `{"id","modele":"tri|archivage|releves|suivi|energie|perso","nom","actif","jours":[1..7, 1 = lundi],"heures":["HH:mm"],"consigne"}` (consigne obligatoire pour `perso`). Garder les `id` existants ; un nouveau programme peut avoir un id vide.
 - `skills` et `cartes` : comme dans `skills.json`. Les skills `rappel`, `note` et `listes` se coupent (`actif: false`), elles ne se suppriment pas.
 - `reveil` : `{"actif","heure":"HH:mm","jours":[1..7],"parler_seul","vitesse":0.5-2,"repetition_minutes":0-60,"sections":[…]}`.
 - `meteo` : `{"nom":"Lyon"}` (l'appli cherche la ville) ou avec `lat`/`lon` ; `{"nom":""}` = plus de ville.
 - `notifications` : `{"resume_du_matin","tempo":"rouge_blanc|rouge|toujours|aucune","releve","suivi"}`.
 - `mises_a_jour` : `{"automatique"}`.
 - `tarifs` : prix TTC en €/kWh et abonnements en €/mois.
+- `foyer` : `{"surface":m²,"personnes","logement":"maison|appartement|inconnu","chauffage":"electrique|pac|gaz|fioul|bois|autre|inconnu","eau_chaude":"electrique|thermodynamique|gaz|autre|inconnu","puissance_kva":3|6|9|12|15|18|24|30|36}` (sert à l'analyse de la consommation).
+
+## Conseils sur la consommation d'électricité
+
+L'appli analyse les exports Linky importés (Finance → Énergie) et publie `energie.json` dans « Tableau de bord » : période, coût Tempo et en option Base, conso par couleur et par mois, talon (W permanents), pointe, chauffage selon la météo (`thermo` : kWh par degré-jour base 18 °C), répartition sur une année type (chauffage, eau chaude, talon, autres, en kWh/an), journée type heure par heure, tendances, comparaison avec un foyer semblable, ses propres conseils (`conseils_appli`) et les 62 derniers jours. Jamais la courbe brute. Format : `references/formats.md`.
+
+Quand l'utilisateur parle de sa consommation, de sa facture d'électricité, d'EDF, de Tempo, de son chauffage ou de son ballon :
+1. Lire `energie.json` (s'il manque : lui dire d'importer son export Linky dans l'appli, Finance → Énergie) et la section `energie` de la plus récente `synthese-claude`. Si utile, chercher ses factures et échéanciers EDF (ou autre fournisseur) dans Gmail et « Pièces jointes Gmail ».
+2. Répondre à sa question chiffres à l'appui (estimation dite comme telle ; ne rien inventer). Si le foyer n'est pas renseigné et que la question en dépend, lui demander surface, personnes, chauffage, eau chaude et puissance, puis les enregistrer avec un `reglages-claude` (section `foyer`).
+3. S'il veut garder l'avis dans l'appli : écrire ou mettre à jour la section `energie` de `synthese-claude` : `{"maj_le","base_sur":"<genere_le de energie.json>","resume":"2 à 4 phrases","conseils":[{"id":"cl-en-<sujet>","titre","texte","gain_eur_an":<nombre ou null>,"priorite":"haute|moyenne|basse","categorie":"chauffage|eau_chaude|talon|tempo|abonnement|usages|contrat|autre"}],"reponses":[{"id":"cl-er-AAAAMMJJ-HHMMSS","question","reponse","le"}]}`. 3 à 6 conseils du plus rentable au moins rentable, ids stables, jamais reproposer tel quel un conseil marqué `fait` ou `ignore` dans `retours.json`. L'appli l'affiche dans Finance → Énergie, « Conseils de Claude ».
 
 ## Ce que l'utilisateur peut demander d'autre
 

@@ -35,6 +35,10 @@ data class JourConso(
     val minutes: Int = 24 * 60,
     val de: Int = 0,
     val a: Int = 24 * 60,
+    /** Wh par heure d'horloge (indice 0 = 0h-1h, 6 = 6h-7h…) ; absent si l'import est journalier. */
+    val heures: List<Double>? = null,
+    /** Puissance moyenne la plus forte sur un pas de mesure (30 ou 60 min), en W. */
+    @kotlinx.serialization.SerialName("pointe_w") val pointeW: Double? = null,
 ) {
     /** Jour presque complet : compté comme un jour (moyennes) et pour l'abonnement du mois. */
     val complet: Boolean get() = minutes >= 12 * 60
@@ -122,6 +126,8 @@ object Linky {
         val estimes = mutableSetOf<String>()
         // Minutes couvertes, début et fin de la plage couverte (minutes depuis 6h).
         val couverture = mutableMapOf<String, LongArray>()
+        val heures = mutableMapOf<String, DoubleArray>()
+        val pointes = mutableMapOf<String, Double>()
         mesures.forEach { m ->
             if (m.minutes >= 24 * 60) {
                 val j = m.debut.toLocalDate().toString()
@@ -135,6 +141,8 @@ object Linky {
                 val j = debutJour.toString()
                 val a = jours.getOrPut(j) { DoubleArray(2) }
                 if (m.debut.hour in 6..21) a[0] += m.wh else a[1] += m.wh
+                heures.getOrPut(j) { DoubleArray(24) }[m.debut.hour] += m.wh
+                if (m.minutes in 1..60) pointes[j] = maxOf(pointes[j] ?: 0.0, m.wh * 60.0 / m.minutes)
                 val de = Duration.between(debutJour.atTime(6, 0), m.debut).toMinutes()
                 val c = couverture.getOrPut(j) { longArrayOf(0, Long.MAX_VALUE, 0) }
                 c[0] += m.minutes
@@ -144,7 +152,11 @@ object Linky {
         }
         return jours.map { (j, a) ->
             val c = couverture[j] ?: longArrayOf(24 * 60L, 0, 24 * 60L)
-            JourConso(j, a[0], a[1], j in estimes, c[0].coerceAtMost(24 * 60L).toInt(), c[1].coerceIn(0, 24 * 60L).toInt(), c[2].coerceIn(0, 24 * 60L).toInt())
+            JourConso(
+                j, a[0], a[1], j in estimes, c[0].coerceAtMost(24 * 60L).toInt(), c[1].coerceIn(0, 24 * 60L).toInt(), c[2].coerceIn(0, 24 * 60L).toInt(),
+                heures = heures[j]?.takeIf { j !in estimes }?.toList(),
+                pointeW = pointes[j]?.takeIf { j !in estimes },
+            )
         }.sortedBy { it.jour }
     }
 
@@ -159,6 +171,8 @@ object Linky {
             JourConso(
                 nouveau.jour, ancien.hpWh + nouveau.hpWh, ancien.hcWh + nouveau.hcWh, false,
                 ancien.minutes + nouveau.minutes, minOf(ancien.de, nouveau.de), maxOf(ancien.a, nouveau.a),
+                heures = if (ancien.heures != null && nouveau.heures != null) ancien.heures.zip(nouveau.heures) { x, y -> x + y } else null,
+                pointeW = listOfNotNull(ancien.pointeW, nouveau.pointeW).maxOrNull(),
             )
         nouveau.minutes >= ancien.minutes -> nouveau
         else -> ancien
@@ -281,11 +295,19 @@ data class EtatEnergie(
     val jours: List<JourConso> = emptyList(),
     val tarifs: Tarifs = Tarifs(),
     val bilan: BilanEnergie? = null,
+    val foyer: Foyer = Foyer(),
+    val analyse: AnalyseConso? = null,
+    /** Une ville est choisie pour la météo (nécessaire pour séparer le chauffage). */
+    val meteo: Boolean = false,
     val chargement: Boolean = false,
     val message: String? = null,
 )
 
-class DepotEnergie(private val context: Context, private val tempo: fr.rbb.tableaudebord.tempo.Tempo) {
+class DepotEnergie(
+    private val context: Context,
+    private val tempo: fr.rbb.tableaudebord.tempo.Tempo,
+    private val meteo: fr.rbb.tableaudebord.meteo.Meteo? = null,
+) {
 
     private val prefs = context.getSharedPreferences("tdb_energie", Context.MODE_PRIVATE)
     private val fichier get() = File(context.filesDir, "energie.json")
@@ -294,11 +316,79 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
     val etat: StateFlow<EtatEnergie> = _etat.asStateFlow()
 
     private var couleurs: Map<String, Couleur> = emptyMap()
+    private val fichierTemperatures get() = File(context.filesDir, "temperatures.json")
+    /** Températures moyennes par jour, pour la ville [lieuTemperatures] (« lat,lon »). */
+    private var temperatures: Map<String, Double> = emptyMap()
+    private var lieuTemperatures: String? = null
 
     init {
         val jours = runCatching { JsonTdb.decodeFromString(ListSerializer(JourConso.serializer()), fichier.readText()) }.getOrDefault(emptyList())
         val tarifs = prefs.getString("tarifs", null)?.let { runCatching { JsonTdb.decodeFromString(Tarifs.serializer(), it) }.getOrNull() } ?: Tarifs()
-        _etat.value = EtatEnergie(jours, tarifs)
+        val foyer = prefs.getString("foyer", null)?.let { runCatching { JsonTdb.decodeFromString(Foyer.serializer(), it) }.getOrNull() } ?: Foyer()
+        runCatching {
+            val o = JsonTdb.decodeFromString(TemperaturesCache.serializer(), fichierTemperatures.readText())
+            lieuTemperatures = o.lieu
+            temperatures = o.t
+        }
+        _etat.value = EtatEnergie(jours, tarifs, foyer = foyer)
+    }
+
+    @Serializable
+    private data class TemperaturesCache(val lieu: String, val t: Map<String, Double>)
+
+    private fun lieu(v: fr.rbb.tableaudebord.meteo.Ville) = "%.2f,%.2f".format(java.util.Locale.US, v.lat, v.lon)
+
+    /** Complète les températures des jours importés (une fois toutes les 6 heures au plus si des jours manquent). */
+    private suspend fun completerTemperatures(jours: List<JourConso>) {
+        val m = meteo ?: return
+        val ville = m.etat.value.ville ?: return
+        val ici = lieu(ville)
+        if (ici != lieuTemperatures) {
+            temperatures = emptyMap()
+            lieuTemperatures = ici
+        }
+        val hier = LocalDate.now().minusDays(1)
+        val manquants = jours.filter { it.complet && it.jour !in temperatures && !LocalDate.parse(it.jour).isAfter(hier) }
+        if (manquants.isEmpty()) return
+        val dernierEssai = prefs.getLong("temperatures_essai", 0)
+        if (System.currentTimeMillis() - dernierEssai < 6 * 3600_000L && temperatures.isNotEmpty()) return
+        prefs.edit().putLong("temperatures_essai", System.currentTimeMillis()).apply()
+        val de = LocalDate.parse(manquants.first().jour)
+        val a = minOf(LocalDate.parse(manquants.last().jour), hier)
+        val nouvelles = runCatching { m.temperatures(ville, de, a) }.getOrDefault(emptyMap())
+        if (nouvelles.isEmpty()) return
+        temperatures = temperatures + nouvelles
+        withContext(Dispatchers.IO) {
+            runCatching { fichierTemperatures.writeText(JsonTdb.encodeToString(TemperaturesCache.serializer(), TemperaturesCache(ici, temperatures))) }
+        }
+    }
+
+    private fun analyser(e: EtatEnergie, bilan: BilanEnergie?): AnalyseConso? =
+        runCatching { AnalyseEnergie.analyser(e.jours, couleurs, e.tarifs, temperatures, e.foyer, bilan) }.getOrNull()
+
+    fun changerFoyer(f: Foyer) {
+        prefs.edit().putString("foyer", JsonTdb.encodeToString(Foyer.serializer(), f)).apply()
+        val e = _etat.value.copy(foyer = f)
+        _etat.value = e.copy(analyse = analyser(e, e.bilan))
+    }
+
+    /** energie.json pour Claude (null s'il n'y a rien d'importé). */
+    fun fichierPourClaude(): FichierEnergie? {
+        val e = _etat.value
+        return FichierEnergie.depuis(e.jours, couleurs, temperatures, e.tarifs, e.foyer, e.bilan, e.analyse)
+    }
+
+    /** Publie energie.json dans le dossier Drive « Tableau de bord » s'il a changé. Renvoie vrai s'il existe dans Drive. */
+    suspend fun publier(api: fr.rbb.tableaudebord.net.GoogleApi): Boolean {
+        if (_etat.value.jours.isNotEmpty() && _etat.value.bilan == null) recalculer()
+        val f = fichierPourClaude() ?: return false
+        val brut = JsonTdb.encodeToString(FichierEnergie.serializer(), f)
+        val empreinte = java.security.MessageDigest.getInstance("SHA-256").digest(brut.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (empreinte == prefs.getString("publie_empreinte", null) && prefs.getString("publie_id", null) != null) return true
+        val contenu = JsonTdb.encodeToString(FichierEnergie.serializer(), f.copy(genereLe = OffsetDateTime.now().toString()))
+        val id = ecrireJsonAppli(api, fr.rbb.tableaudebord.Config.DOSSIER_TABLEAU_DE_BORD, "energie.json", prefs.getString("publie_id", null), contenu)
+        prefs.edit().putString("publie_id", id).putString("publie_empreinte", empreinte).apply()
+        return true
     }
 
     /** Export Linky en octets : classeur Excel (.xlsx, format actuel d'Enedis) ou CSV. */
@@ -327,12 +417,14 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
 
     fun changerTarifs(t: Tarifs) {
         prefs.edit().putString("tarifs", JsonTdb.encodeToString(Tarifs.serializer(), t)).apply()
-        _etat.value = _etat.value.copy(tarifs = t, bilan = bilanEnergie(_etat.value.jours, couleurs, t))
+        val e = _etat.value.copy(tarifs = t)
+        val bilan = bilanEnergie(e.jours, couleurs, t)
+        _etat.value = e.copy(bilan = bilan, analyse = analyser(e, bilan))
     }
 
     fun effacer() {
         fichier.delete()
-        _etat.value = _etat.value.copy(jours = emptyList(), bilan = null)
+        _etat.value = _etat.value.copy(jours = emptyList(), bilan = null, analyse = null)
     }
 
     /** Couleurs Tempo des saisons couvertes (Internet), puis calcul. */
@@ -342,11 +434,14 @@ class DepotEnergie(private val context: Context, private val tempo: fr.rbb.table
         _etat.value = _etat.value.copy(chargement = true)
         val saisons = jours.map { Linky.saison(LocalDate.parse(it.jour)) }.distinct()
         couleurs = couleurs + runCatching { tempo.historique(saisons) }.getOrDefault(emptyMap())
+        completerTemperatures(jours)
         val bilan = bilanEnergie(jours, couleurs, _etat.value.tarifs)
         val sans = bilan?.joursSansCouleur ?: 0
         _etat.value = _etat.value.copy(
             chargement = false,
             bilan = bilan,
+            analyse = analyser(_etat.value, bilan),
+            meteo = meteo?.etat?.value?.ville != null,
             message = if (sans > 0) "$sans jour(s) sans couleur Tempo connue (pas d'Internet ?) : comptés en bleu. Nouvel essai à la prochaine ouverture." else null,
         )
     }
