@@ -43,22 +43,12 @@ Types :
 - `lie_a` : un seul texte ou `null`.
 - Identifiants des tâches : `gm-…` (tri Gmail), `lp-…` (La Poste), `dep-…` (fichier déposé depuis l'appli), `cl-…` (conversations : cette skill). Ne jamais réutiliser un id.
 
-### Rappels, notes, listes et cartes (synthese-claude seulement)
+### Cartes, listes et notes (synthese-claude seulement)
+
+Les anciens champs `rappels`, `notes` et `listes` ne se remplissent plus : un rappel va dans l'agenda (événement « 🔔 … » avec alerte, plus une échéance) ou devient une tâche ; notes et listes sont des cartes à lignes cochables.
 
 ```json
 {
-  "rappels": [
-    {"id": "cl-r-20261209-101500", "texte": "Appeler le garage", "le": "2026-12-10T09:00:00+01:00", "skill": "rappel"}
-  ],
-  "notes": [
-    {"id": "cl-n-20261209-101800", "texte": "Le code du portail change le 15 décembre", "carnet": "Maison", "le": "2026-12-09"}
-  ],
-  "listes": [
-    {"nom": "Courses", "elements": [
-      {"id": "cl-l-20261209-102000-1", "texte": "Lait", "ajoute_le": "2026-12-09"},
-      {"id": "cl-l-20261209-102000-2", "texte": "Œufs", "ajoute_le": "2026-12-09"}
-    ]}
-  ],
   "cartes": [
     {
       "id": "cl-k-travaux-cuisine",
@@ -79,6 +69,19 @@ Types :
       "epinglee": false,
       "expire_le": null,
       "maj_le": "2026-12-09T10:25:00+01:00"
+    },
+    {
+      "id": "cl-k-liste-courses", "titre": "Courses", "icone": "liste", "sens": "info",
+      "lignes": [
+        {"id": "cl-l-20261209-102000-1", "texte": "Lait", "fait": false},
+        {"id": "cl-l-20261209-102000-2", "texte": "Œufs", "fait": false}
+      ],
+      "maj_le": "2026-12-09T10:20:00+01:00"
+    },
+    {
+      "id": "cl-k-notes-maison", "titre": "Maison", "icone": "note", "sens": "info",
+      "lignes": [{"id": "cl-n-20261209-101800", "texte": "Le code du portail change le 15 décembre"}],
+      "maj_le": "2026-12-09T10:18:00+01:00"
     }
   ]
 }
@@ -117,10 +120,11 @@ Types :
 
 Types :
 - `le` d'un rappel : date-heure ISO **avec fuseau**. `le` d'une note, `ajoute_le`, `expire_le` : `"AAAA-MM-JJ"` ou `null`.
-- `sens` : `"info"`, `"surveiller"`, `"bon"` ou `"alerte"`. `icone` : `projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif` ou `info`.
+- `sens` : `"info"`, `"surveiller"`, `"bon"` ou `"alerte"`. `icone` : `projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif`, `info`, `liste` ou `note`.
 - `fait`, `epinglee` : `true`/`false`. `avancement` : entier 0 à 100, ou absent.
 - `liens[].type` : `"tache"`, `"document"` (id = drive_id) ou `"agenda"`.
-- Identifiants : `cl-r-…` (rappels), `cl-n-…` (notes), `cl-l-…` (éléments de liste), `cl-k-<sujet>` (cartes, **stable** d'une mise à jour à l'autre).
+- Identifiants : `cl-k-<sujet>` (cartes, **stable** d'une mise à jour à l'autre), `cl-k-liste-<nom>` et `cl-k-notes-<carnet>` (listes et carnets), `cl-l-…` et `cl-n-…` (leurs lignes).
+- Une ligne avec un `id` se coche dans l'appli : son id arrive dans `retours.json` (`fait`, ou `a_faire` si elle est décochée). Les cartes de liste et de notes passent hors du maximum, 60 lignes au plus.
 - L'appli affiche 12 cartes au plus et 20 lignes par carte ; les cartes épinglées d'abord, puis `alerte`, `surveiller`, `info`, `bon`.
 
 Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"organisme","domaine","classe":"priorite|a_changer|personne|inutile","categorie","nb","dernier"}]`, plus des consignes techniques pour l'appli (`relais_traites`, `pieces_demandees`, `rangements`) à ne pas toucher.

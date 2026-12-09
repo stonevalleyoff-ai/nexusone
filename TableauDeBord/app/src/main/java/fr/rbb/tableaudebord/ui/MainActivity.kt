@@ -47,9 +47,6 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.automirrored.outlined.ListAlt
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -106,9 +103,6 @@ private const val ROUTE_PROGRAMMES = "programmes"
 private const val ROUTE_PLUS = "plus"
 private const val ROUTE_MAISON = "maison"
 private const val ROUTE_SKILLS = "skills"
-private const val ROUTE_NOTES = "notes"
-private const val ROUTE_LISTES = "listes"
-private const val ROUTE_RAPPELS = "rappels"
 private const val ROUTE_REGLAGES_CLAUDE = "reglages_claude"
 
 private val TITRES_SOUS_PAGES = mapOf(
@@ -118,9 +112,6 @@ private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_PLUS to "Plus",
     ROUTE_MAISON to "Maison",
     ROUTE_SKILLS to "Skills de Claude",
-    ROUTE_NOTES to "Notes",
-    ROUTE_LISTES to "Listes",
-    ROUTE_RAPPELS to "Rappels",
     ROUTE_REGLAGES_CLAUDE to "Réglages par Claude",
 )
 
@@ -481,6 +472,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
                     rappelFait = { vm.terminer(it) },
                     masquerCarte = { vm.terminer(it, "ignore") },
+                    cocherLigne = { id, fait -> vm.terminer(id, if (fait) "fait" else "a_faire") },
                     etatsEnvoi = etatsEnvoi,
                     envoyerMail = vm::envoyerMail,
                     annulerMail = vm::annulerMail,
@@ -546,30 +538,6 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     teinte = caramel,
                                     etiquette = vueMaison.etat?.propositions?.size?.takeIf { it > 0 }?.toString(),
                                     onClick = { nav.navigate(ROUTE_MAISON) { launchSingleTop = true } },
-                                ),
-                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
-                                    Icons.Outlined.NotificationsActive,
-                                    "Rappels",
-                                    vue.contenus.rappels.firstOrNull()?.let { "Prochain : " + it.rappel.texte }
-                                        ?: "« Rappelle-moi de… » dit à Claude",
-                                    teinte = caramel,
-                                    etiquette = vue.contenus.rappels.size.takeIf { it > 0 }?.toString(),
-                                    onClick = { nav.navigate(ROUTE_RAPPELS) { launchSingleTop = true } },
-                                ),
-                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
-                                    Icons.Outlined.EditNote,
-                                    "Notes",
-                                    if (vue.contenus.notes.isEmpty()) "« Note que… » dit à Claude" else "${vue.contenus.notes.size} note(s)",
-                                    teinte = caramel,
-                                    onClick = { nav.navigate(ROUTE_NOTES) { launchSingleTop = true } },
-                                ),
-                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
-                                    Icons.AutoMirrored.Outlined.ListAlt,
-                                    "Listes",
-                                    vue.contenus.listes.filter { it.elements.isNotEmpty() }
-                                        .joinToString(" · ") { "${it.nom} (${it.elements.size})" }.ifEmpty { "Courses, cadeaux, bricolage…" },
-                                    teinte = caramel,
-                                    onClick = { nav.navigate(ROUTE_LISTES) { launchSingleTop = true } },
                                 ),
                                 fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.Alarm, "Réveil parlant", reveil, teinte = caramel,
@@ -685,9 +653,6 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     changerEnvoiParClaude = { vm.confirmationParClaude = it },
                 )
             }
-            composable(ROUTE_RAPPELS) { fr.rbb.tableaudebord.ui.screens.EcranRappels(vue.contenus.rappels) { vm.terminer(it) } }
-            composable(ROUTE_NOTES) { fr.rbb.tableaudebord.ui.screens.EcranNotes(vue.contenus.notes) { vm.terminer(it, "ignore") } }
-            composable(ROUTE_LISTES) { fr.rbb.tableaudebord.ui.screens.EcranListes(vue.contenus.listes) { vm.terminer(it) } }
             composable(ROUTE_MAISON) {
                 // Rafraîchi tant que la page est affichée, plus du tout ensuite.
                 androidx.compose.runtime.DisposableEffect(Unit) {

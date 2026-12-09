@@ -20,10 +20,10 @@ import java.util.UUID
 
 /** Les genres de skills que l'appli sait afficher. */
 enum class GenreSkill(val cle: String, val nom: String, val description: String) {
-    RAPPEL("rappel", "Rappel", "« Rappelle-moi de… » : une notification de l'appli à l'heure dite."),
-    NOTE("note", "Note", "« Note que… » : une note rangée dans un carnet de l'appli."),
-    LISTE("liste", "Liste", "« Ajoute… aux courses » : un élément dans une liste à cocher."),
-    PERSO("perso", "Personnalisée", "Ta propre consigne : le résultat est une tâche, une note, un rappel, une liste ou une carte."),
+    RAPPEL("rappel", "Rappel", "« Rappelle-moi de… » : un événement dans l'agenda avec une alerte à l'heure dite, ou une tâche s'il n'y a pas de moment précis."),
+    NOTE("note", "Note", "« Note que… » : une ligne dans la carte du carnet, sur Aujourd'hui (ou une tâche si c'est à faire)."),
+    LISTE("liste", "Liste", "« Ajoute… aux courses » : une ligne à cocher dans la carte de la liste, sur Aujourd'hui."),
+    PERSO("perso", "Personnalisée", "Ta propre consigne : le résultat va dans Aujourd'hui (carte, conseil), les tâches ou l'agenda."),
     ;
 
     companion object {

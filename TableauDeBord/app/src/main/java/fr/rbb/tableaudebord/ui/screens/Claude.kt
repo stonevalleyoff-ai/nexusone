@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -82,6 +83,7 @@ import java.util.Locale
 private val EMOJIS = mapOf(
     "projet" to "🚀", "dossier" to "🗂️", "argent" to "💶", "sante" to "🩺", "maison" to "🏠", "voiture" to "🚗",
     "travail" to "💼", "famille" to "👨‍👩‍👧", "voyage" to "✈️", "administratif" to "📋", "info" to "💡",
+    "liste" to "🛒", "note" to "📝",
 )
 
 @Composable
@@ -100,11 +102,12 @@ fun CartesDeClaude(
     versTaches: () -> Unit,
     ouvrirDocument: (driveId: String, titre: String) -> Unit,
     versAgenda: () -> Unit,
+    cocher: (ligneId: String, fait: Boolean) -> Unit = { _, _ -> },
 ) {
     if (cartes.isEmpty()) return
     Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TitreSection("Suivi par Claude")
-        cartes.forEach { c -> CarteDeClaude(c, masquer, versTaches, ouvrirDocument, versAgenda) }
+        cartes.forEach { c -> CarteDeClaude(c, masquer, versTaches, ouvrirDocument, versAgenda, cocher) }
     }
 }
 
@@ -115,6 +118,7 @@ private fun CarteDeClaude(
     versTaches: () -> Unit,
     ouvrirDocument: (String, String) -> Unit,
     versAgenda: () -> Unit,
+    cocher: (String, Boolean) -> Unit,
 ) {
     val teinte = couleurSens(c.sens)
     var menu by remember { mutableStateOf(false) }
@@ -145,7 +149,11 @@ private fun CarteDeClaude(
                 }
             }
             c.lignes.forEach { l ->
-                Row(verticalAlignment = Alignment.Top) {
+                // Ligne avec un id (liste, note) : se coche d'une touche ; Claude retire les lignes cochées à son passage.
+                Row(
+                    if (l.id != null) Modifier.fillMaxWidth().clickable { cocher(l.id, !l.fait) }.padding(vertical = 4.dp) else Modifier,
+                    verticalAlignment = Alignment.Top,
+                ) {
                     Icon(if (l.fait) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, contentDescription = null,
                         Modifier.size(18.dp), tint = if (l.fait) Sens.positif else MaterialTheme.colorScheme.outline)
                     Spacer(Modifier.width(8.dp))
@@ -173,7 +181,7 @@ private fun CarteDeClaude(
 }
 
 // ---------------------------------------------------------------------------
-// Rappels (page Aujourd'hui), notes et listes (page Plus)
+// Anciens rappels (page Aujourd'hui), en attendant que Claude les passe dans l'agenda
 // ---------------------------------------------------------------------------
 
 private val formatRappel = DateTimeFormatter.ofPattern("EEE d MMM 'à' HH'h'mm", Locale.FRENCH)
@@ -208,82 +216,6 @@ fun RappelsProches(rappels: List<RappelVue>, fait: (String) -> Unit) {
         }
     }
 }
-
-@Composable
-fun EcranRappels(rappels: List<RappelVue>, fait: (String) -> Unit) {
-    if (rappels.isEmpty()) {
-        EtatVide(Icons.Outlined.Alarm, "Aucun rappel", "Dis à Claude « rappelle-moi de… demain à 9 h » : le rappel arrive ici, et sonne à l'heure.")
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(MargeEcran)) {
-        item {
-            Carte(Modifier.fillMaxWidth()) {
-                rappels.forEachIndexed { i, r ->
-                    if (i > 0) Filet()
-                    LigneRepere(r.rappel.texte, detail = quandLisible(r.quand),
-                        repere = { PastilleIcone(Icons.Outlined.Alarm, MaterialTheme.colorScheme.secondary) },
-                        fin = { TextButton(onClick = { fait(r.rappel.id) }) { Text(if (r.quand.isAfter(LocalDateTime.now())) "Annuler" else "Fait") } })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun EcranNotes(notes: List<Pair<Note, String>>, supprimer: (String) -> Unit) {
-    if (notes.isEmpty()) {
-        EtatVide(Icons.Outlined.EditNote, "Aucune note", "Dis à Claude « note que… » : la note arrive ici, rangée dans son carnet.")
-        return
-    }
-    val carnets = notes.groupBy { it.first.carnet?.trim()?.ifEmpty { null } ?: "Notes" }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
-    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, bottom = 24.dp)) {
-        carnets.forEach { (carnet, liste) ->
-            item(key = "c$carnet") {
-                Column(Modifier.padding(top = 10.dp)) {
-                    TitreSection(carnet)
-                    Carte(Modifier.fillMaxWidth()) {
-                        liste.forEachIndexed { i, (n, _) ->
-                            if (i > 0) Filet(retrait = 14.dp)
-                            LigneRepere(n.texte, detail = n.le?.takeIf { it.length >= 10 }?.let { fr.rbb.tableaudebord.ui.jourLisible(it) },
-                                maxLignesTitre = 12,
-                                fin = { IconButton(onClick = { supprimer(n.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Supprimer la note") } })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun EcranListes(listes: List<ListeVue>, cocher: (String) -> Unit) {
-    if (listes.all { it.elements.isEmpty() }) {
-        EtatVide(Icons.AutoMirrored.Outlined.ListAlt, "Listes vides", "Dis à Claude « ajoute du lait aux courses » : l'élément arrive ici. Coché, il disparaît.")
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, bottom = 24.dp)) {
-        listes.filter { it.elements.isNotEmpty() }.forEach { l ->
-            item(key = "l" + l.nom) {
-                Column(Modifier.padding(top = 10.dp)) {
-                    TitreSection("${l.nom} (${l.elements.size})")
-                    Carte(Modifier.fillMaxWidth()) {
-                        l.elements.forEachIndexed { i, e ->
-                            if (i > 0) Filet(retrait = 52.dp)
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = false, onCheckedChange = { cocher(e.id) })
-                                Text(e.texte, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Réglages des skills (page Plus → Skills de Claude)
-// ---------------------------------------------------------------------------
 
 @Composable
 fun EcranSkills(

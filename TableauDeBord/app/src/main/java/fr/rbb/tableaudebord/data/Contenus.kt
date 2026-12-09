@@ -69,14 +69,29 @@ object Contenus {
             .sortedBy { it.nom.lowercase() }
 
         // Une même carte peut venir de deux fichiers (tri du matin, conversation) : la plus récente l'emporte.
-        val cartes = syntheses.flatMap { (_, s) -> s.cartes.map { it to (it.majLe ?: s.genereLe ?: "") } }
+        val reelles = syntheses.flatMap { (_, s) -> s.cartes.map { it to (it.majLe ?: s.genereLe ?: "") } }
             .filter { (c, _) -> c.id !in termines && c.titre.isNotBlank() }
             .filter { (c, _) -> c.expireLe?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }?.isBefore(aujourdhui) != true }
             .groupBy { it.first.id }
             .map { (_, versions) -> versions.maxBy { it.second }.first }
-            .sortedWith(compareBy<Carte>({ !it.epinglee }, { ORDRE_SENS[it.sens] ?: 2 }).thenByDescending { it.majLe.orEmpty() })
-            .take(CARTES_MAX)
-            .map { c -> c.copy(avancement = c.avancement?.coerceIn(0, 100), lignes = c.lignes.take(20)) }
+        // Listes et notes (cartes « cl-k-liste-… » et « cl-k-notes-… ») : toujours montrées, hors du maximum ;
+        // les anciennes listes et notes des synthèses y sont ajoutées en attendant que Claude les reprenne.
+        val anciennes = cartesAnciennes(syntheses, termines).filter { it.id !in termines }
+        val pratiques = (reelles.filter { estPratique(it.id) }.map { r ->
+            val a = anciennes.firstOrNull { it.id == r.id }
+            if (a == null) r else r.copy(lignes = r.lignes + a.lignes.filter { l -> r.lignes.none { it.id == l.id } })
+        } + anciennes.filter { a -> reelles.none { it.id == a.id } })
+        val ordre = compareBy<Carte>({ !it.epinglee }, { ORDRE_SENS[it.sens] ?: 2 }).thenByDescending { it.majLe.orEmpty() }
+        val cartes = (reelles.filterNot { estPratique(it.id) }.sortedWith(ordre).take(CARTES_MAX) + pratiques)
+            .sortedWith(ordre)
+            .map { c ->
+                c.copy(
+                    avancement = c.avancement?.coerceIn(0, 100),
+                    // Une ligne cochée dans l'appli (son id « fait » dans les retours) reste visible, barrée, jusqu'au passage de Claude.
+                    lignes = c.lignes.map { l -> if (l.id != null && l.id in termines) l.copy(fait = true) else l }
+                        .take(if (estPratique(c.id)) 60 else 20),
+                )
+            }
 
         // Même mail dans deux fichiers (préparé, puis confirmé ou envoyé par Claude) : la version la plus récente l'emporte.
         val envois = syntheses.flatMap { (_, s) -> s.envois.map { it to (it.majLe ?: s.genereLe ?: "") } }
@@ -90,6 +105,32 @@ object Contenus {
             ?.let { e -> e.copy(conseils = e.conseils.filter { it.id !in termines && it.titre.isNotBlank() }, reponses = e.reponses.filter { it.id !in termines }.takeLast(5)) }
 
         return ContenusClaude(rappels, notes, listes, cartes, envois, energie)
+    }
+
+    const val PREFIXE_LISTE = "cl-k-liste-"
+    const val PREFIXE_NOTES = "cl-k-notes-"
+
+    fun estPratique(id: String) = id.startsWith(PREFIXE_LISTE) || id.startsWith(PREFIXE_NOTES)
+
+    /** « Courses » → « courses », « Idées cadeaux » → « idees-cadeaux ». */
+    fun slug(nom: String): String = java.text.Normalizer.normalize(nom.trim().lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "liste" }
+
+    /** Anciennes listes et notes (champs « listes » et « notes ») vues comme des cartes à cocher. */
+    private fun cartesAnciennes(syntheses: List<Pair<String, Synthese>>, termines: Set<String>): List<Carte> {
+        val listes = syntheses.flatMap { (_, s) -> s.listes }.groupBy { slug(it.nom) }.map { (cle, memes) ->
+            Carte(
+                id = PREFIXE_LISTE + cle, titre = memes.first().nom.trim(), icone = "liste", sens = "info",
+                lignes = memes.flatMap { it.elements }.distinctBy { it.id }.map { fr.rbb.tableaudebord.model.LigneCarte(it.texte, it.id in termines, it.id) },
+            )
+        }
+        val notes = syntheses.flatMap { (_, s) -> s.notes }.distinctBy { it.id }.groupBy { slug(it.carnet ?: "Notes") }.map { (cle, memes) ->
+            Carte(
+                id = PREFIXE_NOTES + cle, titre = (memes.first().carnet ?: "Notes").trim(), icone = "note", sens = "info",
+                lignes = memes.sortedByDescending { it.le.orEmpty() }.map { fr.rbb.tableaudebord.model.LigneCarte(it.texte, it.id in termines, it.id) },
+            )
+        }
+        return (listes + notes).filter { c -> c.lignes.any { !it.fait } }
     }
 
     /** « 2026-12-09T14:30 », « 2026-12-09T14:30:00+01:00 », « 2026-12-09 14:30 » → heure locale ; null si illisible. */

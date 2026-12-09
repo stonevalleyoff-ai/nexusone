@@ -36,25 +36,30 @@ Avant d'écrire quoi que ce soit, lire `skills.json` (il est réglé dans l'appl
 
 Choisir la skill **active** dont une phrase de `declencheurs` correspond le mieux à ce que dit l'utilisateur (le sens compte plus que les mots exacts). Si aucune ne correspond, appliquer les sections 2 à 6 ci-dessous comme avant. Une skill **inactive** ne s'applique pas : si l'utilisateur demande exactement ce qu'elle fait, le lui dire (« la skill Rappel est désactivée dans l'appli »). Si `confirmer` est vrai, montrer ce qui va être écrit et attendre son accord. Si `skills.json` n'existe pas, utiliser les réglages par défaut : rappel à 09:00, carnet « Notes », listes « Courses », cartes actives (6 au plus).
 
+Rappels, notes et listes n'ont pas de page à eux dans l'appli : ils vont dans **l'agenda**, les **tâches** ou des **cartes de la page Aujourd'hui**. Ne plus jamais remplir les anciens champs `rappels`, `notes` et `listes` de `synthese-claude` (le tri du matin passe ce qui y reste aux nouvelles places).
+
 ### Rappel (`genre: "rappel"`)
-« Rappelle-moi d'appeler le garage demain » → un élément de `rappels` : `{"id":"cl-r-AAAAMMJJ-HHMMSS","texte":"Appeler le garage","le":"2026-12-10T09:00:00+01:00","skill":"<id de la skill>"}`.
-- `le` : date-heure ISO **avec fuseau** (Europe/Paris). Seul le jour est dit → `heure_par_defaut` de la skill. « Dans 20 minutes » → l'heure exacte. Toujours dire à l'utilisateur le jour et l'heure retenus.
-- `texte` : court, à l'impératif, lisible dans une notification.
-- L'appli sonne à l'heure (notification), même fermée. Elle vérifie Drive toutes les 15 minutes environ : un rappel à moins d'un quart d'heure peut arriver en retard, le dire.
-- Pas d'événement d'agenda pour un rappel, sauf si la `consigne` de la skill le demande.
+« Rappelle-moi d'appeler le garage demain » :
+- **Moment précis** (heure dite, ou jour seul → `heure_par_defaut` de la skill ; « dans 20 minutes » → l'heure exacte) : un événement Google Calendar de 15 minutes à cette heure (agenda principal, Europe/Paris), titre « 🔔 Appeler le garage », alerte (popup) au moment même, jamais d'invité, sans doublon ; plus une échéance `{"titre","debut","fin","agenda_id"}` dans `synthese-claude`. Le téléphone sonne par l'agenda ; l'appli le montre dans Agenda et sur Aujourd'hui le jour venu. Toujours dire le jour et l'heure retenus.
+- **Pas de moment précis** (« un de ces jours », « cette semaine ») : une tâche, avec une échéance si une date est dite.
+- `texte` court, à l'impératif.
 
 ### Note (`genre: "note"`)
-« Note que le code du portail est changé » → un élément de `notes` : `{"id":"cl-n-AAAAMMJJ-HHMMSS","texte":"…","carnet":"<carnet>","le":"AAAA-MM-JJ"}`.
-- `carnet` : celui que nomme l'utilisateur, sinon le `carnet` de la skill.
+« Note que le code du portail est changé » :
+- **Information à garder** : une ligne `{"id":"cl-n-AAAAMMJJ-HHMMSS","texte":"…"}` dans la carte `cl-k-notes-<carnet>` (titre = le carnet nommé par l'utilisateur, sinon le `carnet` de la skill ; `"icone":"note"`, `"sens":"info"`), sur Aujourd'hui. Créer la carte si besoin.
+- **Chose à faire** (« note qu'il faut rappeler le notaire ») : une tâche à la place.
 - Garder le texte de l'utilisateur, reformulé seulement pour être clair. **Jamais** de mot de passe, code de carte, IBAN ou numéro complet : refuser poliment et expliquer pourquoi (le fichier est dans Drive, en clair).
 
 ### Liste (`genre: "liste"`)
-« Ajoute du lait et des œufs aux courses » → dans `listes`, la liste `{"nom":"Courses","elements":[…]}`, un élément par chose : `{"id":"cl-l-AAAAMMJJ-HHMMSS-1","texte":"Lait","ajoute_le":"AAAA-MM-JJ"}`.
+« Ajoute du lait et des œufs aux courses » : une ligne par chose `{"id":"cl-l-AAAAMMJJ-HHMMSS-1","texte":"Lait","fait":false}` dans la carte `cl-k-liste-<nom>` (titre = « Courses », `"icone":"liste"`, `"sens":"info"`), sur Aujourd'hui.
 - Liste nommée par l'utilisateur, sinon la première des `listes` de la skill. Une liste inconnue n'est créée que si `creer_liste` est vrai ; sinon demander laquelle prendre.
-- Ne pas ajouter un élément déjà présent (même texte, sans tenir compte des majuscules) dans la liste.
+- Ne pas ajouter une ligne déjà présente (même texte, sans tenir compte des majuscules).
+- L'utilisateur coche une ligne d'une touche dans l'appli (son id arrive « fait » dans `retours.json`) ; la retirer au passage suivant, et retirer la carte quand elle est vide.
+
+Les cartes de liste et de notes (`cl-k-liste-…`, `cl-k-notes-…`) ne comptent pas dans `cartes.max` et se créent même si `cartes.actif` est faux. `<nom>` et `<carnet>` : en minuscules, sans accents, espaces remplacés par des tirets (« Idées cadeaux » → `idees-cadeaux`).
 
 ### Skill personnalisée (`genre: "perso"`)
-Suivre sa `consigne`. Le résultat ne peut être qu'une tâche, un rappel, une note, un élément de liste ou une carte, dans `synthese-claude`.
+Suivre sa `consigne`. Le résultat ne peut être qu'une tâche, un événement d'agenda (avec son échéance), un conseil ou une carte (de suivi, de liste ou de notes), dans `synthese-claude`.
 
 ## Les cartes de la page Aujourd'hui
 

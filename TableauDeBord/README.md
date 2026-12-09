@@ -125,14 +125,17 @@ Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (av
 
 ## Skills de Claude (page Plus → Skills de Claude)
 
-Quand tu parles à Claude sur claude.ai (« rappelle-moi d'appeler le garage demain », « note que… », « ajoute du lait aux courses »), la skill **tableau-de-bord** de ton compte écrit le résultat dans `synthese-claude-*.json`, et l'appli l'affiche à la synchronisation suivante (au plus tard 15 minutes, ou Actualiser).
+Quand tu parles à Claude sur claude.ai (« rappelle-moi d'appeler le garage demain », « note que… », « ajoute du lait aux courses »), la skill **tableau-de-bord** de ton compte écrit le résultat dans `synthese-claude-*.json` (et dans ton agenda pour un rappel), et l'appli l'affiche à la synchronisation suivante (au plus tard 15 minutes, ou Actualiser).
 
 - **Réglages dans l'appli :** chaque skill a un nom, un interrupteur, ses phrases déclencheuses (une par ligne), ses réglages propres et des précisions libres pour Claude ; « Demander confirmation » fait que Claude montre ce qu'il va écrire avant de l'écrire. L'appli les envoie dans `skills.json` ; Claude les relit à chaque fois, donc rien à réinstaller quand tu les changes.
-- **Rappel :** heure par défaut quand seul le jour est dit. Le rappel apparaît sur Aujourd'hui (48 heures à l'avance) et dans Plus → Rappels, et **sonne à l'heure** par une notification avec « C'est fait », même appli fermée (alarme exacte si Android l'autorise). L'appli regarde Drive toutes les 15 minutes : un rappel demandé pour dans 10 minutes peut arriver en retard. Un rappel manqué de moins de 12 heures sonne au réveil du téléphone.
-- **Note :** rangée dans un carnet (par défaut « Notes ») ; Plus → Notes, la corbeille la supprime.
-- **Listes :** listes connues (Courses, Cadeaux, Bricolage, la première par défaut), et Claude peut en créer une nouvelle si tu le permets. Plus → Listes : cocher un élément le retire.
-- **Personnalisée :** ta propre consigne et tes phrases ; le résultat ne peut être qu'une tâche, un rappel, une note, un élément de liste ou une carte.
-- **Ce qui revient à Claude :** rappel fait ou annulé, note supprimée, élément coché et carte masquée partent dans `retours.json` (`fait` ou `ignore`), comme les tâches ; Claude les retire et ne les recrée pas.
+Rappels, notes et listes n'ont pas de page dans le menu : Claude les range là où ils servent.
+
+- **Rappel :** à un moment précis (l'heure dite, ou l'heure par défaut quand seul le jour est dit), Claude crée un événement « 🔔 … » dans ton agenda Google avec une alerte à l'heure : c'est le téléphone qui sonne, et l'appli le montre dans Agenda et sur Aujourd'hui le jour venu. Sans moment précis, c'est une tâche.
+- **Note :** une ligne dans la carte de son carnet (par défaut « Notes ») sur Aujourd'hui ; une note qui demande une action devient une tâche.
+- **Listes :** une carte par liste sur Aujourd'hui (Courses, Cadeaux, Bricolage, la première par défaut ; Claude en crée une nouvelle si tu le permets). Touche une ligne pour la cocher (une seconde fois pour la décocher) ; Claude retire les lignes cochées à son passage, et la carte quand elle est vide. Les cartes de liste et de notes ne comptent pas dans le maximum de cartes et restent même si les cartes libres sont coupées.
+- **Personnalisée :** ta propre consigne et tes phrases ; le résultat ne peut être qu'une tâche, un événement d'agenda, un conseil ou une carte.
+- **Ce qui revient à Claude :** ligne cochée, carte masquée et tâche faite partent dans `retours.json` (`fait` ou `ignore`) ; Claude les retire et ne les recrée pas.
+- **Anciens rappels, notes et listes :** les notes et listes déjà écrites s'affichent tout de suite en cartes ; les rappels déjà programmés sonnent encore par l'appli. Au tri suivant, Claude les passe dans l'agenda et les cartes.
 
 **Installer la skill dans Claude (une fois) :** Plus → Skills de Claude → « Envoyer la skill tableau-de-bord ». L'appli prépare `tableau-de-bord.zip` avec les identifiants de **tes** dossiers Drive (le modèle est dans `app/src/main/assets/skill/`, sans aucun identifiant) ; enregistre-le, puis claude.ai → Réglages → Capacités → Skills → téléverser (il remplace l'ancienne). À refaire seulement quand une mise à jour de l'appli change ce modèle.
 

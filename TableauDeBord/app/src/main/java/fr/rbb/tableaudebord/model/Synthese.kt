@@ -147,7 +147,12 @@ data class Carte(
 )
 
 @Serializable
-data class LigneCarte(val texte: String, val fait: Boolean = false)
+data class LigneCarte(
+    val texte: String,
+    val fait: Boolean = false,
+    /** Ligne à cocher dans l'appli (liste, note) : son id part dans les retours quand elle est cochée. */
+    val id: String? = null,
+)
 
 @Serializable
 data class LienCarte(

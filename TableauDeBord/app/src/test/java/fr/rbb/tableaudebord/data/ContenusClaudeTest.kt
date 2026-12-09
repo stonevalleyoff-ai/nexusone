@@ -45,8 +45,10 @@ class ContenusClaudeTest {
         assertEquals(listOf("cl-n-1", "cl-n-2"), c.notes.map { it.first.id })
         assertEquals(listOf("Lait", "Œufs"), c.listes.single().elements.map { it.texte })
         // Épinglée d'abord, puis alerte, puis surveiller ; expirée et sans titre écartées.
-        assertEquals(listOf("cl-k-epinglee", "cl-k-alerte", "cl-k-cuisine"), c.cartes.map { it.id })
-        val cuisine = c.cartes.last()
+        assertEquals(listOf("cl-k-epinglee", "cl-k-alerte", "cl-k-cuisine"), c.cartes.filterNot { Contenus.estPratique(it.id) }.map { it.id })
+        // Les anciennes listes et notes deviennent des cartes de la page Aujourd'hui.
+        assertTrue(c.cartes.any { it.id == "cl-k-liste-courses" })
+        val cuisine = c.cartes.first { it.id == "cl-k-cuisine" }
         assertEquals(100, cuisine.avancement)
         assertTrue(cuisine.lignes.first().fait)
         assertEquals("tache", cuisine.liens.single().type)
@@ -68,7 +70,7 @@ class ContenusClaudeTest {
         val conversation = lire("""{"genere_le":"2026-12-09T10:00:00+01:00","cartes":[{"id":"cl-k-x","titre":"Nouveau","maj_le":"2026-12-09T10:00:00+01:00"}],
             "listes":[{"nom":"Courses","elements":[{"id":"b","texte":"Lait"},{"id":"a","texte":"Pain"}]}]}""")
         val c = Contenus.extraire(listOf("gmail" to matin, "claude" to conversation), emptySet(), jour, paris)
-        assertEquals("Nouveau", c.cartes.single().titre)
+        assertEquals("Nouveau", c.cartes.single { it.id == "cl-k-x" }.titre)
         assertEquals(listOf("a", "b"), c.listes.single().elements.map { it.id })
     }
 

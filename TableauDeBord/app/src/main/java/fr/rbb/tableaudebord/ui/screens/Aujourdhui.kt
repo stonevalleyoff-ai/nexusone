@@ -236,6 +236,7 @@ fun EcranAujourdhui(
     versAgenda: () -> Unit = {},
     rappelFait: (String) -> Unit = {},
     masquerCarte: (String) -> Unit = {},
+    cocherLigne: (String, Boolean) -> Unit = { _, _ -> },
     etatsEnvoi: Map<String, String> = emptyMap(),
     envoyerMail: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit = {},
     annulerMail: (String) -> Unit = {},
@@ -257,7 +258,7 @@ fun EcranAujourdhui(
             if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }
             if (vue.contenus.rappels.isNotEmpty()) item(key = "rappels") { RappelsProches(vue.contenus.rappels, rappelFait) }
             if (vue.contenus.cartes.isNotEmpty()) item(key = "cartes") {
-                CartesDeClaude(vue.contenus.cartes, masquerCarte, versTaches, ouvrirDocument, versAgenda)
+                CartesDeClaude(vue.contenus.cartes, masquerCarte, versTaches, ouvrirDocument, versAgenda, cocherLigne)
             }
 
             if (fil.none { it.groupe != Groupe.SansDate }) {
