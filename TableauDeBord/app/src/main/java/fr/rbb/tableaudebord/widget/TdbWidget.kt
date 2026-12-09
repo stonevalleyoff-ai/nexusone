@@ -2,6 +2,7 @@ package fr.rbb.tableaudebord.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -14,6 +15,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Column
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.padding
@@ -50,26 +52,39 @@ class TdbWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
-                .cornerRadius(16.dp)
-                .padding(12.dp)
+                .background(FOND)
+                .cornerRadius(22.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clickable(actionStartActivity<MainActivity>()),
         ) {
             Text(
+                text = "TABLEAU DE BORD",
+                style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ACCENT),
+            )
+            Text(
                 text = if (nombre == 0) "Rien à traiter" else "$nombre à traiter",
-                style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = GlanceTheme.colors.onSurface),
+                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ENCRE),
             )
             Text(
                 text = ligneEcheance,
-                style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                style = TextStyle(fontSize = 13.sp, color = ENCRE_DOUCE),
             )
             if (alertes > 0) {
                 Text(
-                    text = "💶 $alertes alerte(s) finance",
-                    style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                    text = if (alertes == 1) "1 alerte finance" else "$alertes alertes finance",
+                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = ALERTE),
                 )
             }
         }
+    }
+
+    private companion object {
+        // Mêmes teintes que l'appli (ui/theme/Theme.kt), en clair et en sombre.
+        val FOND = ColorProvider(day = Color(0xFFFFFDF9), night = Color(0xFF242120))
+        val ENCRE = ColorProvider(day = Color(0xFF2B2520), night = Color(0xFFEDE6DC))
+        val ENCRE_DOUCE = ColorProvider(day = Color(0xFF675D53), night = Color(0xFFBDB2A4))
+        val ACCENT = ColorProvider(day = Color(0xFF3F6652), night = Color(0xFFA6CDB3))
+        val ALERTE = ColorProvider(day = Color(0xFFA24C37), night = Color(0xFFF0B19E))
     }
 }
 

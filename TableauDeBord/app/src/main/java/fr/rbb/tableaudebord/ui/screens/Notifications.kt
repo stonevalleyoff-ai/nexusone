@@ -32,13 +32,14 @@ private val MODES_TEMPO = listOf(
     "aucune" to "Aucune",
 )
 
-/** Réglage des notifications (menu ⋮ → Notifications…). */
+/** Réglage des notifications (page Plus → Notifications). */
 @Composable
 fun DialogueNotifications(
     r: ReglagesNotifsVue,
     changer: (resume: Boolean?, tempo: String?, releve: Boolean?) -> Unit,
     tester: () -> Unit,
     fermer: () -> Unit,
+    changerSuivi: (Boolean) -> Unit = {},
 ) {
     val contexte = LocalContext.current
     AlertDialog(
@@ -63,7 +64,7 @@ fun DialogueNotifications(
                 }
                 Interrupteur(
                     "Résumé du matin (vers 7h20)",
-                    "Tâches en retard et du jour, rendez-vous, échéances de demain, Tempo et conseil de Claude, après le tri de 6h42.",
+                    "Tâches en retard et du jour, rendez-vous, échéances de demain, Tempo et conseil de Claude, après le tri du matin.",
                     r.resume,
                 ) { changer(it, null, null) }
                 HorizontalDivider()
@@ -82,6 +83,12 @@ fun DialogueNotifications(
                         Text(nom, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                HorizontalDivider()
+                Interrupteur(
+                    "À anticiper",
+                    "Contrat à résilier avant sa reconduction (1 mois avant), papier à renouveler, ordonnance, dernier jour de retour d'un colis, remboursement en retard.",
+                    r.suivi,
+                ) { changerSuivi(it) }
                 HorizontalDivider()
                 Interrupteur(
                     "Problème de relève La Poste",

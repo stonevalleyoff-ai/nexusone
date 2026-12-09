@@ -210,6 +210,44 @@ class RelaisTest {
         assertTrue(commandes.joinToString("\n"), commandes.count { it.contains("FETCH") } <= 2)
     }
 
+    /** Apple Mail : alternative[texte brut, mixed[HTML, PDF]] ; et texte brut vide → on prend le HTML. */
+    @Test
+    fun structuresDeMailParticulieres() {
+        val apple = MimeMessage(session()).apply {
+            setFrom(InternetAddress("factures@edf.fr", "EDF"))
+            subject = "Facture Apple Mail"
+            val html = MimeBodyPart().apply { setContent("<p>Votre facture</p>", "text/html; charset=UTF-8") }
+            val pdf = MimeBodyPart().apply {
+                dataHandler = DataHandler(ByteArrayDataSource(("%PDF-1.4 " + "x".repeat(20_000)).toByteArray(), "application/pdf"))
+                fileName = "facture.pdf"
+                disposition = MimeBodyPart.ATTACHMENT
+            }
+            val riche = MimeBodyPart().apply { setContent(MimeMultipart("mixed", html, pdf)) }
+            val brut = MimeBodyPart().apply { setText("Votre facture", "UTF-8") }
+            setContent(MimeMultipart("alternative", brut, riche))
+            saveChanges()
+        }
+        val videPuisHtml = MimeMessage(session()).apply {
+            setFrom(InternetAddress("info@banque.fr"))
+            subject = "Texte vide"
+            val brut = MimeBodyPart().apply { setText("", "UTF-8") }
+            val html = MimeBodyPart().apply { setContent("<p>Nouveau relevé disponible</p>", "text/html; charset=UTF-8") }
+            setContent(MimeMultipart("alternative", brut, html))
+            saveChanges()
+        }
+        deposer("INBOX", apple)
+        deposer("INBOX", videPuisHtml)
+        Imap(compte, mdp).use { imap ->
+            val lus = imap.lireNouveaux("INBOX", 0, 10) { it.aEnvoyer() }
+            assertEquals(2, lus.size)
+            val (mailApple, contenus) = lus[0]
+            assertEquals("facture.pdf", mailApple.pieces.single().nom)
+            assertTrue(contenus.isNotEmpty())
+            assertTrue(mailApple.texte, mailApple.texte.contains("Votre facture"))
+            assertTrue(lus[1].first.texte, lus[1].first.texte.contains("Nouveau relevé disponible"))
+        }
+    }
+
     @Test
     fun htmlEnTexte() {
         assertEquals("Bonjour Camille\nFacture : 54,20 €", Imap.htmlEnTexte("<html><head><style>p{}</style></head><body><p>Bonjour&nbsp;Camille</p><div>Facture : 54,20&nbsp;&euro;</div></body></html>"))

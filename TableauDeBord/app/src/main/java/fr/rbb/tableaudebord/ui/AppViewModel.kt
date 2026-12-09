@@ -77,6 +77,7 @@ data class ReglagesNotifsVue(
     /** "rouge_blanc", "rouge", "toujours" ou "aucune". */
     val tempo: String,
     val releve: Boolean,
+    val suivi: Boolean,
     /** Android autorise-t-il l'appli à afficher des notifications ? */
     val autorisees: Boolean,
 )
@@ -135,6 +136,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var suivi: Job? = null
+    private var boitesSuivies: Set<String> = emptySet()
+    private var avantSuivi: Map<String, String> = emptyMap()
 
     fun enregistrerJeton(boite: String, jeton: String?) = lanceur.enregistrerJeton(boite, jeton)
 
@@ -150,8 +153,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun consignes(): Pair<String, String>? {
         runCatching { Dossiers.assurer(api) }
         if (!Dossiers.prets) return null
-        return fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj) to
-            fr.rbb.tableaudebord.data.Consignes.archivage(Dossiers.tdb, Dossiers.pj)
+        return fr.rbb.tableaudebord.data.Consignes.relais() to
+            fr.rbb.tableaudebord.data.Consignes.triGmail(Dossiers.tdb, Dossiers.pj, relais = app.boites.laposte != null)
     }
 
     /** Bouton Actualiser : synchro habituelle, puis lancement des tris de Claude. */
@@ -175,14 +178,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Dernières couleurs Tempo connues (aujourd'hui, demain, jours restants). */
     val tempo = app.tempo.etat
 
+    /** Météo de la ville choisie (carte d'Aujourd'hui, résumé du matin, réveil). */
+    val meteo = app.meteo.etat
+
+    fun rafraichirMeteo(force: Boolean = false) {
+        viewModelScope.launch { runCatching { app.meteo.rafraichir(force) } }
+    }
+
+    suspend fun chercherVilles(nom: String) = app.meteo.chercher(nom)
+
+    fun choisirVille(v: fr.rbb.tableaudebord.meteo.Ville?) {
+        app.meteo.choisir(v)
+        rafraichirMeteo(force = true)
+    }
+
     private val _notifs = MutableStateFlow(lireReglagesNotifs())
     val notifs: StateFlow<ReglagesNotifsVue> = _notifs.asStateFlow()
 
     private fun lireReglagesNotifs() = app.reglagesNotifs.let {
-        ReglagesNotifsVue(it.resume, it.tempo, it.releve, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
+        ReglagesNotifsVue(it.resume, it.tempo, it.releve, it.suivi, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
     }
 
     fun rafraichirReglagesNotifs() {
+        _notifs.value = lireReglagesNotifs()
+    }
+
+    fun changerNotifSuivi(actif: Boolean) {
+        app.reglagesNotifs.suivi = actif
         _notifs.value = lireReglagesNotifs()
     }
 
@@ -266,7 +288,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val expediteursFaits: StateFlow<Set<String>> = _expediteursFaits.asStateFlow()
 
     fun cocherExpediteur(organisme: String, fait: Boolean) {
-        val e = if (fait) _expediteursFaits.value + organisme else _expediteursFaits.value - organisme
+        val e = if (fait) _expediteursFaits.value + organisme
+        else _expediteursFaits.value.filterNot { it.equals(organisme, ignoreCase = true) }.toSet()
         prefsExpediteurs.edit().putStringSet("faits", e).apply()
         _expediteursFaits.value = e
     }
@@ -277,26 +300,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Revérifie Drive toutes les 2 minutes jusqu'à l'arrivée des nouvelles synthèses (20 min au plus). */
     private fun suivre(boites: List<String>) {
+        // Un suivi déjà en route garde ses boîtes et son point de départ : un second lancement ne les fait pas oublier.
+        val anciennes = if (suivi?.isActive == true) boitesSuivies - boites.toSet() else emptySet()
+        val avantAnciennes = avantSuivi.filterKeys { it in anciennes }
         suivi?.cancel()
         suivi = viewModelScope.launch {
-            val avant = depot.fichiersSyntheses()
-            val restantes = boites.toMutableSet()
+            val actuelles = depot.fichiersSyntheses()
+            // « Déjà lancé il y a moins de 10 min » : si la synthèse est arrivée depuis ce lancement, rien à attendre.
+            val recues = depot.synthesesRecuesLe()
+            val nouvelles = boites.filter { b -> lanceur.lanceLe(b).let { it == 0L || (recues[b] ?: 0L) <= it } }
+            val avant = avantAnciennes + actuelles.filterKeys { it in nouvelles }
+            val toutes = (anciennes + nouvelles).toList()
+            val restantes = toutes.toMutableSet()
+            avantSuivi = avant
+            boitesSuivies = restantes.toSet()
+            if (restantes.isEmpty()) return@launch
             repeat(10) {
                 delay(2 * 60_000L)
                 if (auth.jeton == null) {
                     lanceur.definirMessage("Tri en cours : touche Actualiser dans quelques minutes pour voir le résultat.")
                     return@launch
                 }
+                var illisibles = emptyMap<String, String>()
                 if (!_synchro.value.enCours) {
-                    runCatching { depot.synchroniser(api) }.onFailure { if (it is JetonInvalide) auth.oublierJeton() }
+                    runCatching { depot.synchroniser(api) }
+                        .onSuccess { illisibles = it.illisibles }
+                        .onFailure { if (it is JetonInvalide) auth.oublierJeton() }
                 }
                 val apres = depot.fichiersSyntheses()
                 restantes.removeAll { apres[it] != null && apres[it] != avant[it] }
+                val abimees = restantes.filter { it in illisibles }
+                restantes.removeAll(abimees.toSet())
+                boitesSuivies = restantes.toSet()
                 if (restantes.isEmpty()) {
                     majWidget()
                     lanceur.definirMessage(null)
+                    val arrivees = toutes - abimees.toSet()
                     _synchro.value = _synchro.value.copy(
-                        message = "Nouvelle synthèse : " + boites.joinToString(" et ") { nomBoite(it) },
+                        message = listOfNotNull(
+                            arrivees.takeIf { it.isNotEmpty() }?.let { l -> "Nouvelle synthèse : " + l.joinToString(" et ") { nomBoite(it) } },
+                            abimees.takeIf { it.isNotEmpty() }?.let { l ->
+                                "Synthèse " + l.joinToString(" et ") { nomBoite(it) } + " illisible, l'ancienne est gardée (" + illisibles[l.first()] + ")"
+                            },
+                        ).joinToString(" · "),
                     )
                     return@launch
                 }
@@ -351,17 +397,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun faireSynchro() {
         try {
             viewModelScope.launch { runCatching { app.tempo.rafraichir() } }
+            viewModelScope.launch { runCatching { app.meteo.rafraichir() } }
             val bilan = depot.synchroniser(api)
             // Analyse des relevés et journal des archives (écrits par Claude) : jamais bloquants.
             runCatching { app.analyse.synchroniser(api) }
             runCatching { app.archives.synchroniser(api) }
+            runCatching { app.suivi.synchroniser(api) }
+            runCatching { app.salaires.synchroniser(api) }
+            // Nouvelle version de l'appli ? (au plus une vérification par heure à l'ouverture)
+            if (System.currentTimeMillis() - app.maj.etat.value.verifieeLe > 3_600_000L) {
+                viewModelScope.launch {
+                    val m = app.maj.verifier()
+                    if (m != null && app.maj.automatique && app.maj.installationAutorisee() && app.maj.aTenter(m.numero)) app.maj.installer(m)
+                }
+            }
             // Relève des boîtes sans redirection : applique les consignes de Claude, envoie les nouveaux mails.
             // Boîte La Poste : toute la relève (et le lancement des tris) se fait en arrière-plan.
             if (app.boites.laposte != null) {
                 Boites.lancerReleve(getApplication(), tris = trisApresSynchro)
                 trisApresSynchro = false
             }
-            chargerAgenda()
+            // L'agenda ne doit pas faire échouer le reste : en cas d'erreur, l'ancien est gardé et on le dit.
+            val agendaKo = try {
+                chargerAgenda()
+                null
+            } catch (e: JetonInvalide) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ErreurApi && e.code == 403) "Agenda non mis à jour : Google refuse l'accès à l'agenda."
+                else "Agenda non mis à jour (${if (e is IOException) "pas de connexion" else e.message ?: "erreur"})."
+            }
             if (_docs.value.contenu.isEmpty()) chargerDossierCourant()
             chargerATrier()
             majWidget()
@@ -369,7 +436,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 bilan.illisibles.isNotEmpty() -> "Synthèse " + bilan.illisibles.keys.joinToString(" et ") { nomBoite(it) } +
                     " du jour illisible, l'ancienne est gardée (" + bilan.illisibles.values.first() + ")"
                 bilan.nouvelles.isNotEmpty() -> "Nouvelle synthèse : " + bilan.nouvelles.joinToString(" et ") { nomBoite(it) }
-                else -> null
+                else -> agendaKo
             }
             _synchro.value = EtatSynchro(enCours = false, message = msg, connecte = true)
         } catch (e: Exception) {
@@ -410,6 +477,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun poserQuestion(boite: String?, texte: String) {
         if (texte.isBlank()) return
+        // Relais Claude prêt : la question part tout de suite (réponse en quelques minutes) ;
+        // sinon elle attend le prochain tri dans retours.json.
+        if (app.lanceur.relaisPret && auth.jeton != null) {
+            viewModelScope.launch {
+                runCatching { Dossiers.assurer(api) }
+                val msg = if (!Dossiers.prets) {
+                    "Dossiers Drive introuvables : question gardée pour le prochain tri."
+                        .also { depot.poserQuestion(boite, texte); envoyerSiConnecte() }
+                } else {
+                    val quand = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                    val r = app.lanceur.envoyer(
+                        "question-" + texte.hashCode(),
+                        fr.rbb.tableaudebord.data.Consignes.enveloppe("Question", "posée depuis l'appli", quand, fr.rbb.tableaudebord.data.Consignes.question(texte, Dossiers.tdb)),
+                        listOf("claude"),
+                    )
+                    when {
+                        r == "Envoyé à Claude" -> "Question envoyée : réponse dans quelques minutes (notification de Claude, puis dans Aujourd'hui)."
+                        r.startsWith("Déjà envoyé") -> r
+                        else -> {
+                            // Envoi raté (réseau, refus) : la question n'est pas perdue, elle attend le prochain tri.
+                            depot.poserQuestion(boite, texte)
+                            envoyerSiConnecte()
+                            "$r : question gardée pour le prochain tri."
+                        }
+                    }
+                }
+                _synchro.value = _synchro.value.copy(message = msg)
+            }
+            return
+        }
         viewModelScope.launch {
             depot.poserQuestion(boite, texte)
             envoyerSiConnecte()
@@ -418,11 +515,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Envoie retours.json tout de suite si le jeton est encore valable, sinon à la prochaine ouverture. */
     private suspend fun envoyerSiConnecte() {
-        if (auth.jeton == null) return
+        // Jeton expiré (appli ouverte depuis plus d'une heure) : un renouvellement sans écran, puis un seul essai de plus.
+        if (auth.jeton == null && auth.autoriser(getApplication<Application>()) !is GoogleAuth.Resultat.Ok) return
         try {
             depot.synchroniser(api)
+        } catch (e: JetonInvalide) {
+            auth.oublierJeton()
+            if (auth.autoriser(getApplication<Application>()) is GoogleAuth.Resultat.Ok) runCatching { depot.synchroniser(api) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (e is JetonInvalide) auth.oublierJeton()
+            // Pas de réseau : les retours restent marqués « à envoyer » et partent à la prochaine synchronisation.
         }
     }
 
@@ -502,9 +605,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- Documents ----------
 
+    /** Un seul chargement de documents à la fois : le précédent est annulé, sinon la réponse la plus lente gagnerait. */
+    private var chargementDocs: Job? = null
+
     fun chargerDossierCourant() {
         _docs.value = _docs.value.copy(chargement = true, erreur = null, recherche = "")
-        viewModelScope.launch {
+        chargementDocs?.cancel()
+        chargementDocs = viewModelScope.launch {
             try {
                 // Premier lancement d'une autre personne : la racine n'est connue qu'après la création des dossiers.
                 if (_docs.value.pile.first().first.isEmpty()) {
@@ -514,10 +621,84 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val (id, _) = _docs.value.pile.last()
                 val contenu = api.enfants(id)
                 _docs.value = _docs.value.copy(contenu = contenu, chargement = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _docs.value = _docs.value.copy(chargement = false, erreur = messageErreur(e))
             }
         }
+    }
+
+    // ---------- Tâches planifiées de l'appli (envoyées au relais Claude) ----------
+
+    val programmes: StateFlow<fr.rbb.tableaudebord.data.EtatProgrammes> = app.programmes.etat
+    val relaisPret: Boolean get() = app.lanceur.relaisPret
+
+    fun prochainProgramme(): String? = fr.rbb.tableaudebord.notif.Programmation.prochainTexte(app)
+
+    fun sauverProgramme(p: fr.rbb.tableaudebord.data.Programme) {
+        app.programmes.sauver(p)
+        fr.rbb.tableaudebord.notif.Programmation.armer(app)
+    }
+
+    fun supprimerProgramme(id: String) {
+        app.programmes.supprimer(id)
+        fr.rbb.tableaudebord.notif.Programmation.armer(app)
+    }
+
+    fun nouveauProgramme(m: fr.rbb.tableaudebord.data.Modele) = app.programmes.nouveau(m)
+
+    fun lancerProgramme(p: fr.rbb.tableaudebord.data.Programme) {
+        viewModelScope.launch {
+            val r = fr.rbb.tableaudebord.notif.Programmation.lancer(app, p, manuel = true)
+            _synchro.value = _synchro.value.copy(message = "${p.nom} : $r")
+        }
+    }
+
+    // ---------- Mises à jour (versions publiées par GitHub) ----------
+
+    val maj: StateFlow<fr.rbb.tableaudebord.maj.EtatMaj> = app.maj.etat
+    val versionActuelle: Int get() = app.maj.versionActuelle
+    val majAutomatique: Boolean get() = app.maj.automatique
+
+    fun majAutorisee(): Boolean = app.maj.installationAutorisee()
+
+    fun verifierMaj() {
+        viewModelScope.launch { app.maj.verifier() }
+    }
+
+    fun installerMaj() {
+        val m = app.maj.etat.value.disponible ?: return
+        viewModelScope.launch { app.maj.installer(m) }
+    }
+
+    fun changerMajAuto(auto: Boolean) {
+        app.maj.automatique = auto
+    }
+
+    // ---------- Suivi administratif (contrats, papiers, santé, colis, résiliations) ----------
+
+    val suiviAdmin: StateFlow<fr.rbb.tableaudebord.data.EtatSuiviVue> = app.suivi.etat
+
+    fun marquerSuivi(id: String, statut: String?) {
+        app.suivi.marquer(id, statut)
+        envoyerSuivi()
+    }
+
+    fun demanderResiliation(cible: String, organisme: String, motif: String?) {
+        app.suivi.demanderResiliation(cible, organisme, motif)
+        _synchro.value = _synchro.value.copy(message = "Demande enregistrée : Claude préparera la lettre en brouillon Gmail au prochain tri.")
+        envoyerSuivi()
+    }
+
+    fun annulerDemande(d: fr.rbb.tableaudebord.data.DemandeResiliation) {
+        app.suivi.annulerResiliation(d)
+        envoyerSuivi()
+    }
+
+    private fun envoyerSuivi() {
+        if (auth.jeton == null) return
+        viewModelScope.launch { runCatching { app.suivi.synchroniser(api) } }
     }
 
     // ---------- Archives (classement hebdomadaire par thème) ----------
@@ -587,8 +768,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun remonter(): Boolean {
         val pile = _docs.value.pile
-        if (pile.size <= 1 && _docs.value.recherche.isEmpty()) return false
-        _docs.value = _docs.value.copy(pile = if (pile.size > 1) pile.dropLast(1) else pile)
+        // Retour depuis une recherche : on revient au dossier où l'on était, sans remonter d'un cran de plus.
+        if (_docs.value.recherche.isNotEmpty()) {
+            chargerDossierCourant()
+            return true
+        }
+        if (pile.size <= 1) return false
+        _docs.value = _docs.value.copy(pile = pile.dropLast(1))
         chargerDossierCourant()
         return true
     }
@@ -599,9 +785,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _docs.value = _docs.value.copy(chargement = true, erreur = null, recherche = texte)
-        viewModelScope.launch {
+        chargementDocs?.cancel()
+        chargementDocs = viewModelScope.launch {
             try {
                 _docs.value = _docs.value.copy(contenu = api.chercher(texte.trim()), chargement = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _docs.value = _docs.value.copy(chargement = false, erreur = messageErreur(e))
             }

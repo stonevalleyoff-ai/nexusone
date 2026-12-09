@@ -1,5 +1,22 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.runtime.ReadOnlyComposable
+import fr.rbb.tableaudebord.ui.BoutonRond
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.Filet
+import fr.rbb.tableaudebord.ui.LigneRepere
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.Pilule
+import fr.rbb.tableaudebord.ui.TitreSection
+import fr.rbb.tableaudebord.ui.OngletsPilules
+import fr.rbb.tableaudebord.ui.PastilleIcone
+import fr.rbb.tableaudebord.ui.Point
+import fr.rbb.tableaudebord.ui.theme.Sens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,8 +45,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,8 +54,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,8 +105,16 @@ private val formatMoisCourt = DateTimeFormatter.ofPattern("MMM yyyy", FR)
 private val initialesMois = listOf("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D")
 private val nomsMoisCourts = listOf("Janv.", "Févr.", "Mars", "Avril", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc.")
 
-private val Vert = Color(0xFF2E7D32)
-private val Rouge = Color(0xFFC62828)
+private val Vert: Color
+    @Composable @ReadOnlyComposable get() = Sens.positif
+private val Rouge: Color
+    @Composable @ReadOnlyComposable get() = Sens.urgent
+
+/** Couleurs des trois postes, partout les mêmes : prélèvements, dépenses courantes, épargne. */
+private data class CouleursPostes(val prelevement: Color, val courant: Color, val epargne: Color)
+
+@Composable
+private fun couleursPostes() = MaterialTheme.colorScheme.let { CouleursPostes(it.tertiary, it.secondary, it.primary) }
 
 private fun euros(v: Double?): String = v?.let { formatEuro.format(it) } ?: "—"
 private fun pourcent(v: Double?, signe: Boolean = false): String =
@@ -114,7 +135,8 @@ private fun nomType(t: String) = when (t) {
 // ---------------------------------------------------------------------------
 
 @Composable
-fun EcranFinance(vm: FinanceViewModel) {
+fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit = vm::preparerImport) {
+    val salaires by vm.salaires.collectAsStateWithLifecycle()
     val etat by vm.etat.collectAsStateWithLifecycle()
     val mois by vm.mois.collectAsStateWithLifecycle()
     val annee by vm.annee.collectAsStateWithLifecycle()
@@ -125,6 +147,15 @@ fun EcranFinance(vm: FinanceViewModel) {
     val refuses by vm.refuses.collectAsStateWithLifecycle()
     val envoiReleves by vm.envoiReleves.collectAsStateWithLifecycle()
     val ongletDemande by vm.ongletDemande.collectAsStateWithLifecycle()
+    val energie by vm.energie.collectAsStateWithLifecycle()
+    val suivi by vm.suivi.collectAsStateWithLifecycle()
+    var aResilier by remember { mutableStateOf<fr.rbb.tableaudebord.data.Recurrent?>(null) }
+    aResilier?.let { r ->
+        DialogueResiliation(r.libelle, fermer = { aResilier = null }, valider = { motif ->
+            vm.demanderResiliation("prel:" + r.libelle, r.libelle, motif)
+            aResilier = null
+        })
+    }
     var onglet by rememberSaveable { mutableStateOf(0) }
     val snack = remember { SnackbarHostState() }
 
@@ -155,22 +186,50 @@ fun EcranFinance(vm: FinanceViewModel) {
         } else {
             Column(Modifier.fillMaxSize()) {
                 val nonLues = analyse.nonLues.size
-                androidx.compose.material3.ScrollableTabRow(selectedTabIndex = onglet, edgePadding = 8.dp) {
-                    listOf("Mois", "Année", "Prélèvements", if (nonLues > 0) "Analyse ($nonLues)" else "Analyse").forEachIndexed { i, t ->
-                        Tab(selected = onglet == i, onClick = { onglet = i }, text = { Text(t) })
-                    }
-                }
+                OngletsPilules(
+                    listOf(
+                        "Mois", "Année", "Prélèvements",
+                        if (nonLues > 0) "Analyse · $nonLues" else "Analyse",
+                        "Énergie",
+                        if (salaires.nouveau != null) "Salaire · 1" else "Salaire",
+                    ),
+                    choisi = onglet,
+                ) { onglet = it }
                 when {
                     onglet == FinanceViewModel.ONGLET_ANALYSE -> VueAnalyse(
                         etat = analyse,
                         envoi = envoiReleves,
-                        importer = vm::preparerImport,
+                        importer = deposer,
                         marquer = vm::marquerAlerte,
                         toutVu = vm::toutVu,
+                        resilier = { aResilier = it },
+                        demandee = { r -> suivi.demandeEnCours("prel:" + r.libelle) != null },
+                    )
+                    onglet == FinanceViewModel.ONGLET_SALAIRE -> VueSalaires(salaires, deposer, vm::salaireVu)
+                    onglet == FinanceViewModel.ONGLET_ENERGIE -> VueEnergie(
+                        etat = energie,
+                        importer = vm::importerLinky,
+                        recalculer = vm::recalculerEnergie,
+                        changerTarifs = vm::changerTarifs,
+                        effacer = vm::effacerEnergie,
                     )
                     e.vide -> Accueil(importEnCours, importer = vm::importer, commencer = { vm.preparer(mois, null) })
-                    onglet == 0 -> VueMois(e, mois, vm)
-                    onglet == 1 -> VueAnnee(e, annee, vm, versMois = { m -> vm.allerAuMois(m); onglet = 0 })
+                    onglet == 0 -> VueMois(
+                        e,
+                        mois,
+                        remember(vm) {
+                            ActionsMois(
+                                decaler = { vm.decalerMois(it) },
+                                moisActuel = { vm.moisActuel() },
+                                preparer = { m, modele -> vm.preparer(m, modele) },
+                                archiver = { m, archive -> vm.archiver(m, archive) },
+                                enregistrer = { vm.enregistrer(it) },
+                                supprimer = { vm.supprimer(it) },
+                                salaire = { m, v -> vm.salaire(m, v) },
+                            )
+                        },
+                    )
+                    onglet == 1 -> VueAnnee(e, annee, decalerAnnee = vm::decalerAnnee, versMois = { m -> vm.allerAuMois(m); onglet = 0 })
                     else -> VuePrelevements(e, importEnCours, vm::importer)
                 }
             }
@@ -186,7 +245,8 @@ private fun Accueil(importEnCours: Boolean, importer: () -> Unit, commencer: () 
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Tes finances", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        PastilleIcone(Icons.Outlined.Savings, MaterialTheme.colorScheme.primary, taille = 64.dp)
+        Text("Tes finances", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Importe ton fichier Excel : les mois archivés depuis 2022, le détail de chaque prélèvement et le mois en cours. " +
                 "Le fichier finance-import.json doit être dans le dossier Drive « Tableau de bord ».",
@@ -204,8 +264,19 @@ private fun Accueil(importEnCours: Boolean, importer: () -> Unit, commencer: () 
 // Mois
 // ---------------------------------------------------------------------------
 
+/** Ce que la vue du mois peut demander : le modèle en vrai, rien dans les captures d'écran. */
+internal class ActionsMois(
+    val decaler: (Long) -> Unit = {},
+    val moisActuel: () -> Unit = {},
+    val preparer: (String, String?) -> Unit = { _, _ -> },
+    val archiver: (String, Boolean) -> Unit = { _, _ -> },
+    val enregistrer: (LigneFinance) -> Unit = {},
+    val supprimer: (LigneFinance) -> Unit = {},
+    val salaire: (String, Double?) -> Unit = { _, _ -> },
+)
+
 @Composable
-private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
+internal fun VueMois(e: EtatFinance, mois: String, a: ActionsMois) {
     val bilan = e.bilan(mois)
     val archive = bilan?.archive == true
     var edition by remember { mutableStateOf<LigneFinance?>(null) }
@@ -214,9 +285,9 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.decalerMois(-1) }) { Icon(Icons.Filled.ChevronLeft, "Mois précédent") }
-                Column(Modifier.weight(1f).clickable { vm.moisActuel() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(moisLong(mois), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                BoutonRond(Icons.Filled.ChevronLeft, "Mois précédent") { a.decaler(-1) }
+                Column(Modifier.weight(1f).clickable { a.moisActuel() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(moisLong(mois), style = MaterialTheme.typography.headlineSmall)
                     Text(
                         when {
                             bilan == null -> "Aucune donnée"
@@ -227,14 +298,14 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { vm.decalerMois(1) }) { Icon(Icons.Filled.ChevronRight, "Mois suivant") }
+                BoutonRond(Icons.Filled.ChevronRight, "Mois suivant") { a.decaler(1) }
             }
         }
 
         if (bilan == null) {
             item {
                 val modele = e.moisModele(mois)
-                Card(Modifier.fillMaxWidth()) {
+                Carte(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Rien n'est encore saisi pour ce mois.")
                         if (modele != null) {
@@ -243,13 +314,25 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
                                     "et les catégories de dépenses courantes et d'épargne (montants à saisir).",
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            Button(onClick = { vm.preparer(mois, modele) }) { Text("Préparer à partir de ${moisCourt(modele)}") }
+                            Button(onClick = { a.preparer(mois, modele) }) { Text("Préparer à partir de ${moisCourt(modele)}") }
                         }
-                        OutlinedButton(onClick = { vm.preparer(mois, null) }) { Text("Commencer un mois vide") }
+                        OutlinedButton(onClick = { a.preparer(mois, null) }) { Text("Commencer un mois vide") }
                     }
                 }
             }
             return@LazyColumn
+        }
+        // Mois commencé vide (par erreur) : on peut encore le préparer depuis le précédent tant qu'il n'a aucune ligne.
+        val modeleTardif = e.moisModele(mois)
+        if (modeleTardif != null && e.lignes[mois].isNullOrEmpty() && !archive && !bilan.importe) {
+            item(key = "preparer") {
+                Carte(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ce mois est encore vide.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { a.preparer(mois, modeleTardif) }) { Text("Reprendre ${moisCourt(modeleTardif)}") }
+                    }
+                }
+            }
         }
 
         item { CarteBilan(bilan, onSalaire = { if (!archive) salaire = true }) }
@@ -266,40 +349,59 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
 
         TypeLigne.TOUS.forEach { type ->
             val lignes = e.lignesDe(mois, type)
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text(
-                        nomType(type),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(euros(lignes.sumOf { it.montant ?: 0.0 }), fontWeight = FontWeight.SemiBold)
-                    if (!archive) {
-                        IconButton(onClick = {
-                            edition = LigneFinance(mois = mois, type = type, categorie = "")
-                        }) { Icon(Icons.Outlined.Add, "Ajouter") }
-                    }
-                }
-                HorizontalDivider()
-            }
-            if (lignes.isEmpty()) item { Text("Aucune ligne.", style = MaterialTheme.typography.bodySmall) }
-            items(lignes, key = { it.id }) { l ->
-                Row(
-                    Modifier.fillMaxWidth().clickable(enabled = !archive) { edition = l }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(l.categorie, fontWeight = FontWeight.Medium)
-                        val details = listOfNotNull(l.organisme, l.banque).joinToString(" · ")
-                        if (details.isNotEmpty()) {
-                            Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item(key = "type$type") {
+                val postes = couleursPostes()
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp).heightIn(min = 48.dp)) {
+                        Point(
+                            when (type) {
+                                TypeLigne.PRELEVEMENT -> postes.prelevement
+                                TypeLigne.COURANT -> postes.courant
+                                else -> postes.epargne
+                            },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(nomType(type), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text(euros(lignes.sumOf { it.montant ?: 0.0 }), style = MaterialTheme.typography.titleMedium)
+                        if (!archive) {
+                            IconButton(onClick = {
+                                edition = LigneFinance(mois = mois, type = type, categorie = "")
+                            }) { Icon(Icons.Outlined.Add, "Ajouter une ligne", tint = MaterialTheme.colorScheme.primary) }
+                        } else {
+                            Spacer(Modifier.width(12.dp))
                         }
                     }
-                    Text(
-                        euros(l.montant),
-                        color = if (l.montant == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    )
+                    Carte(Modifier.fillMaxWidth()) {
+                        if (lignes.isEmpty()) {
+                            Text(
+                                if (archive) "Aucune ligne." else "Aucune ligne : touche + pour en ajouter une.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                        lignes.forEachIndexed { i, l ->
+                            if (i > 0) Filet(retrait = 16.dp)
+                            Row(
+                                Modifier.fillMaxWidth().clickable(enabled = !archive) { edition = l }
+                                    .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(l.categorie, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    val details = listOfNotNull(l.organisme, l.banque).joinToString(" · ")
+                                    if (details.isNotEmpty()) {
+                                        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Text(
+                                    if (l.montant == null) "à saisir" else euros(l.montant),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (l.montant == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -311,10 +413,12 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
                     Icon(Icons.Outlined.Lock, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Mois archivé, en lecture seule.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { vm.archiver(mois, false) }) { Text("Rouvrir") }
+                    TextButton(onClick = { a.archiver(mois, false) }) { Text("Rouvrir") }
                 }
             } else {
-                Button(onClick = { vm.archiver(mois, true) }, modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.FilledTonalButton(onClick = { a.archiver(mois, true) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Lock, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text("Archiver ${moisLong(mois).lowercase()}")
                 }
             }
@@ -325,8 +429,8 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
         DialogueLigne(
             ligne = l,
             fermer = { edition = null },
-            enregistrer = { vm.enregistrer(it); edition = null },
-            supprimer = { vm.supprimer(it); edition = null },
+            enregistrer = { a.enregistrer(it); edition = null },
+            supprimer = { a.supprimer(it); edition = null },
         )
     }
     if (salaire) {
@@ -334,45 +438,72 @@ private fun VueMois(e: EtatFinance, mois: String, vm: FinanceViewModel) {
             titre = "Salaire de ${moisLong(mois).lowercase()}",
             valeur = bilan?.salaire,
             fermer = { salaire = false },
-            valider = { vm.salaire(mois, it); salaire = false },
+            valider = { a.salaire(mois, it); salaire = false },
         )
     }
 }
 
 @Composable
 private fun CarteBilan(b: BilanMois, onSalaire: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth().clickable(onClick = onSalaire), verticalAlignment = Alignment.CenterVertically) {
-                Text("Salaire", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                Text(if (b.salaire == null) "à saisir" else euros(b.salaire), fontWeight = FontWeight.SemiBold)
-            }
-            HorizontalDivider()
-            LigneBilan("Prélèvements", b.prelevement, b.part(b.prelevement))
-            LigneBilan("Dépenses courantes", b.courant, b.part(b.courant))
-            LigneBilan("Dépense totale", b.depense, b.part(b.depense), gras = true)
-            LigneBilan("Épargne", b.epargne, b.part(b.epargne))
-            HorizontalDivider()
+    val postes = couleursPostes()
+    Carte(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val adp = b.argentDePoche
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Argent de poche", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                Text(
-                    euros(adp),
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = when {
-                        adp == null -> MaterialTheme.colorScheme.onSurface
-                        adp < 0 -> Rouge
-                        else -> Vert
-                    },
-                )
+            Text("Argent de poche", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (adp == null) "Salaire à saisir" else euros(adp),
+                style = if (adp == null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall,
+                color = when {
+                    adp == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    adp < 0 -> Rouge
+                    else -> Vert
+                },
+            )
+            // Répartition du salaire : ce qui part en prélèvements, en dépenses, en épargne ; le reste est l'argent de poche.
+            b.salaire?.takeIf { it > 0 }?.let { s ->
+                val reste = (s - b.depense - b.epargne).coerceAtLeast(0.0)
+                Row(
+                    Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf(b.prelevement to postes.prelevement, b.courant to postes.courant, b.epargne to postes.epargne, reste to Color.Transparent)
+                        .filter { it.first > 0 }
+                        .forEach { (v, c) -> Box(Modifier.weight(v.toFloat()).fillMaxHeight().background(c)) }
+                }
             }
+            Spacer(Modifier.height(2.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onSalaire).padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Salaire", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (b.salaire == null) "à saisir" else euros(b.salaire),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (b.salaire == null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
+                if (!b.archive) {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = "Modifier le salaire",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp).size(16.dp),
+                    )
+                }
+            }
+            HorizontalDivider()
+            LigneBilan("Prélèvements", b.prelevement, b.part(b.prelevement), point = postes.prelevement)
+            LigneBilan("Dépenses courantes", b.courant, b.part(b.courant), point = postes.courant)
+            LigneBilan("Épargne", b.epargne, b.part(b.epargne), point = postes.epargne)
+            HorizontalDivider()
+            LigneBilan("Dépense totale", b.depense, b.part(b.depense), gras = true)
             b.epargneRestante?.let { r ->
                 Text(
                     if (r > 0.005) "Objectif d'épargne (15 % du salaire) : encore ${euros(r)} à mettre de côté."
                     else "Objectif d'épargne de 15 % atteint.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (r > 0.005) MaterialTheme.colorScheme.onSurfaceVariant else Vert,
                 )
             }
         }
@@ -380,8 +511,12 @@ private fun CarteBilan(b: BilanMois, onSalaire: () -> Unit) {
 }
 
 @Composable
-private fun LigneBilan(nom: String, montant: Double, part: Double?, gras: Boolean = false) {
+private fun LigneBilan(nom: String, montant: Double, part: Double?, gras: Boolean = false, point: Color? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (point != null) {
+            Point(point)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(nom, Modifier.weight(1f), fontWeight = if (gras) FontWeight.SemiBold else FontWeight.Normal)
         Text(
             pourcent(part),
@@ -478,25 +613,20 @@ private fun DialogueMontant(titre: String, valeur: Double?, fermer: () -> Unit, 
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun VueAnnee(e: EtatFinance, annee: Int, vm: FinanceViewModel, versMois: (String) -> Unit) {
+internal fun VueAnnee(e: EtatFinance, annee: Int, decalerAnnee: (Int) -> Unit = {}, versMois: (String) -> Unit = {}) {
     val bilans = e.bilansAnnee(annee)
     val annees = e.annees
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.decalerAnnee(-1) }, enabled = annees.any { it < annee }) {
-                    Icon(Icons.Filled.ChevronLeft, "Année précédente")
-                }
+                BoutonRond(Icons.Filled.ChevronLeft, "Année précédente", actif = annees.any { it < annee }) { decalerAnnee(-1) }
                 Text(
                     annee.toString(),
                     Modifier.weight(1f),
                     textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineSmall,
                 )
-                IconButton(onClick = { vm.decalerAnnee(1) }, enabled = annees.any { it > annee }) {
-                    Icon(Icons.Filled.ChevronRight, "Année suivante")
-                }
+                BoutonRond(Icons.Filled.ChevronRight, "Année suivante", actif = annees.any { it > annee }) { decalerAnnee(1) }
             }
         }
         if (bilans.isEmpty()) {
@@ -504,32 +634,47 @@ private fun VueAnnee(e: EtatFinance, annee: Int, vm: FinanceViewModel, versMois:
             return@LazyColumn
         }
 
+        // Le mois en cours, encore en préparation (montants à saisir), fausserait les moyennes : elles portent sur
+        // les mois archivés ou passés. Salaire et argent de poche : seulement les mois dont le salaire est connu.
+        val enCours = fr.rbb.tableaudebord.data.DepotFinance.moisCourant()
+        fun complets(l: List<BilanMois>) = l.filter { it.archive || it.mois < enCours }.ifEmpty { l }
+        fun moy(l: List<BilanMois>, f: (BilanMois) -> Double) = if (l.isEmpty()) 0.0 else l.sumOf(f) / l.size
+        val cetteAnnee = complets(bilans)
         item {
             val n = bilans.size
-            val salaire = bilans.sumOf { it.salaire ?: 0.0 }
+            val avecSalaire = bilans.filter { it.salaire != null }
+            val salaire = avecSalaire.sumOf { it.salaire ?: 0.0 }
             val prel = bilans.sumOf { it.prelevement }
             val cour = bilans.sumOf { it.courant }
             val ep = bilans.sumOf { it.epargne }
-            val adp = bilans.sumOf { it.argentDePoche ?: 0.0 }
-            Card(Modifier.fillMaxWidth()) {
+            val adp = avecSalaire.sumOf { it.argentDePoche ?: 0.0 }
+            val moyAvecSalaire = cetteAnnee.filter { it.salaire != null }
+            Carte(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Bilan $annee · $n mois", fontWeight = FontWeight.SemiBold)
+                    Text("Bilan $annee · $n mois", style = MaterialTheme.typography.titleMedium)
                     HorizontalDivider()
-                    LigneTotal("Salaires", salaire, salaire / n)
-                    LigneTotal("Prélèvements", prel, prel / n)
-                    LigneTotal("Dépenses courantes", cour, cour / n)
-                    LigneTotal("Dépense totale", prel + cour, (prel + cour) / n, gras = true)
-                    LigneTotal("Épargne", ep, ep / n)
-                    LigneTotal("Argent de poche", adp, adp / n, gras = true, couleur = if (adp < 0) Rouge else Vert)
+                    LigneTotal("Salaires", salaire, moy(moyAvecSalaire) { it.salaire ?: 0.0 })
+                    LigneTotal("Prélèvements", prel, moy(cetteAnnee) { it.prelevement })
+                    LigneTotal("Dépenses courantes", cour, moy(cetteAnnee) { it.courant })
+                    LigneTotal("Dépense totale", prel + cour, moy(cetteAnnee) { it.prelevement + it.courant }, gras = true)
+                    LigneTotal("Épargne", ep, moy(cetteAnnee) { it.epargne })
+                    LigneTotal(
+                        "Argent de poche", adp, moy(moyAvecSalaire) { it.argentDePoche ?: 0.0 },
+                        gras = true, couleur = if (adp < 0) Rouge else Vert,
+                    )
                     if (salaire > 0) {
+                        // Mêmes mois au numérateur et au dénominateur : ceux dont le salaire est connu.
+                        val epS = avecSalaire.sumOf { it.epargne }
+                        val depS = avecSalaire.sumOf { it.prelevement + it.courant }
                         Text(
-                            "Taux d'épargne : ${pourcent(ep / salaire)} · dépenses : ${pourcent((prel + cour) / salaire)} du salaire",
+                            "Taux d'épargne : ${pourcent(epS / salaire)} · dépenses : ${pourcent(depS / salaire)} du salaire",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
-                        "Colonne de droite : moyenne par mois.",
+                        "Colonne de droite : moyenne par mois" +
+                            if (cetteAnnee.size < bilans.size) " (sans le mois en cours)." else ".",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -538,26 +683,30 @@ private fun VueAnnee(e: EtatFinance, annee: Int, vm: FinanceViewModel, versMois:
         }
 
         // Comparaison avec l'année précédente (moyennes mensuelles).
-        val avant = e.bilansAnnee(annee - 1)
+        val avant = complets(e.bilansAnnee(annee - 1))
         if (avant.isNotEmpty()) {
             item {
-                fun moy(l: List<BilanMois>, f: (BilanMois) -> Double) = l.sumOf(f) / l.size
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Par rapport à ${annee - 1} (moyenne mensuelle)", fontWeight = FontWeight.SemiBold)
-                        Comparaison("Prélèvements", moy(avant) { it.prelevement }, moy(bilans) { it.prelevement })
-                        Comparaison("Dépenses courantes", moy(avant) { it.courant }, moy(bilans) { it.courant })
-                        Comparaison("Épargne", moy(avant) { it.epargne }, moy(bilans) { it.epargne }, hausseBonne = true)
-                        Comparaison("Salaire", moy(avant) { it.salaire ?: 0.0 }, moy(bilans) { it.salaire ?: 0.0 }, hausseBonne = true)
+                Carte(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Par rapport à ${annee - 1} (moyenne mensuelle)", style = MaterialTheme.typography.titleMedium)
+                        Comparaison("Prélèvements", moy(avant) { it.prelevement }, moy(cetteAnnee) { it.prelevement })
+                        Comparaison("Dépenses courantes", moy(avant) { it.courant }, moy(cetteAnnee) { it.courant })
+                        Comparaison("Épargne", moy(avant) { it.epargne }, moy(cetteAnnee) { it.epargne }, hausseBonne = true)
+                        Comparaison(
+                            "Salaire",
+                            moy(avant.filter { it.salaire != null }) { it.salaire ?: 0.0 },
+                            moy(cetteAnnee.filter { it.salaire != null }) { it.salaire ?: 0.0 },
+                            hausseBonne = true,
+                        )
                     }
                 }
             }
         }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Carte(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Mois par mois", fontWeight = FontWeight.SemiBold)
+                    Text("Mois par mois", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     GraphiqueAnnee(annee, bilans)
                     Legende()
@@ -565,49 +714,54 @@ private fun VueAnnee(e: EtatFinance, annee: Int, vm: FinanceViewModel, versMois:
             }
         }
 
-        item {
-            Row(Modifier.padding(horizontal = 4.dp)) {
-                Text("Mois", Modifier.weight(1.1f), style = MaterialTheme.typography.labelSmall)
-                Text("Salaire", Modifier.weight(1.3f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("Dépense", Modifier.weight(1.3f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("Épargne", Modifier.weight(1.2f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("Poche", Modifier.weight(1.3f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-            }
-        }
-        items(bilans, key = { it.mois }) { b ->
-            val i = b.mois.takeLast(2).toInt() - 1
-            Row(
-                Modifier.fillMaxWidth().clickable { versMois(b.mois) }.padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1.1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(nomsMoisCourts[i], style = MaterialTheme.typography.bodySmall)
-                    if (!b.archive) {
-                        Spacer(Modifier.width(4.dp))
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+        item(key = "tableau") {
+            Carte(Modifier.fillMaxWidth()) {
+                val entete = MaterialTheme.typography.labelSmall
+                val gris = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)) {
+                    Text("Mois", Modifier.weight(1.1f), style = entete, color = gris)
+                    Text("Salaire", Modifier.weight(1.3f), style = entete, color = gris, textAlign = TextAlign.End)
+                    Text("Dépense", Modifier.weight(1.3f), style = entete, color = gris, textAlign = TextAlign.End)
+                    Text("Épargne", Modifier.weight(1.2f), style = entete, color = gris, textAlign = TextAlign.End)
+                    Text("Poche", Modifier.weight(1.3f), style = entete, color = gris, textAlign = TextAlign.End)
+                }
+                bilans.forEach { b ->
+                    val i = b.mois.takeLast(2).toInt() - 1
+                    Filet(retrait = 16.dp)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { versMois(b.mois) }.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.weight(1.1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(nomsMoisCourts[i], style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            if (!b.archive) {
+                                Spacer(Modifier.width(4.dp))
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                            }
+                        }
+                        Text(euroCourt(b.salaire), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
+                        Text(euroCourt(b.depense), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
+                        Text(euroCourt(b.epargne), Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
+                        val adp = b.argentDePoche
+                        Text(
+                            euroCourt(adp),
+                            Modifier.weight(1.3f),
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.End,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (adp != null && adp < 0) Rouge else MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
-                Text(euroCourt(b.salaire), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
-                Text(euroCourt(b.depense), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
-                Text(euroCourt(b.epargne), Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
-                val adp = b.argentDePoche
-                Text(
-                    euroCourt(adp),
-                    Modifier.weight(1.3f),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.End,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (adp != null && adp < 0) Rouge else MaterialTheme.colorScheme.onSurface,
-                )
             }
         }
 
         // Toutes les années, pour voir la tendance.
         if (annees.size > 1) {
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Carte(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Toutes les années (moyenne par mois)", fontWeight = FontWeight.SemiBold)
+                        Text("Toutes les années (moyenne par mois)", style = MaterialTheme.typography.titleMedium)
                         Row {
                             Text("Année", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
                             Text("Prélèv.", Modifier.weight(1.2f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
@@ -617,7 +771,7 @@ private fun VueAnnee(e: EtatFinance, annee: Int, vm: FinanceViewModel, versMois:
                         annees.forEach { a ->
                             val l = e.bilansAnnee(a)
                             if (l.isNotEmpty()) {
-                                Row(Modifier.clickable { vm.decalerAnnee(a - annee) }) {
+                                Row(Modifier.clickable { decalerAnnee(a - annee) }) {
                                     Text(
                                         "$a (${l.size})",
                                         Modifier.weight(1f),
@@ -683,9 +837,10 @@ private fun Comparaison(nom: String, avant: Double, apres: Double, hausseBonne: 
 private fun Legende() {
     val c = MaterialTheme.colorScheme
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf("Prélèvements" to c.primary, "Courant" to c.tertiary, "Épargne" to Vert, "Salaire" to c.onSurface).forEach { (n, col) ->
+        val postes = couleursPostes()
+        listOf("Prélèvements" to postes.prelevement, "Courant" to postes.courant, "Épargne" to postes.epargne, "Salaire" to c.onSurface).forEach { (n, col) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(col))
+                Box(Modifier.size(10.dp).clip(CircleShape).background(col))
                 Spacer(Modifier.width(4.dp))
                 Text(n, style = MaterialTheme.typography.labelSmall)
             }
@@ -701,6 +856,7 @@ private fun GraphiqueAnnee(annee: Int, bilans: List<BilanMois>) {
     val mesure = rememberTextMeasurer()
     val styleAxe = TextStyle(fontSize = 10.sp, color = c.onSurfaceVariant)
     val maxi = max(1.0, bilans.maxOf { max(it.salaire ?: 0.0, it.depense + it.epargne) })
+    val postes = couleursPostes()
     Canvas(Modifier.fillMaxWidth().height(180.dp)) {
         val bas = size.height - 16.dp.toPx()
         val largeurCol = size.width / 12f
@@ -712,7 +868,7 @@ private fun GraphiqueAnnee(annee: Int, bilans: List<BilanMois>) {
             val b = parMois[i]
             if (b != null) {
                 var haut = bas
-                listOf(b.prelevement to c.primary, b.courant to c.tertiary, b.epargne to Vert).forEach { (v, col) ->
+                listOf(b.prelevement to postes.prelevement, b.courant to postes.courant, b.epargne to postes.epargne).forEach { (v, col) ->
                     if (v > 0) {
                         val h = bas - y(v)
                         drawRect(col, Offset(x, haut - h), Size(largeurBarre, h))
@@ -735,7 +891,7 @@ private fun GraphiqueAnnee(annee: Int, bilans: List<BilanMois>) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun VuePrelevements(e: EtatFinance, importEnCours: Boolean, importer: () -> Unit) {
+internal fun VuePrelevements(e: EtatFinance, importEnCours: Boolean = false, importer: () -> Unit = {}) {
     var choisi by rememberSaveable { mutableStateOf<String?>(null) }
     val suivis = e.prelevements
     val detail = suivis.firstOrNull { it.cle == choisi }
@@ -748,32 +904,55 @@ private fun VuePrelevements(e: EtatFinance, importEnCours: Boolean, importer: ()
     val seuil = suivis.maxOfOrNull { it.dernier.first }?.let { YearMonth.parse(it).minusMonths(2).toString() } ?: ""
     val actifs = suivis.filter { it.dernier.first >= seuil }
     val arretes = suivis.filter { it.dernier.first < seuil }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        item {
-            Text(
-                "Touche un prélèvement pour voir l'évolution de son prix d'année en année.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            val total = actifs.sumOf { it.dernier.second }
-            Text("En cours · ${euros(total)} par mois", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        items(actifs, key = { it.cle }) { s -> LignePrelevement(s) { choisi = s.cle } }
-        if (arretes.isNotEmpty()) {
-            item {
+    LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "actifs") {
+            Column {
+                TitreSection("En cours · ${euros(actifs.sumOf { it.dernier.second })} par mois")
+                Carte(Modifier.fillMaxWidth()) {
+                    actifs.forEachIndexed { i, s ->
+                        if (i > 0) Filet(retrait = 16.dp)
+                        LignePrelevement(s) { choisi = s.cle }
+                    }
+                }
                 Text(
-                    "Arrêtés",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 16.dp),
+                    "Touche un prélèvement pour voir l'évolution de son prix d'année en année.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
                 )
             }
-            items(arretes, key = { it.cle }) { s -> LignePrelevement(s) { choisi = s.cle } }
         }
-        item {
-            TextButton(onClick = importer, enabled = !importEnCours, modifier = Modifier.padding(top = 24.dp)) {
-                Text(if (importEnCours) "Import en cours…" else "Réimporter l'Excel (remplace tout)")
+        if (arretes.isNotEmpty()) {
+            item(key = "arretes") {
+                Column {
+                    TitreSection("Arrêtés")
+                    Carte(Modifier.fillMaxWidth()) {
+                        arretes.forEachIndexed { i, s ->
+                            if (i > 0) Filet(retrait = 16.dp)
+                            LignePrelevement(s) { choisi = s.cle }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "import") {
+            var confirmer by remember { mutableStateOf(false) }
+            if (confirmer) {
+                AlertDialog(
+                    onDismissRequest = { confirmer = false },
+                    title = { Text("Réimporter l'Excel ?") },
+                    text = {
+                        Text(
+                            "Les mois présents dans finance-import.json remplaceront ceux de l'appli, avec leurs lignes et " +
+                                "les modifications faites depuis. Les mois saisis seulement dans l'appli sont gardés.",
+                        )
+                    },
+                    confirmButton = { TextButton(onClick = { confirmer = false; importer() }) { Text("Réimporter") } },
+                    dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
+                )
+            }
+            TextButton(onClick = { confirmer = true }, enabled = !importEnCours, modifier = Modifier.padding(top = 8.dp)) {
+                Text(if (importEnCours) "Import en cours…" else "Réimporter l'Excel")
             }
         }
     }
@@ -781,29 +960,25 @@ private fun VuePrelevements(e: EtatFinance, importEnCours: Boolean, importer: ()
 
 @Composable
 private fun LignePrelevement(s: SuiviPrelevement, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(s.categorie, fontWeight = FontWeight.Medium)
-            Text(
-                listOfNotNull(s.organisme, "depuis ${moisCourt(s.premier.first)}").joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(euros(s.dernier.second), fontWeight = FontWeight.SemiBold)
-            val ev = s.evolution
-            if (ev != null && abs(ev) >= 0.005) {
-                Text(
-                    pourcent(ev, signe = true),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (ev > 0) Rouge else Vert,
-                )
+    val ev = s.evolution
+    LigneRepere(
+        titre = s.categorie,
+        detail = listOfNotNull(s.organisme, "depuis ${moisCourt(s.premier.first)}").joinToString(" · "),
+        maxLignesTitre = 2,
+        onClick = onClick,
+        fin = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(euros(s.dernier.second), style = MaterialTheme.typography.titleMedium)
+                if (ev != null && abs(ev) >= 0.005) {
+                    Pilule(
+                        pourcent(ev, signe = true),
+                        couleur = if (ev > 0) Rouge else Vert,
+                        fond = if (ev > 0) Sens.fondUrgent else Sens.fondPositif,
+                    )
+                }
             }
-        }
-    }
-    HorizontalDivider(thickness = 0.5.dp)
+        },
+    )
 }
 
 @Composable
@@ -814,15 +989,15 @@ private fun DetailPrelevement(s: SuiviPrelevement, retour: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = retour) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 Column {
-                    Text(s.categorie, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(s.categorie, style = MaterialTheme.typography.headlineSmall)
                     s.organisme?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Carte(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Aujourd'hui : ${euros(s.dernier.second)} par mois", fontWeight = FontWeight.SemiBold)
+                    Text("Aujourd'hui : ${euros(s.dernier.second)} par mois", style = MaterialTheme.typography.titleMedium)
                     val ev = s.evolution
                     Text(
                         "${moisLong(s.premier.first)} : ${euros(s.premier.second)}" +
@@ -842,25 +1017,25 @@ private fun DetailPrelevement(s: SuiviPrelevement, retour: () -> Unit) {
             }
         }
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Carte(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Prix mensuel moyen par année", fontWeight = FontWeight.SemiBold)
+                    Text("Prix mensuel moyen par année", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     GraphiqueAnnees(s)
                 }
             }
         }
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Carte(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Mois par mois", fontWeight = FontWeight.SemiBold)
+                    Text("Mois par mois", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     GraphiqueEscalier(s)
                 }
             }
         }
         if (s.changements.isNotEmpty()) {
-            item { Text("Changements de prix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+            item { TitreSection("Changements de prix") }
             items(s.changements.reversed()) { (m, ancien, nouveau) ->
                 val ev = if (ancien > 0) nouveau / ancien - 1 else null
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -876,7 +1051,7 @@ private fun DetailPrelevement(s: SuiviPrelevement, retour: () -> Unit) {
                 }
             }
         }
-        item { Text("Par année", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+        item { TitreSection("Par année") }
         items(annees) { a ->
             Row {
                 Text("${a.annee} (${a.nbMois} mois)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -896,6 +1071,8 @@ private fun GraphiqueAnnees(s: SuiviPrelevement) {
     val styleAxe = TextStyle(fontSize = 11.sp, color = c.onSurfaceVariant)
     val styleValeur = TextStyle(fontSize = 11.sp, color = c.onSurface, fontWeight = FontWeight.SemiBold)
     val maxi = max(0.01, annees.maxOf { it.moyenneMensuelle })
+    val rouge = Rouge
+    val vert = Vert
     Canvas(Modifier.fillMaxWidth().height(200.dp)) {
         val bas = size.height - 18.dp.toPx()
         val hautUtile = bas - 34.dp.toPx()
@@ -909,8 +1086,8 @@ private fun GraphiqueAnnees(s: SuiviPrelevement) {
             val ev = if (i > 0 && annees[i - 1].moyenneMensuelle > 0) a.moyenneMensuelle / annees[i - 1].moyenneMensuelle - 1 else null
             val couleur = when {
                 ev == null || abs(ev) < 0.005 -> c.primary
-                ev > 0 -> Rouge
-                else -> Vert
+                ev > 0 -> rouge
+                else -> vert
             }
             drawRect(couleur, Offset(x, bas - h), Size(largeurBarre, h))
             val v = mesure.measure(String.format(FR, "%.2f €", a.moyenneMensuelle), styleValeur)
@@ -966,7 +1143,7 @@ private fun GraphiqueEscalier(s: SuiviPrelevement) {
         drawPath(chemin, c.primary, style = Stroke(width = 2.5.dp.toPx()))
         // Années sur l'axe.
         (debut.year..fin.year).forEach { an ->
-            val m = if (an == debut.year) debut.toString() else "%04d-01".format(an)
+            val m = if (an == debut.year) debut.toString() else String.format(Locale.ROOT, "%04d-01", an)
             val t = mesure.measure(an.toString(), styleAxe)
             val xa = x(m)
             drawLine(c.outlineVariant, Offset(xa, bas), Offset(xa, bas + 3.dp.toPx()))

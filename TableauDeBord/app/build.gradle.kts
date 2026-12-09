@@ -86,14 +86,14 @@ android {
             buildConfigField("String", "TRI_GMAIL", "\"\"")
         }
     }
+    // Captures d'écran (Paparazzi) : sources à part, ajoutées seulement avec -Pcaptures.
+    if (project.hasProperty("captures")) {
+        sourceSets["test"].java.srcDir("src/captures/java")
+    }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         resources.excludes += "/META-INF/{NOTICE.md,LICENSE.md,NOTICE,LICENSE,DEPENDENCIES}"
     }
-}
-
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -139,4 +139,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.greenmail)
+}
+
+// Captures d'écran des écrans, sans téléphone : ./gradlew recordPaparazziRomainDebug -Pcaptures
+// (images dans app/src/test/snapshots). Sans -Pcaptures, le build et les tests ne changent pas.
+if (project.hasProperty("captures")) {
+    apply(plugin = "app.cash.paparazzi")
 }

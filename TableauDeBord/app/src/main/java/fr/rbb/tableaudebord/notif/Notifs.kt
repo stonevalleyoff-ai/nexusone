@@ -24,7 +24,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Ce que l'utilisateur veut recevoir (menu ⋮ → Notifications…). */
+/** Ce que l'utilisateur veut recevoir (page Plus → Notifications). */
 class ReglagesNotifs(context: Context) {
     private val prefs = context.getSharedPreferences("tdb_notifs", Context.MODE_PRIVATE)
 
@@ -46,6 +46,11 @@ class ReglagesNotifs(context: Context) {
         get() = prefs.getString("resume_envoye_le", null)
         set(v) = prefs.edit().putString("resume_envoye_le", v).apply()
 
+    /** Rappels du suivi administratif (contrats, papiers, santé, colis). */
+    var suivi: Boolean
+        get() = prefs.getBoolean("suivi", true)
+        set(v) = prefs.edit().putBoolean("suivi", v).apply()
+
     var permissionDemandee: Boolean
         get() = prefs.getBoolean("permission_demandee", false)
         set(v) = prefs.edit().putBoolean("permission_demandee", v).apply()
@@ -55,10 +60,14 @@ object Notifs {
     const val CANAL_RESUME = "resume_du_matin"
     const val CANAL_TEMPO = "tempo"
     const val CANAL_RELEVE = "releve"
+    const val CANAL_SUIVI = "suivi"
+    const val CANAL_MAJ = "maj"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
     private const val ID_RELEVE = 3
+    private const val ID_SUIVI = 4
+    private const val ID_MAJ = 5
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -74,6 +83,16 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_TEMPO, "Jours Tempo EDF", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Couleur Tempo du lendemain, dès sa publication (vers 11h)."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_MAJ, "Mises à jour de l'appli", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Nouvelle version publiée par GitHub, installation à confirmer, version installée."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_SUIVI, "À anticiper", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Contrat à résilier avant reconduction, papier à renouveler, ordonnance, retour de colis, remboursement en retard."
             },
         )
         nm.createNotificationChannel(
@@ -110,8 +129,16 @@ object Notifs {
         agenda: List<EvenementAgenda>,
         tempo: EtatTempo?,
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
+        rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
+        meteo: fr.rbb.tableaudebord.meteo.PrevisionMeteo? = null,
     ): List<String> {
         val l = mutableListOf<String>()
+        meteo?.let { p ->
+            val j = p.jour(LocalDate.now()) ?: return@let
+            val point = fr.rbb.tableaudebord.meteo.PhraseMeteo.points(p, LocalDate.now(), java.time.LocalTime.now()).firstOrNull()
+            l += "${fr.rbb.tableaudebord.meteo.Wmo.emoji(j.code)} ${p.ville.nom} : ${fr.rbb.tableaudebord.meteo.Wmo.libelle(j.code)}, " +
+                "${Math.round(j.min)}° à ${Math.round(j.max)}°" + (point?.let { " — " + it.removeSuffix(".") } ?: "")
+        }
         val aTraiter = vue.aTraiter
         aTraiter.filter { (joursRestants(it.echeanceEffective) ?: 1) < 0 }.take(3).forEach {
             l += "🔴 En retard : ${it.tache.titre} (${jourLisible(it.echeanceEffective)})"
@@ -134,6 +161,9 @@ object Notifs {
             l += "💶 " + (if (alertesFinance.size > 1) "${alertesFinance.size} alertes finance, dont : " else "Finance : ") + a.libelle +
                 (a.message?.let { " — $it" } ?: "")
         }
+        rappels.firstOrNull()?.let { r ->
+            l += "📋 " + (if (rappels.size > 1) "${rappels.size} choses à anticiper, dont : " else "") + r.titre
+        }
         vue.conseils.firstOrNull()?.let { (c, _) -> l += "💡 ${c.titre}" }
         return l
     }
@@ -144,8 +174,13 @@ object Notifs {
         agenda: List<EvenementAgenda>,
         tempo: EtatTempo?,
         alertesFinance: List<fr.rbb.tableaudebord.data.AlerteFinance> = emptyList(),
+        rappels: List<fr.rbb.tableaudebord.data.RappelSuivi> = emptyList(),
+        meteo: fr.rbb.tableaudebord.meteo.PrevisionMeteo? = null,
+        /** false : la synchronisation du matin a échoué, le résumé repose sur les données déjà dans l'appli. */
+        aJour: Boolean = true,
     ) {
-        val lignes = lignesResume(vue, agenda, tempo, alertesFinance)
+        val lignes = (if (aJour) emptyList() else listOf("⚠️ Synchronisation impossible ce matin : voici les données déjà dans l'appli")) +
+            lignesResume(vue, agenda, tempo, alertesFinance, rappels, meteo)
         val nbTaches = vue.aTraiter.count { (joursRestants(it.echeanceEffective) ?: 1) <= 0 }
         val nbRdv = agenda.count { (it.start?.dateHeure?.take(10) ?: it.start?.date) == LocalDate.now().toString() }
         val titre = "Ta journée · " + formatJour.format(LocalDate.now())
@@ -226,11 +261,73 @@ object Notifs {
     }
 
     // ---------------------------------------------------------------------------
+    // Suivi administratif
+    // ---------------------------------------------------------------------------
+
+    fun envoyerRappelsSuivi(context: Context, rappels: List<fr.rbb.tableaudebord.data.RappelSuivi>) {
+        val titre = if (rappels.size == 1) rappels[0].categorie.icone + " " + rappels[0].titre else "📋 ${rappels.size} choses à anticiper"
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(titre)
+        rappels.take(6).forEach { style.addLine(it.categorie.icone + " " + it.titre + (it.date?.let { d -> " · " + jourLisible(d) } ?: "")) }
+        if (rappels.size > 6) style.addLine("… et ${rappels.size - 6} autre(s) : page Plus → Suivi administratif")
+        envoyer(
+            context,
+            ID_SUIVI,
+            NotificationCompat.Builder(context, CANAL_SUIVI)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(if (rappels.size == 1) rappels[0].detail else rappels.joinToString(" · ") { it.titre })
+                .setStyle(if (rappels.size == 1) NotificationCompat.BigTextStyle().bigText(rappels[0].detail) else style)
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
+        )
+    }
+
+    // ---------------------------------------------------------------------------
+    // Mises à jour
+    // ---------------------------------------------------------------------------
+
+    /** Nouvelle version disponible ([numero]) ou installation à confirmer ([confirmer]). */
+    fun envoyerMaj(context: Context, numero: Int?, notes: String?, confirmer: Intent?) {
+        val titre = if (confirmer != null) "Mise à jour prête : touche pour installer" else "Nouvelle version n°$numero disponible"
+        val texte = if (confirmer != null) "Android demande ta confirmation pour installer la nouvelle version."
+        else (notes?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: "Page Plus → Mises à jour pour l'installer.")
+        val action = if (confirmer != null) {
+            PendingIntent.getActivity(context, 7, confirmer, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        } else {
+            ouvrirAppli(context)
+        }
+        envoyer(
+            context,
+            ID_MAJ,
+            NotificationCompat.Builder(context, CANAL_MAJ)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(texte)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(texte))
+                .setContentIntent(action)
+                .setAutoCancel(true),
+        )
+    }
+
+    fun envoyerMajInstallee(context: Context, numero: Int) {
+        envoyer(
+            context,
+            ID_MAJ,
+            NotificationCompat.Builder(context, CANAL_MAJ)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle("Tableau de bord mis à jour")
+                .setContentText("Version n°$numero installée.")
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
+        )
+    }
+
+    // ---------------------------------------------------------------------------
     // Relève La Poste
     // ---------------------------------------------------------------------------
 
     fun envoyerProblemeReleve(context: Context, detail: String) {
-        val texte = "$detail\nOuvre l'appli : menu ⋮ → Boîte La Poste… pour vérifier (journal de la relève)."
+        val texte = "$detail\nOuvre l'appli : page Plus → Boîte La Poste pour vérifier (journal de la relève)."
         envoyer(
             context,
             ID_RELEVE,

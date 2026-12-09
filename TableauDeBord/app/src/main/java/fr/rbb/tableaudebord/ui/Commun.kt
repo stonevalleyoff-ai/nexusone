@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
@@ -49,6 +47,23 @@ fun jourLisible(iso: String?): String {
 fun heureLisible(isoDateHeure: String?): String? =
     isoDateHeure?.let { runCatching { formatHeure.format(OffsetDateTime.parse(it)) }.getOrNull() }
 
+/**
+ * Jour sous lequel montrer un événement de l'agenda : son premier jour, ou aujourd'hui s'il a commencé avant et
+ * dure encore (vacances, déplacement) ; null s'il est déjà fini.
+ */
+fun jourEvenement(e: fr.rbb.tableaudebord.net.EvenementAgenda, aujourdhui: LocalDate = LocalDate.now()): String? {
+    val debut = (e.start?.date ?: e.start?.dateHeure)?.take(10) ?: return null
+    val jour = aujourdhui.toString()
+    if (debut >= jour) return debut
+    // Fin exclusive : le lendemain du dernier jour pour un événement « journée entière », minuit pour une heure.
+    val dernier = e.end?.date?.let { runCatching { LocalDate.parse(it).minusDays(1) }.getOrNull() }
+        ?: e.end?.dateHeure?.let { d ->
+            runCatching { OffsetDateTime.parse(d).atZoneSameInstant(ZoneId.systemDefault()).minusMinutes(1).toLocalDate() }.getOrNull()
+        }
+        ?: return null
+    return if (!dernier.isBefore(aujourdhui)) jour else null
+}
+
 fun joursRestants(iso: String?): Long? =
     iso?.let { runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(it.take(10))) }.getOrNull() }
 
@@ -60,17 +75,23 @@ fun dateHeureLisible(dt: OffsetDateTime?): String {
 
 @Composable
 fun Section(titre: String, modifier: Modifier = Modifier, contenu: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(titre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
+    Column(modifier.fillMaxWidth().padding(horizontal = MargeEcran, vertical = 6.dp)) {
+        TitreSection(titre)
+        Spacer(Modifier.height(4.dp))
         contenu()
     }
 }
 
+/** Petit message quand une liste est vide. */
 @Composable
 fun CarteVide(texte: String) {
-    Card(Modifier.fillMaxWidth()) {
-        Text(texte, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+    Carte(Modifier.fillMaxWidth(), couleur = MaterialTheme.colorScheme.surfaceContainer) {
+        Text(
+            texte,
+            Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -128,4 +149,28 @@ fun partager(context: Context, f: File, titre: String) {
         .putExtra(Intent.EXTRA_SUBJECT, titre)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     lancer(context, Intent.createChooser(envoi, "Partager"), "Partage impossible")
+}
+
+/** Clés rendues uniques : une clé déjà vue reçoit un suffixe « #2 », « #3 »… */
+fun <T> clesUniques(liste: List<T>, cle: (T) -> Any): List<Any> {
+    val vues = HashMap<Any, Int>()
+    return liste.map { x ->
+        val k = cle(x)
+        val n = (vues[k] ?: 0) + 1
+        vues[k] = n
+        if (n == 1) k else "$k#$n"
+    }
+}
+
+/**
+ * Comme `items(liste, key = …)`, mais une clé en double ne fait pas planter l'écran (Compose refuse deux fois
+ * la même clé). Indispensable pour les listes lues dans les fichiers écrits par Claude.
+ */
+fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsSurs(
+    liste: List<T>,
+    cle: (T) -> Any,
+    contenu: @Composable androidx.compose.foundation.lazy.LazyItemScope.(T) -> Unit,
+) {
+    val cles = clesUniques(liste, cle)
+    items(liste.size, key = { cles[it] }) { i -> contenu(liste[i]) }
 }

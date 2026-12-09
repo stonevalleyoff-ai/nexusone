@@ -101,8 +101,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _import.value = true
         viewModelScope.launch {
             _message.value = try {
-                val n = depot.importerDepuisDrive(app.api)
-                "Excel importé : $n lignes."
+                val r = depot.importerDepuisDrive(app.api)
+                "Excel importé : ${r.mois} mois, ${r.lignes} lignes." +
+                    if (r.ignorees > 0) " ${r.ignorees} ligne(s) au type inconnu ignorée(s) (attendu : prelevement, courant ou epargne)." else ""
             } catch (e: JetonInvalide) {
                 app.auth.oublierJeton()
                 "Connexion Google expirée : touche Actualiser, puis réessaie."
@@ -227,7 +228,54 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // ---------- Bulletins de salaire (analysés par Claude) ----------
+
+    val salaires: StateFlow<fr.rbb.tableaudebord.data.EtatSalaires> = app.salaires.etat
+
+    fun salaireVu() = app.salaires.marquerVu()
+
+    fun ouvrirSalaire() {
+        _ongletDemande.value = ONGLET_SALAIRE
+    }
+
+    // ---------- Énergie (Linky × Tempo) ----------
+
+    val energie: StateFlow<fr.rbb.tableaudebord.data.EtatEnergie> = app.energie.etat
+
+    fun importerLinky(uri: Uri) {
+        viewModelScope.launch {
+            val octets = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                        .also { require(it.size < 40 * 1024 * 1024) { "fichier trop gros" } }
+                }
+            }
+            _message.value = octets.fold({ app.energie.importerFichier(it) }, { "Lecture impossible : ${it.message}" })
+        }
+    }
+
+    fun recalculerEnergie() {
+        viewModelScope.launch { app.energie.recalculer() }
+    }
+
+    fun changerTarifs(t: fr.rbb.tableaudebord.data.Tarifs) = app.energie.changerTarifs(t)
+
+    fun effacerEnergie() = app.energie.effacer()
+
+    // ---------- Résiliation assistée (depuis un prélèvement récurrent) ----------
+
+    val suivi: StateFlow<fr.rbb.tableaudebord.data.EtatSuiviVue> = app.suivi.etat
+
+    fun demanderResiliation(cible: String, organisme: String, motif: String?) {
+        app.suivi.demanderResiliation(cible, organisme, motif)
+        _message.value = "Demande enregistrée : Claude préparera la lettre en brouillon Gmail au prochain tri."
+        // Envoyée tout de suite dans demandes.json (comme depuis l'écran Suivi), pas seulement à la prochaine synchro.
+        if (app.auth.jeton != null) viewModelScope.launch { runCatching { app.suivi.synchroniser(app.api) } }
+    }
+
     companion object {
         const val ONGLET_ANALYSE = 3
+        const val ONGLET_ENERGIE = 4
+        const val ONGLET_SALAIRE = 5
     }
 }

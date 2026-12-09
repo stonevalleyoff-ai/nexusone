@@ -14,11 +14,18 @@ import fr.rbb.tableaudebord.model.Tache
 import fr.rbb.tableaudebord.net.DriveFichier
 import fr.rbb.tableaudebord.net.ErreurApi
 import fr.rbb.tableaudebord.net.GoogleApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
@@ -63,7 +70,15 @@ class Depot(private val context: Context, private val dao: TdbDao) {
 
     private val prefs = context.getSharedPreferences("tdb_prefs", Context.MODE_PRIVATE)
 
-    val vue: Flow<VueTableau> = combine(dao.syntheses(), dao.etats()) { syntheses, etats ->
+    /** Le jour courant : la vue est refaite au passage de minuit (échéances passées, « aujourd'hui »). */
+    private val jour: Flow<LocalDate> = flow {
+        while (true) {
+            emit(LocalDate.now())
+            delay(60_000)
+        }
+    }.distinctUntilChanged()
+
+    val vue: Flow<VueTableau> = combine(dao.syntheses(), dao.etats(), jour) { syntheses, etats, _ ->
         construireVue(syntheses, etats)
     }
 
@@ -78,7 +93,9 @@ class Depot(private val context: Context, private val dao: TdbDao) {
                 ?.let { e.boite to it }
         }
         val aujourdHui = LocalDate.now().toString()
-        val taches = lues.flatMap { (boite, s) -> s.taches.map { TacheVue(it, boite, parId[it.id]) } }
+        val taches = lues.flatMap { (boite, s) ->
+            s.taches.map { t -> TacheVue(t, boite, parId[t.id]?.takeUnless { etatDepasse(t, it) }) }
+        }
             .sortedWith(
                 compareBy<TacheVue> { it.terminee }
                     .thenBy { it.echeanceEffective ?: "9999" }
@@ -93,7 +110,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         val passages = lues.map { (boite, s) ->
             PassageClaude(
                 boite = boite,
-                genereLe = s.genereLe?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() },
+                genereLe = s.genereLe?.let(::lireDateHeure),
                 bilan = s.bilan?.toString(),
             )
         }.sortedBy { it.boite }
@@ -110,31 +127,49 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         val illisibles: Map<String, String> = emptyMap(),
     )
 
+    /** Appelé quand une synchronisation a enregistré une nouvelle synthèse (mise à jour du widget). */
+    var apresNouvelleSynthese: (suspend () -> Unit)? = null
+
     suspend fun synchroniser(api: GoogleApi): BilanSynchro {
         Dossiers.assurer(api) // autre personne : ses dossiers sont trouvés ou créés au premier passage
         val nouvelles = mutableListOf<String>()
         val illisibles = linkedMapOf<String, String>()
         val actuelles = dao.synthesesMaintenant().associateBy { it.boite }
+        // Une boîte en erreur ne doit bloquer ni les autres boîtes ni l'envoi de tes coches : l'erreur est
+        // gardée et relancée à la fin.
+        var erreur: Exception? = null
         for (boite in Config.BOITES) {
-            val prefixe = Config.prefixeSynthese(boite)
-            val dernier: DriveFichier = api.listerDrive(
-                "'${Config.DOSSIER_TABLEAU_DE_BORD}' in parents and name contains '$prefixe' and trashed = false",
-                "name desc",
-            ).filter { it.name.startsWith(prefixe) && it.name.endsWith(".json") }
-                .maxByOrNull { it.name } ?: continue
-            // Nom + id : un tri relancé le même jour garde le même nom mais crée un nouveau fichier.
-            val cle = dernier.name + "#" + dernier.id
-            if (actuelles[boite]?.nomFichier == cle) continue
-            val json = api.telechargerTexte(dernier.id)
-            // On vérifie que le fichier se lit avant de remplacer l'ancien ; sinon on garde l'ancien
-            // et on continue avec les autres boîtes.
-            val lecture = runCatching { JsonTdb.decodeFromString(Synthese.serializer(), json) }
-            if (lecture.isFailure) {
-                illisibles[boite] = (lecture.exceptionOrNull()?.message ?: "format inattendu").lineSequence().first().take(160)
-                continue
+            try {
+                val prefixe = Config.prefixeSynthese(boite)
+                val dernier: DriveFichier = api.listerDrive(
+                    "'${Config.DOSSIER_TABLEAU_DE_BORD}' in parents and name contains '$prefixe' and trashed = false",
+                    "name desc",
+                ).filter { it.name.startsWith(prefixe) && it.name.endsWith(".json") }
+                    // Deux fichiers du même nom (l'ancien pas encore à la corbeille) : le plus récent.
+                    .maxWithOrNull(compareBy<DriveFichier> { it.name }.thenBy { it.modifiedTime.orEmpty() }) ?: continue
+                // Nom + id + date de modification : un tri relancé le même jour garde le même nom mais crée un
+                // nouveau fichier, ou réécrit le même.
+                val cle = dernier.name + "#" + dernier.id + "#" + dernier.modifiedTime.orEmpty()
+                if (actuelles[boite]?.nomFichier == cle) continue
+                val json = api.telechargerTexte(dernier.id)
+                // On vérifie que le fichier se lit avant de remplacer l'ancien ; sinon on garde l'ancien
+                // et on continue avec les autres boîtes.
+                val lecture = runCatching { JsonTdb.decodeFromString(Synthese.serializer(), json) }
+                if (lecture.isFailure) {
+                    illisibles[boite] = (lecture.exceptionOrNull()?.message ?: "format inattendu").lineSequence().first().take(160)
+                    continue
+                }
+                dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
+                nouvelles += boite
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (erreur == null) erreur = e
             }
-            dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
-            nouvelles += boite
+        }
+        if (nouvelles.isNotEmpty()) {
+            oublierEtatsDepasses()
+            runCatching { apresNouvelleSynthese?.invoke() }
         }
         runCatching { nettoyerDepots(api) } // jamais bloquant pour la synchro
         val envoyes = if (prefs.getBoolean(CLE_RETOURS_SALES, false)) {
@@ -143,13 +178,33 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         } else {
             false
         }
+        erreur?.let { throw it }
         prefs.edit().putLong(CLE_DERNIERE_SYNCHRO, System.currentTimeMillis()).apply()
         return BilanSynchro(nouvelles, envoyes, illisibles)
+    }
+
+    private suspend fun tachesListees(): List<Tache> = dao.synthesesMaintenant().flatMap { e ->
+        runCatching { JsonTdb.decodeFromString(Synthese.serializer(), e.json).taches }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Une tâche revenue après avoir été cochée (nouveau mail dans le même fil, donc même id) : l'ancienne coche
+     * est oubliée, sinon la tâche resterait masquée ici et Claude la retirerait de nouveau au tri suivant.
+     */
+    private suspend fun oublierEtatsDepasses() {
+        val etats = dao.etatsMaintenant().associateBy { it.id }
+        val depasses = tachesListees().filter { t -> etats[t.id]?.let { etatDepasse(t, it) } == true }
+        if (depasses.isEmpty()) return
+        depasses.forEach { dao.effacerEtat(it.id) }
+        marquerSale()
     }
 
     /** Dernière synthèse lue pour une boîte. */
     suspend fun syntheseDe(boite: String): Synthese? = dao.synthesesMaintenant().firstOrNull { it.boite == boite }
         ?.let { runCatching { JsonTdb.decodeFromString(Synthese.serializer(), it.json) }.getOrNull() }
+
+    /** Quand la synthèse de chaque boîte a été reçue par l'appli. */
+    suspend fun synthesesRecuesLe(): Map<String, Long> = dao.synthesesMaintenant().associate { it.boite to it.recueLe }
 
     /** Fichier de synthèse actuellement chargé pour chaque boîte. */
     suspend fun fichiersSyntheses(): Map<String, String> = dao.synthesesMaintenant().associate { it.boite to it.nomFichier }
@@ -157,38 +212,38 @@ class Depot(private val context: Context, private val dao: TdbDao) {
     val derniereSynchro: Long get() = prefs.getLong(CLE_DERNIERE_SYNCHRO, 0L)
     val retoursEnAttente: Boolean get() = prefs.getBoolean(CLE_RETOURS_SALES, false)
 
-    private suspend fun envoyerRetours(api: GoogleApi) {
-        val limite = System.currentTimeMillis() - TRENTE_JOURS_MS
-        dao.purgerEtats(limite)
-        dao.purgerQuestions(limite)
-        val retours = Retours(
-            majLe = OffsetDateTime.now().toString(),
-            taches = dao.etatsDepuis(limite).map {
-                RetourTache(it.id, it.statut, it.nouvelleEcheance, it.note, iso(it.le))
-            },
-            questions = dao.questionsDepuis(limite).map { Question(it.id, it.boite, it.texte, iso(it.le)) },
-        )
-        val contenu = JsonTdb.encodeToString(Retours.serializer(), retours)
+    private val verrouRetours = Mutex()
 
-        var id = prefs.getString(CLE_RETOURS_ID, null)
-            ?: api.listerDrive(
-                "'${Config.DOSSIER_TABLEAU_DE_BORD}' in parents and name = '${Config.FICHIER_RETOURS}' and trashed = false",
-            ).firstOrNull()?.id
-        val majOk = id != null && try {
-            api.majJson(id, contenu)
-            true
-        } catch (e: ErreurApi) {
-            // 403/404 : fichier supprimé ou créé par quelqu'un d'autre que l'appli.
-            if (e.code == 403 || e.code == 404) false else throw e
+    private suspend fun envoyerRetours(api: GoogleApi) = verrouRetours.withLock {
+        // Le drapeau est baissé AVANT de lire la base : une coche faite pendant l'envoi le relève, et part
+        // à la synchronisation suivante au lieu d'être oubliée.
+        prefs.edit().putBoolean(CLE_RETOURS_SALES, false).commit()
+        try {
+            val limite = System.currentTimeMillis() - TRENTE_JOURS_MS
+            // Une coche de plus de 30 jours n'est oubliée que si Claude a retiré la tâche : tant qu'elle est
+            // listée, l'oublier la ferait réapparaître « à faire ».
+            val listees = tachesListees().map { it.id }.toSet()
+            dao.etatsMaintenant().filter { it.le < limite && it.id !in listees }.forEach { dao.effacerEtat(it.id) }
+            dao.purgerQuestions(limite)
+            val retours = Retours(
+                majLe = OffsetDateTime.now().toString(),
+                taches = dao.etatsMaintenant().map {
+                    RetourTache(it.id, it.statut, it.nouvelleEcheance, it.note, iso(it.le))
+                },
+                questions = dao.questionsDepuis(limite).map { Question(it.id, it.boite, it.texte, iso(it.le)) },
+            )
+            val contenu = JsonTdb.encodeToString(Retours.serializer(), retours)
+
+            val id = ecrireJsonAppli(
+                api, Config.DOSSIER_TABLEAU_DE_BORD, Config.FICHIER_RETOURS, prefs.getString(CLE_RETOURS_ID, null), contenu,
+            )
+            prefs.edit().putString(CLE_RETOURS_ID, id).apply()
+        } catch (e: Throwable) {
+            marquerSale()
+            throw e
         }
-        if (!majOk) {
-            id = api.creerJson(Config.DOSSIER_TABLEAU_DE_BORD, Config.FICHIER_RETOURS, contenu)
-        }
-        prefs.edit()
-            .putString(CLE_RETOURS_ID, id)
-            .putBoolean(CLE_RETOURS_SALES, false)
-            .apply()
     }
+
 
     // ---------- Dépôts « À trier » ----------
 
@@ -270,10 +325,7 @@ class Depot(private val context: Context, private val dao: TdbDao) {
 
     // ---------- Documents ----------
 
-    fun fichierCache(f: DriveFichier): File {
-        val nomPropre = f.name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(80)
-        return File(File(context.cacheDir, "docs"), "${f.id}_$nomPropre")
-    }
+    fun fichierCache(f: DriveFichier): File = File(File(context.cacheDir, "docs"), "${f.id}_${nomCourt(f.name)}")
 
     suspend fun ouvrirDocument(api: GoogleApi, f: DriveFichier): File {
         val cible = fichierCache(f)
@@ -285,6 +337,35 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         OffsetDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault()).toString()
 
     companion object {
+        /**
+         * Coche « fait » ou « ignoré » posée avant le mail qui a fait revenir la tâche : elle ne vaut plus.
+         * (Claude garde le même id pour un même fil de mails.)
+         */
+        internal fun etatDepasse(t: Tache, e: EtatTacheEntite, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+            if (e.statut != "fait" && e.statut != "ignore") return false
+            val date = t.source?.date ?: return false
+            runCatching { OffsetDateTime.parse(date).toInstant() }.getOrNull()?.let { return it.toEpochMilli() > e.le }
+            val jourMail = runCatching { LocalDate.parse(date.take(10)) }.getOrNull() ?: return false
+            return jourMail.isAfter(Instant.ofEpochMilli(e.le).atZone(zone).toLocalDate())
+        }
+
+        /**
+         * Nom de fichier sûr et court pour le cache, extension gardée : sans elle, « Partager » et « Ouvrir avec »
+         * ne savent plus de quel type de fichier il s'agit.
+         */
+        internal fun nomCourt(nom: String, max: Int = 80): String {
+            val propre = nom.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            if (propre.length <= max) return propre
+            val ext = propre.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 8 && '.' in propre }
+            return if (ext == null) propre.take(max) else propre.dropLast(ext.length + 1).take(max - ext.length - 1) + "." + ext
+        }
+
+        /** « genere_le » avec ou sans fuseau (sans fuseau : heure du téléphone). */
+        internal fun lireDateHeure(texte: String, zone: ZoneId = ZoneId.systemDefault()): OffsetDateTime? =
+            runCatching { OffsetDateTime.parse(texte) }.getOrNull()
+                ?: runCatching { LocalDateTime.parse(texte).atZone(zone).toOffsetDateTime() }.getOrNull()
+                ?: runCatching { Instant.parse(texte).atZone(zone).toOffsetDateTime() }.getOrNull()
+
         private const val CLE_RETOURS_ID = "retours_id"
         private const val CLE_RETOURS_SALES = "retours_sales"
         private const val CLE_DERNIERE_SYNCHRO = "derniere_synchro"

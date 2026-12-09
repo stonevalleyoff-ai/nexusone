@@ -78,13 +78,13 @@ class Reveil : BroadcastReceiver() {
                 val fin = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
                     try {
-                        withTimeout(40_000) { Travaux.resume(app) }
-                    } catch (e: Exception) {
-                        WorkManager.getInstance(app).enqueueUniqueWork(
-                            "resume_secours",
-                            ExistingWorkPolicy.KEEP,
-                            OneTimeWorkRequestBuilder<ResumeDuMatin>().build(),
-                        )
+                        val fait = try {
+                            withTimeout(40_000) { Travaux.resume(app) }
+                        } catch (e: Exception) {
+                            false
+                        }
+                        // Pas le temps, ou pas de réseau : le travail de secours attend la connexion et réessaie.
+                        if (!fait) Travaux.planifierSecours(app)
                     } finally {
                         fin.finish()
                     }
@@ -113,9 +113,14 @@ class Reveil : BroadcastReceiver() {
 }
 
 /**
- * Redémarrage du téléphone ou mise à jour de l'appli : les alarmes sont perdues. Le simple démarrage
- * de l'appli (TdbApp.onCreate) les reprogramme ; ce récepteur sert à la réveiller.
+ * Redémarrage du téléphone ou mise à jour de l'appli : les alarmes sont perdues, et le simple démarrage
+ * de l'appli (TdbApp.onCreate) les reprogramme. Changement d'heure ou de fuseau alors que l'appli tourne
+ * déjà : onCreate ne repasse pas, on les recale ici sur la nouvelle heure locale.
  */
 class Demarrage : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Unit
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            (context.applicationContext as? TdbApp)?.reprogrammer()
+        }
+    }
 }

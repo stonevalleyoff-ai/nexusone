@@ -9,6 +9,8 @@ import fr.rbb.tableaudebord.net.GoogleApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -246,21 +248,20 @@ class DepotAnalyse(context: Context, private val coffre: Coffre) {
         _etat.value = _etat.value.copy(statuts = statuts)
     }
 
-    private suspend fun envoyerStatuts(api: GoogleApi, dossier: String) {
-        if (!prefs.getBoolean(CLE_SALE, false)) return
-        val contenu = prefs.getString(CLE_STATUTS, null) ?: return
-        val id = prefs.getString(CLE_ID_ETAT, null)
-        try {
-            if (id != null) api.majJson(id, contenu) else creerEtat(api, dossier, contenu)
-        } catch (e: ErreurApi) {
-            if (e.code != 404) throw e
-            creerEtat(api, dossier, contenu) // supprimé à la main
-        }
-        prefs.edit().putBoolean(CLE_SALE, false).apply()
-    }
+    private val verrouEnvoi = Mutex()
 
-    private suspend fun creerEtat(api: GoogleApi, dossier: String, contenu: String) {
-        prefs.edit().putString(CLE_ID_ETAT, api.creerJson(dossier, FICHIER_ETAT, contenu)).apply()
+    private suspend fun envoyerStatuts(api: GoogleApi, dossier: String) = verrouEnvoi.withLock {
+        if (!prefs.getBoolean(CLE_SALE, false)) return@withLock
+        // Drapeau baissé avant la lecture : une alerte lue pendant l'envoi le relève et part au suivant.
+        prefs.edit().putBoolean(CLE_SALE, false).commit()
+        try {
+            val contenu = prefs.getString(CLE_STATUTS, null) ?: return@withLock
+            val id = ecrireJsonAppli(api, dossier, FICHIER_ETAT, prefs.getString(CLE_ID_ETAT, null), contenu)
+            prefs.edit().putString(CLE_ID_ETAT, id).apply()
+        } catch (e: Throwable) {
+            prefs.edit().putBoolean(CLE_SALE, true).apply()
+            throw e
+        }
     }
 
     // ---------- Import des relevés ----------
@@ -373,7 +374,7 @@ object Releves {
         Regex("(20\\d\\d)[-_. ]?(0[1-9]|1[0-2])(?!\\d)").find(s)?.let { return "${it.groupValues[1]}-${it.groupValues[2]}" }
         Regex("(?<!\\d)(0[1-9]|1[0-2])[-_. ](20\\d\\d)").find(s)?.let { return "${it.groupValues[2]}-${it.groupValues[1]}" }
         MOIS.forEachIndexed { i, m ->
-            Regex("$m[-_. ]?(20\\d\\d)").find(s)?.let { return "${it.groupValues[1]}-" + "%02d".format(i + 1) }
+            Regex("$m[-_. ]?(20\\d\\d)").find(s)?.let { return "${it.groupValues[1]}-" + String.format(java.util.Locale.ROOT, "%02d", i + 1) }
         }
         return YearMonth.from(aujourdhui).minusMonths(1).toString()
     }

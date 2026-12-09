@@ -5,6 +5,16 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Mise à jour automatique depuis les versions publiées sur GitHub. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Réveil parlant : alarme à l'heure exacte, sonnerie et voix au premier plan, écran allumé. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".TdbApp"
@@ -37,29 +47,6 @@
             </intent-filter>
         </activity>
 
-        <!-- « Partager → Importer un relevé » : relevé bancaire envoyé dans Drive pour l'analyse de Claude. -->
-        <activity-alias
-            android:name=".ui.ImporterReleve"
-            android:exported="true"
-            android:label="Importer un relevé"
-            android:targetActivity=".ui.MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/csv" />
-                <data android:mimeType="text/comma-separated-values" />
-                <data android:mimeType="text/plain" />
-                <data android:mimeType="application/pdf" />
-                <data android:mimeType="application/vnd.ms-excel" />
-                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
-                <data android:mimeType="application/x-ofx" />
-                <data android:mimeType="application/vnd.intu.qfx" />
-                <data android:mimeType="application/x-qif" />
-                <data android:mimeType="application/octet-stream" />
-            </intent-filter>
-        </activity-alias>
-
         <receiver
             android:name=".widget.TdbWidgetReceiver"
             android:exported="true"
@@ -86,6 +73,35 @@
             android:name=".notif.Reveil"
             android:exported="false" />
 
+        <!-- Réveil parlant : alarme, service qui sonne et lit le récap, écran par-dessus le verrouillage. -->
+        <receiver
+            android:name=".reveil.SonnerieReveil"
+            android:exported="false" />
+
+        <service
+            android:name=".reveil.ServiceReveil"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <activity
+            android:name=".reveil.ActiviteReveil"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true" />
+
+        <!-- Tâches planifiées de l'appli (heure du prochain programme). -->
+        <receiver
+            android:name=".notif.PassageProgrammes"
+            android:exported="false" />
+
+        <!-- Résultat de l'installation d'une mise à jour. -->
+        <receiver
+            android:name=".maj.ResultatInstallation"
+            android:exported="false" />
+
         <!-- Après un redémarrage ou une mise à jour : relance l'appli pour reprogrammer les alarmes. -->
         <receiver
             android:name=".notif.Demarrage"
@@ -93,6 +109,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

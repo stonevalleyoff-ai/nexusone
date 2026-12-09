@@ -11,3 +11,6 @@
 keystore.properties
 *.jks
 *.keystore
+
+# Captures d'écran générées par le banc (./gradlew recordPaparazziRomainDebug -Pcaptures)
+/app/src/test/snapshots/

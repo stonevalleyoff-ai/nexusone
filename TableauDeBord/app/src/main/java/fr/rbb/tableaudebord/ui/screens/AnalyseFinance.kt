@@ -1,5 +1,8 @@
 package fr.rbb.tableaudebord.ui.screens
 
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.theme.Sens
+import fr.rbb.tableaudebord.ui.itemsSurs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -18,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,8 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -69,7 +69,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 private val euro = NumberFormat.getCurrencyInstance(Locale.FRANCE)
-private val VertBaisse = Color(0xFF2E7D32)
+private val VertBaisse: Color
+    @Composable @androidx.compose.runtime.ReadOnlyComposable get() = Sens.positif
 private fun e(v: Double?) = v?.let { euro.format(it) } ?: "—"
 private fun moisLisible(m: String) = runCatching {
     YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)).replaceFirstChar { it.uppercase() }
@@ -101,22 +102,24 @@ fun VueAnalyse(
     importer: (List<android.net.Uri>) -> Unit,
     marquer: (AlerteFinance, String?) -> Unit,
     toutVu: () -> Unit,
+    resilier: (Recurrent) -> Unit = {},
+    demandee: (Recurrent) -> Boolean = { false },
 ) {
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importer(it) }
     val a = etat.analyse
     var moisChoisi by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             FilledTonalButton(onClick = { choisir.launch(Releves.TYPES_SELECTEUR) }, enabled = !envoi, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.UploadFile, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (envoi) "Envoi des relevés…" else "Importer un relevé")
+                Text(if (envoi) "Envoi…" else "Déposer des relevés ou documents")
             }
             if (envoi) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             Text(
-                "N'importe quelle banque : CSV, PDF, Excel, OFX ou QIF. Aussi depuis une autre appli : Partager → « Importer un relevé ». " +
-                    "Claude les analyse au tri du matin (ou après Actualiser).",
+                "Même dépôt que dans Documents (et Partager → « Déposer pour Claude ») : n'importe quelle banque, CSV, PDF, Excel, OFX ou QIF. " +
+                    "Claude reconnaît les relevés, les range dans Finance/Relevés et les analyse au prochain tri (ou après Actualiser).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -135,7 +138,7 @@ fun VueAnalyse(
         }
 
         if (a == null) {
-            item { CarteVide("Pas encore d'analyse. Importe un relevé : Claude l'analysera au prochain tri.") }
+            item { CarteVide("Pas encore d'analyse. Dépose un relevé (bouton Déposer, ou Partager → Tableau de bord) : Claude le range et l'analyse au prochain tri.") }
             return@LazyColumn
         }
 
@@ -167,15 +170,15 @@ fun VueAnalyse(
                     TextButton(onClick = toutVu) { Text("Tout marquer vu") }
                 }
             }
-            items(nonLues, key = { "a" + it.cle }) { al -> CarteAlerte(al, null, marquer) }
+            itemsSurs(nonLues, cle = { "a" + it.cle }) { al -> CarteAlerte(al, null, marquer) }
         }
 
         // Conseils
         if (a.conseils.isNotEmpty()) {
             item { TitreSection("Conseils") }
-            items(a.conseils, key = { "c" + (it.id ?: it.titre) }) { c ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
+            itemsSurs(a.conseils, cle = { "c" + (it.id ?: it.titre) }) { c ->
+                Carte(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
                         Text("💡 " + c.titre, fontWeight = FontWeight.Medium)
                         c.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }
                         c.economieEstimee?.takeIf { it > 0 }?.let {
@@ -193,9 +196,16 @@ fun VueAnalyse(
 
         // Prélèvements récurrents
         if (a.recurrents.isNotEmpty()) {
-            item { TitreSection("Prélèvements récurrents (${a.recurrents.size})") }
+            item {
+                TitreSection("Prélèvements récurrents (${a.recurrents.size})")
+                Text(
+                    "Touche un prélèvement pour faire préparer sa lettre de résiliation par Claude.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             val tries = a.recurrents.sortedWith(compareByDescending<Recurrent> { (it.variation ?: 0.0) > 0.005 }.thenByDescending { it.montantActuel ?: 0.0 })
-            items(tries, key = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r) }
+            itemsSurs(tries, cle = { "r" + it.libelle + it.banque.orEmpty() }) { r -> LigneRecurrent(r, demandee(r)) { resilier(r) } }
         }
 
         // Synthèse mensuelle
@@ -206,7 +216,7 @@ fun VueAnalyse(
             if (liste.size > 1) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(liste, key = { it.mois }) { s ->
+                        itemsSurs(liste, cle = { it.mois }) { s ->
                             FilterChip(selected = s.mois == choisi.mois, onClick = { moisChoisi = s.mois }, label = { Text(moisLisible(s.mois)) })
                         }
                     }
@@ -219,24 +229,29 @@ fun VueAnalyse(
         val traitees = a.alertes.filter { etat.statut(it) != null }.sortedByDescending { it.date.orEmpty() }
         if (traitees.isNotEmpty()) {
             item { TitreSection("Historique des alertes") }
-            items(traitees, key = { "h" + it.cle }) { al -> CarteAlerte(al, etat.statut(al), marquer) }
+            itemsSurs(traitees, cle = { "h" + it.cle }) { al -> CarteAlerte(al, etat.statut(al), marquer) }
         }
     }
 }
 
 @Composable
 private fun TitreSection(t: String, modifier: Modifier = Modifier) {
-    Text(t, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = modifier.padding(top = 8.dp))
+    fr.rbb.tableaudebord.ui.TitreSection(t, modifier.padding(top = 4.dp))
 }
 
 @Composable
 private fun CarteAlerte(a: AlerteFinance, statut: String?, marquer: (AlerteFinance, String?) -> Unit) {
     val lue = statut != null
-    Card(
+    Carte(
         Modifier.fillMaxWidth(),
-        colors = if (lue) CardDefaults.cardColors() else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        // Hausse ou débit inattendu : rouge. Nouveau prélèvement, relevé illisible : simple point d'attention.
+        couleur = when {
+            lue -> Color.Unspecified
+            a.type == "hausse" || a.type == "inattendu" -> MaterialTheme.colorScheme.errorContainer
+            else -> Sens.fondAttention
+        },
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(iconeAlerte(a.type) + " " + a.libelle, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                 a.montant?.let { Text(e(it), fontWeight = FontWeight.SemiBold) }
@@ -261,9 +276,17 @@ private fun CarteAlerte(a: AlerteFinance, statut: String?, marquer: (AlerteFinan
 }
 
 @Composable
-private fun LigneRecurrent(r: Recurrent) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun LigneRecurrent(r: Recurrent, demandee: Boolean, resilier: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Carte(Modifier.fillMaxWidth(), onClick = { menu = true }) {
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(if (demandee) "Lettre de résiliation déjà demandée" else "Préparer la résiliation…") },
+                enabled = !demandee,
+                onClick = { menu = false; resilier() },
+            )
+        }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(r.libelle, fontWeight = FontWeight.Medium)
                 Text(
@@ -303,7 +326,7 @@ private fun MiniCourbe(points: List<Double>, modifier: Modifier) {
 
 @Composable
 private fun CarteSynthese(s: SyntheseMois) {
-    Card(Modifier.fillMaxWidth()) {
+    Carte(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(moisLisible(s.mois), fontWeight = FontWeight.SemiBold)
             s.totalRevenus?.let { LigneMontant("Revenus", it) }
@@ -367,7 +390,7 @@ fun DialogueImportReleves(
                     )
                 }
                 releves.forEach { r ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Carte(couleur = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${r.nomOrigine} · ${r.format}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
@@ -399,3 +422,4 @@ fun DialogueImportReleves(
         dismissButton = { if (releves.isNotEmpty()) TextButton(onClick = annuler) { Text("Annuler") } },
     )
 }
+

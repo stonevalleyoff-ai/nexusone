@@ -2,8 +2,8 @@
 
 Appli Android personnelle qui affiche ce que Claude tire chaque matin de tes boîtes mail : tâches, échéances, documents et conseils.
 
-- Les données viennent du dossier Google Drive « Tableau de bord », écrit par les tris planifiés de Claude (Gmail à 6h42, laposte.net à 6h40).
-- L'appli ne lit jamais tes mails. Elle demande seulement : lecture de Drive, écriture de ses propres fichiers dans Drive (retours.json), lecture de l'agenda.
+- Les données viennent du dossier Google Drive « Tableau de bord », écrit par Claude : l'appli lance elle-même ses tâches (tri du matin, archivage, analyses) aux heures choisies (voir « Tâches planifiées dans l'appli »).
+- L'appli ne lit pas tes mails Gmail : c'est Claude qui les trie. Seule la boîte laposte.net, si tu la configures, est relevée par le téléphone (voir plus bas). Côté Google, l'appli demande : lecture de Drive, écriture de ses propres fichiers dans Drive (retours, demandes, dépôts, corrections), lecture de l'agenda.
 - Tout reste sur le téléphone, dans une base chiffrée (SQLCipher) dont la clé est dans le coffre Android. Verrou par empreinte ou code. Pas de serveur, pas de statistiques.
 
 ## Mise en route (une seule fois, environ 30 minutes)
@@ -36,23 +36,10 @@ Copie la ligne `SHA1: AA:BB:...`.
 
 En mode Test, Google peut redemander ton accord environ une fois par semaine : l'appli affiche alors l'écran de connexion Google, il suffit de valider.
 
-### 3. Dépôt GitHub privé
+### 3. Dépôt GitHub
 
-1. Crée un dépôt **privé** `tableau-de-bord` sur GitHub.
-2. Envoie-y ce dossier (avec GitHub Desktop, ou en ligne de commande) :
-
-```powershell
-cd <dossier TableauDeBord>
-git init
-git add .
-git commit -m "Première version"
-git branch -M main
-git remote add origin https://github.com/<ton-compte>/tableau-de-bord.git
-git push -u origin main
-```
-
-Le fichier `tdb.jks` n'est jamais envoyé (il est dans `.gitignore`).
-
+1. Le code vit dans le sous-dossier `TableauDeBord/` du dépôt `nexusone`. Ce dépôt est **public** : jamais de mot de passe, de jeton ni de donnée personnelle dans le code ou les tests (exemples inventés seulement).
+2. Le fichier `tdb.jks` n'est jamais envoyé (il est dans `.gitignore`).
 3. Dans le dépôt : **Settings → Secrets and variables → Actions → New repository secret**, crée 4 secrets :
 
 | Secret | Valeur |
@@ -70,8 +57,8 @@ Le fichier `tdb.jks` n'est jamais envoyé (il est dans `.gitignore`).
 
 ### 4. Compiler et installer
 
-- Onglet **Actions** du dépôt → **Build APK** → **Run workflow** (ou tout simplement un nouveau `git push`).
-- Quand c'est vert, ouvre le run, télécharge l'artefact `TableauDeBord-N`, décompresse-le et envoie l'APK sur ton téléphone.
+- Onglet **Actions** du dépôt → **Build APK Tableau de bord** → **Run workflow** (ou tout simplement un nouveau `git push`).
+- Quand c'est vert, télécharge `app-romain-release.apk` dans la dernière Release `tdb-N` (lien direct dans « Mise à jour automatique » plus bas) ; l'artefact `TableauDeBord-N` du run contient les mêmes APK.
 - Ouvre l'APK sur le téléphone et autorise l'installation depuis cette source.
 
 Au premier lancement : empreinte, puis écran Google pour autoriser Drive et l'agenda.
@@ -87,28 +74,36 @@ keyAlias=tdb
 keyPassword=...
 ```
 
-## Maison : NEXUS et Home Assistant (onglet Maison)
+### Voir les écrans sans téléphone
 
-L'appli est aussi l'appli téléphone de **NEXUS**, l'assistant qui tourne sur le PC de la maison (dossier `nexus/` de ce dépôt). Rien ne change pour Drive et les tris de Claude : l'onglet **Maison** s'ajoute, et ne parle qu'à NEXUS, sur le réseau de la maison ou par son tunnel privé. Aucun cloud.
+```
+./gradlew recordPaparazziRomainDebug -Pcaptures
+```
+
+Dessine chaque écran, en clair et en sombre, avec des données inventées (`app/src/captures/`), dans `app/src/test/snapshots/images/` (dossier non versionné). Sans `-Pcaptures`, rien de tout cela n'entre dans la compilation de l'appli.
+
+## Maison : NEXUS et Home Assistant (page Plus → Maison)
+
+L'appli est aussi l'appli téléphone de **NEXUS**, l'assistant qui tourne sur le PC de la maison (dossier `nexus/` de ce dépôt). Rien ne change pour Drive et les tris de Claude : la page **Maison** s'ajoute, et ne parle qu'à NEXUS, sur le réseau de la maison ou par son tunnel privé. Aucun cloud.
 
 **Appairer, une fois :**
 
 1. Sur le PC : `nexus serveur lancer --reseau` (ou le service), puis `nexus serveur appairer`. Il affiche un code (valable 10 minutes) et l'**empreinte de l'autorité de la maison**.
-2. Dans l'appli, onglet Maison : l'adresse du PC (ex. `192.168.1.20` ; le port 8765 est pris par défaut), **Continuer**.
+2. Dans l'appli, page Plus → Maison : l'adresse du PC (ex. `192.168.1.20` ; le port 8765 est pris par défaut), **Continuer**.
 3. L'appli affiche l'empreinte qu'elle a reçue : elle doit être **exactement** celle du PC. Si elle diffère, quelqu'un s'interpose : annuler.
 4. Le code du PC, puis **appairer**.
 
-Ensuite l'appli ne fait confiance qu'à cette autorité pour parler à NEXUS (pas aux autorités publiques), et sa clé d'appareil est chiffrée dans le coffre du téléphone. **Oublier NEXUS** en bas de l'onglet efface tout ; côté PC, `nexus serveur appareils` puis `nexus serveur revoquer N`.
+Ensuite l'appli ne fait confiance qu'à cette autorité pour parler à NEXUS (pas aux autorités publiques), et sa clé d'appareil est chiffrée dans le coffre du téléphone. **Oublier NEXUS** en bas de la page efface tout ; côté PC, `nexus serveur appareils` puis `nexus serveur revoquer N`.
 
-**Dans l'onglet :**
+**Dans la page :**
 
-- en haut, les **propositions de NEXUS** : quand tu lui demandes dans la discussion « éteins la lumière du salon », il propose, et attend ton **Oui, fais-le** (ou **Non**). L'onglet porte un badge tant qu'une proposition attend ;
+- en haut, les **propositions de NEXUS** : quand tu lui demandes dans la discussion « éteins la lumière du salon », il propose, et attend ton **Oui, fais-le** (ou **Non**). La ligne Maison de la page Plus porte un badge tant qu'une proposition attend ;
 - le résumé de la maison : températures, ce qui est resté allumé ou ouvert, piles à changer, appareils injoignables ;
 - les appareils par type : une bascule pour allumer ou éteindre, ouvrir ou fermer ; **−** et **+** pour la consigne d'un chauffage (de 7 à 25 °C, par demi-degré). Un appui est ta décision : NEXUS l'exécute tout de suite ;
 - un cadenas sur les serrures, alarmes, portails et portes de garage : jamais commandés depuis NEXUS ;
 - **Choisir ce que NEXUS peut commander…** : une case par appareil. Cochée, NEXUS peut le commander quand tu le lui demandes dans la discussion (après ton accord, par défaut).
 
-L'onglet se rafraîchit toutes les 20 secondes tant qu'il est affiché, et plus du tout ensuite.
+La page se rafraîchit toutes les 20 secondes tant qu'elle est affichée, et plus du tout ensuite.
 
 Code : `nexus/Nexus.kt` (réponses de NEXUS, adresse, empreinte), `nexus/ClientNexus.kt` (appairage, appels, confiance limitée à l'autorité de la maison), `ui/MaisonViewModel.kt`, `ui/screens/Maison.kt`. Tests : `nexus/NexusTest.kt` (`./gradlew testRomainDebugUnitTest`).
 
@@ -122,51 +117,56 @@ Pas encore essayé sur un vrai téléphone : l'appli a été compilée et ses te
 | `synthese-laposte-AAAA-MM-JJ.json` | tri laposte.net de Claude | l'appli (le plus récent) |
 | `retours.json` | l'appli | Claude, au tri suivant |
 
-Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Les questions posées dans l'onglet Conseils y sont aussi ; Claude y répond dans les conseils du lendemain.
+Dans `retours.json`, chaque tâche a un statut : `fait`, `ignore`, `reporte` (avec `nouvelle_echeance`) ou `note`. Une question posée avec « Demander à Claude » part tout de suite au relais s'il est configuré ; sinon (ou si l'envoi échoue) elle attend dans `retours.json` et Claude y répond dans les conseils du tri suivant.
+
+## Navigation et apparence
+
+Cinq onglets en bas : **Aujourd'hui**, **Tâches**, **Agenda**, **Documents**, **Finance**. Tout le reste (suivi administratif, expéditeurs à prévenir, réveil, météo, notifications, tâches planifiées, tris et consignes de Claude, boîte La Poste, mises à jour) est rangé dans la page **Plus**, ouverte par l'icône ☰ en haut à droite : chaque ligne y affiche son état du moment (heure du réveil, prochaine tâche planifiée, version installée…). Un point rouge sur l'icône signale une mise à jour disponible.
+
+L'allure est la même sur tous les téléphones, en clair comme en sombre (l'appli suit le réglage du téléphone) : fond crème, cartes blanc chaud, vert sauge, caramel et terre cuite. Les couleurs ont toujours le même sens : rouge = en retard ou dépassement, ambre = à surveiller, vert = bonne nouvelle. Les polices Fraunces (titres) et Figtree (texte) sont libres (SIL Open Font License, textes dans `licences/`) et embarquées dans l'appli. Thème et composants communs : `ui/theme/Theme.kt` et `ui/Composants.kt`.
 
 ## Aujourd'hui (page d'accueil)
 
-Un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance) et conseils de Claude (toucher pour lire). En bas : « Demander à Claude ».
+En haut, le résumé du jour (nombre de choses à faire, tâches, rendez-vous sous 7 jours, argent de poche), puis la météo et la couleur Tempo. Ensuite un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance) et conseils de Claude (toucher pour lire). En bas : « Demander à Claude ».
 
 ## Notifications et jours Tempo
 
-Menu **⋮ → Notifications…** (l'autorisation Android est demandée au premier lancement) :
+Page **Plus → Notifications** (l'autorisation Android est demandée au premier lancement) :
 
-- **Résumé du matin**, vers 7h20, après le tri de 6h42 : tâches en retard et du jour, rendez-vous du jour, échéances de demain, couleur Tempo d'aujourd'hui et de demain, conseil de Claude (notification dépliable).
+- **Résumé du matin**, vers 7h20 (après le tri du matin) : tâches en retard et du jour, rendez-vous du jour, échéances de demain, couleur Tempo d'aujourd'hui et de demain, conseil de Claude (notification dépliable).
 - **Jours Tempo EDF**, vers 11h30, dès que la couleur du lendemain est publiée (réessai toutes les 30 min jusqu'à 20h) : jours rouges et blancs par défaut (réglable : rouges seulement, tous les jours, aucune), avec les heures pleines 6h–22h, des conseils pour décaler les gros appareils et les jours restants dans la saison.
 - **Problème de relève La Poste** (mot de passe refusé, accès IMAP coupé), une alerte par jour au plus.
 - Bouton « Envoyer une notification de test ». Chaque catégorie est aussi réglable dans les paramètres Android de l'appli.
 
 Le fil « Aujourd'hui » affiche la couleur Tempo du jour et du lendemain, les jours restants, et une ligne quand aujourd'hui ou demain est rouge ou blanc. Source : api-couleur-tempo.fr (reprend les publications officielles RTE/EDF, sans compte ni clé).
 
-## Le bouton Actualiser lance les tris de Claude
+## Le bouton Actualiser lance le tri de Claude
 
-Le bouton Actualiser synchronise, puis lance à la demande les tâches planifiées « Tri quotidien Gmail » et « Tri quotidien La Poste » (pas l'ouverture de l'appli, pour ne pas consommer le forfait à chaque fois). L'appli revérifie Drive toutes les 2 minutes et affiche la nouvelle synthèse dès qu'elle arrive.
+Le bouton Actualiser synchronise, relève la boîte La Poste si elle est configurée, puis envoie la consigne du tri au relais Claude (pas l'ouverture de l'appli, pour ne pas consommer le forfait à chaque fois). L'appli revérifie Drive toutes les 2 minutes (20 minutes au plus) et affiche la nouvelle synthèse dès qu'elle arrive.
 
-Une fois par tâche : sur https://claude.ai/code/routines, ouvrir la tâche → menu → **Modifier** → ligne **Déclencheur** → **+** → **API** → **Générer un jeton**, copier le jeton (`sk-ant-oat01-…`, affiché une seule fois), puis dans l'appli menu **⋮ → Tris de Claude…** et le coller. Le jeton est chiffré dans le coffre du téléphone, jamais dans le code.
+Une fois : sur https://claude.ai/code/routines, ouvrir la tâche « relais » → menu → **Modifier** → ligne **Déclencheur** → **+** → **API** → **Générer un jeton**, copier le jeton (`sk-ant-oat01-…`, affiché une seule fois), puis dans l'appli page **Plus → Tris de Claude**, coller l'adresse de lancement et le jeton. Le jeton est chiffré dans le coffre du téléphone, jamais dans le code.
 
-- Pas de relance d'une même tâche moins de 10 minutes après la précédente (Claude limite à 30 lancements par heure).
+- Pas de relance moins de 10 minutes après la précédente (Claude limite à 30 lancements par heure).
 - Chaque lancement consomme le forfait Claude comme un tri normal.
-- Le tri La Poste tourne sur le PC : il faut qu'il soit allumé avec Claude ouvert.
 
 ## Boîte laposte.net relayée par l'appli (IMAP)
 
 laposte.net n'a pas de redirection et le cloud de Claude ne peut pas se connecter en IMAP : c'est donc le téléphone qui relève la boîte.
 
-1. Menu **⋮ → Boîte La Poste…** : adresse et mot de passe (chiffré dans le coffre du téléphone), **Tester**, **Enregistrer**. L'accès IMAP doit être autorisé dans les paramètres de laposte.net.
-2. Chaque matin vers 6h05 (WorkManager, Android peut décaler un peu) et à chaque **Actualiser**, l'appli :
+1. Page **Plus → Boîte La Poste** : adresse et mot de passe (chiffré dans le coffre du téléphone), **Tester**, **Enregistrer**. L'accès IMAP doit être autorisé dans les paramètres de laposte.net.
+2. Chaque matin vers 6h05 (alarme Android, nouvel essai si le réseau manque), avant chaque tri lancé par l'appli et à chaque **Actualiser**, l'appli :
    - applique les consignes de la dernière `synthese-laposte-*.json` : supprime définitivement les lots traités (`relais_traites`), envoie les pièces demandées (`pieces_demandees`), range les mails (`rangements`) ;
    - relève les nouveaux mails de la boîte de réception (texte + pièces utiles) et les dépose dans Drive « Tableau de bord / Relais mails » (`laposte-mails-*.json`, `laposte-pj-*`) ;
    - au premier passage, indexe toute la boîte (`laposte-index-*.json` : expéditeur, objet, date, dossier, noms des pièces ; sans texte), une seule fois.
-3. Le tri Gmail de 6h42 traite le relais (étape 4 ter de sa consigne) et écrit `synthese-laposte-AAAA-MM-JJ.json` (tâches, échéances, documents, `expediteurs` à prévenir, consignes pour l'appli).
+3. Le tri du matin traite le relais (étapes 6 bis et 8 bis de sa consigne) et écrit `synthese-laposte-AAAA-MM-JJ.json` (tâches, échéances, documents, `expediteurs` à prévenir, consignes pour l'appli).
 
-Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont supprimés de Drive après traitement : seules les pièces jointes rangées restent. Menu **⋮ → Expéditeurs à prévenir** : la liste des organismes qui écrivent encore à l'adresse laposte.net, à cocher au fur et à mesure du changement d'adresse.
+Rien n'est jamais marqué comme lu ni supprimé dans la boîte. Les relais sont supprimés de Drive après traitement : seules les pièces jointes rangées restent. Page **Plus → Expéditeurs à prévenir** : la liste des organismes qui écrivent encore à l'adresse laposte.net, à cocher au fur et à mesure du changement d'adresse.
 
-Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testReleaseUnitTest`.
+Code : `courrier/Imap.kt` (lecture IMAP), `courrier/Relais.kt` (cycle), `courrier/Boites.kt` (réglages, Drive, relève du matin). Tests avec un faux serveur IMAP : `./gradlew testRomainDebugUnitTest`.
 
 ## Claude et l'appli
 
-Claude travaille pour l'appli par des tâches planifiées dont la consigne complète est dans la tâche elle-même (menu ⋮ → *Consignes pour Claude…* pour une autre personne : la consigne est remplie avec ses dossiers). En conversation, la skill « tableau-de-bord » téléversée dans le compte Claude permet d'ajouter une tâche, un rendez-vous ou un conseil : Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier « Tableau de bord ».
+Claude travaille pour l'appli par une seule tâche « relais », sans horaire : l'appli la lance à l'heure de chaque programme et lui envoie la consigne complète, remplie avec les dossiers Drive de la personne (page Plus → *Consignes pour Claude* : le texte du relais à coller et un aperçu du tri). En conversation, la skill « tableau-de-bord » téléversée dans le compte Claude permet d'ajouter une tâche, un rendez-vous ou un conseil : Claude écrit alors `synthese-claude-AAAA-MM-JJ.json` dans le dossier « Tableau de bord ».
 
 ## Déposer des fichiers pour Claude
 
@@ -186,18 +186,19 @@ L'onglet Finance reprend le fonctionnement de l'Excel « Finance » :
 - **Année** : totaux et moyennes, comparaison avec l'année précédente, graphique mois par mois, tableau des mois et de toutes les années.
 - **Prélèvements** : chaque prélèvement suivi dans le temps (même catégorie + même organisme), avec le prix moyen par année, la hausse en %, la courbe mois par mois et la liste des changements de prix.
 
-Les données sont dans une base chiffrée à part (`finance.db`, même clé que la base principale). L'import initial lit `finance-import.json` dans le dossier Drive « Tableau de bord » (bouton « Importer les données de l'Excel » ; « Réimporter » en bas de l'onglet Prélèvements remplace tout). Ce fichier n'est jamais mis dans le dépôt.
+Les données sont dans une base chiffrée à part (`finance.db`, même clé que la base principale). L'import initial lit `finance-import.json` dans le dossier Drive « Tableau de bord » (bouton « Importer les données de l'Excel »). « Réimporter » en bas de l'onglet Prélèvements demande confirmation puis remplace les mois présents dans le fichier ; les mois saisis seulement dans l'appli sont gardés. Ce fichier n'est jamais mis dans le dépôt.
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
 ## Analyse des relevés bancaires (Finance → Analyse)
 
-- **Import :** bouton *Importer un relevé* (onglet Finance → Analyse), ou depuis n'importe quelle appli : Partager →
-  *Importer un relevé*. Formats acceptés : CSV, PDF, Excel, OFX ou QIF, de n'importe quelle banque, plusieurs à la
-  fois, 20 Mo au plus.
-- **Dépôt dans Drive :** l'appli devine la banque et le mois d'après le nom du fichier, et on peut les corriger avant
-  l'envoi. Le relevé part tel quel dans `Tableau de bord/Finance/Relevés/banque_AAAA-MM.ext`, avec un fichier
-  `….meta.json` (banque, compte, mois, format). L'appli ne lit pas les relevés : elle les transporte.
+- **Dépôt unique :** relevés, bulletins de salaire, contrats, factures… passent tous par le même dépôt (Documents,
+  Finance, ou Partager → *Déposer pour Claude*). Claude lit chaque document, reconnaît son type et le range : relevés dans
+  `Finance/Relevés` (`banque_AAAA-MM.ext`), bulletins dans `Finance/Bulletins de salaire` (`AAAA-MM_Employeur_bulletin.ext`),
+  le reste dans `Pièces jointes Gmail/AAAA-MM`. Même règle pour les pièces jointes reçues par mail.
+- **Dépôt dans Drive :** le relevé part tel quel dans « À trier », avec la précision éventuelle ; Claude reconnaît la
+  banque et le mois et le copie dans `Tableau de bord/Finance/Relevés/banque_AAAA-MM.ext`. L'appli ne lit pas les
+  relevés : elle les transporte. (Les relevés déposés par une ancienne version ont un `….meta.json` à côté.)
 - **Analyse par Claude :** au tri du matin (étape « Relevés bancaires »), Claude lit les nouveaux relevés et écrit
   `Finance/analyse.json`. Le format est versionné par `schema_version` (1) ; il est décrit dans `data/Consignes.kt`
   et lu par `data/AnalyseFinance.kt`. Il contient :
@@ -214,11 +215,72 @@ Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'on
 - **Données bancaires :** l'analyse est gardée chiffrée sur le téléphone (Keystore). Rien ne sort du Drive de
   l'utilisateur, et l'appli n'a aucun identifiant bancaire.
 
+## Tâches planifiées dans l'appli (page Plus → Tâches planifiées)
+
+L'appli décide quand Claude travaille. Sur claude.ai, il ne reste qu'**une tâche « relais »**, sans horaire. Sa consigne est le texte de *Consignes pour Claude… → Relais à coller*. À l'heure dite, l'appli la lance par son déclencheur API et lui envoie la consigne complète du programme. Le message commence par `CONSIGNE DE L'APPLI TABLEAU DE BORD`.
+- **Modèles :**
+  - Tri de la boîte mail : Gmail, la boîte relayée si elle est configurée, dépôts, agenda, relevés, suivi, synthèse.
+  - Archivage des documents.
+  - Analyse des relevés.
+  - Suivi administratif.
+  - **Tâche personnalisée** : ta propre consigne, encadrée par l'appli. Le résultat ne peut être que des tâches, rendez-vous, conseils, documents rangés ou brouillons Gmail, écrits dans `synthese-claude-*.json`.
+- **Horaires :** jours au choix (raccourcis Tous les jours, Jours ouvrés, Week-end) et une ou plusieurs heures. Une alarme Android réveille le téléphone à l'heure du prochain programme, même verrouillé. Les programmes manqués de moins de 20 minutes sont rattrapés.
+- **Tri avec boîte relayée :** l'appli fait d'abord la relève IMAP, puis envoie le tri.
+- **« Demander à Claude »** (page Aujourd'hui) : la question part tout de suite au relais. La réponse revient en conseil « Réponse : … ».
+- **Bouton Actualiser :** il envoie aussi la consigne du tri.
+- **Écran Tâches planifiées :** « Lancer » exécute un programme tout de suite. L'écran garde l'historique des 30 derniers lancements.
+
+## Mise à jour automatique (page Plus → Mises à jour)
+
+Chaque build signé poussé sur `main` ou sur la branche de travail publie une **Release GitHub** `tdb-<n° de build>` : les deux APK, chacun avec son empreinte `.sha256`, et le message du commit en notes. Seules les 5 dernières sont gardées.
+- L'appli vérifie toutes les 6 heures et à l'ouverture (API publique de GitHub, sans jeton). Le n° de version de l'appli est le n° de build.
+- Si une version plus récente existe pour sa variante (`app-romain-release.apk` ou `app-deux-release.apk`), elle la télécharge, vérifie l'empreinte et l'installe avec l'installateur d'Android.
+- La première fois, Android demande d'autoriser « Installer des applis inconnues » pour Tableau de bord, puis de confirmer l'installation. Ensuite (Android 12 et plus), les mises à jour se font sans rien demander.
+- Le réglage « Installer automatiquement » peut être coupé : l'appli prévient alors seulement par une notification.
+- Lien direct vers la dernière version : `https://github.com/stonevalleyoff-ai/nexusone/releases/latest/download/app-romain-release.apk` (ou `app-deux-release.apk`).
+
+## Suivi administratif (page Plus → Suivi administratif)
+
+Claude tient à jour `Tableau de bord/suivi.json` : au tri du matin (mails et documents du jour), et à l'archivage du dimanche (passe complète ; la première fois, inventaire de tous les documents et de 18 mois de mails).
+- **Contrats** : échéance, préavis, date limite pour résilier avant reconduction (lois Chatel et Hamon), hausse de prix (rapprochée des relevés bancaires). Rappel un mois avant.
+- **Papiers** : carte d'identité, passeport, permis, carte grise, contrôle technique… Rappel à la date où lancer la démarche (3 mois avant pour CNI et passeport) ou 60 jours avant l'expiration.
+- **Santé** : ordonnances à renouveler (7 jours avant), remboursements de soins attendus puis signalés en retard après 21 jours sans décompte.
+- **Colis** : dernier jour de retour (3 jours avant), remboursement de retour en retard.
+- **Résiliation assistée** : depuis un contrat (Suivi) ou un prélèvement récurrent (Finance → Analyse), « Préparer la résiliation » ; au tri suivant, Claude écrit la lettre en **brouillon Gmail**, jamais envoyée.
+
+Les éléments à anticiper apparaissent dans Aujourd'hui, dans le résumé du matin et dans une notification « À anticiper » (une fois par élément). « Fait » / « Ignorer » sont envoyés à Claude via `demandes.json`. Le suivi (données de santé) est gardé chiffré sur le téléphone.
+
+## Bulletins de salaire (Finance → Salaire)
+
+Au tri, Claude relève chaque nouveau bulletin et écrit `Finance/salaires.json` (chiffré ensuite sur le téléphone). Il y met :
+- **les chiffres du bulletin :** brut, primes, cotisations, net imposable, prélèvement à la source et son taux, net à payer, heures, congés et RTT ;
+- **un commentaire** de 2 à 4 phrases par bulletin : ce qui a changé et pourquoi ;
+- **des points à vérifier :** baisse inexpliquée, taux de prélèvement, heures supplémentaires, prime absente, congés à perdre, erreur apparente ;
+- **des commentaires généraux.**
+
+L'onglet Salaire montre le bulletin du mois choisi avec la variation, le commentaire de Claude, la courbe net/brut, les points à vérifier et les cumuls par année. Un nouveau bulletin apparaît aussi dans Aujourd'hui.
+
+La première fois, l'archivage du dimanche reprend les bulletins et relevés déjà présents dans les archives et dans Gmail (24 derniers mois).
+
+## Énergie (Finance → Énergie)
+
+Import d'un export Linky (site Enedis, « Mes données » : le classeur Excel .xlsx tel quel, ou un CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
+
+## Météo (page Aujourd'hui)
+
+Touche « Ajouter la météo » sur la page Aujourd'hui et cherche ta ville (ou son code postal). La carte montre le temps actuel, les minimales et maximales, la pluie, les prochaines heures, les points à retenir (pluie à partir de telle heure, gel, vent fort, chaleur) et demain. Touche la carte pour changer de ville ou retirer la météo. Les prévisions viennent d'Open-Meteo (gratuit, sans compte, mises en cache 30 minutes) : seules les coordonnées de la ville sont envoyées. La météo du jour est aussi dans le résumé du matin et dans le réveil.
+
+## Réveil parlant (page Plus → Réveil)
+
+Heure, jours de la semaine, vitesse de la voix, durée de répétition, et des cases à cocher pour choisir ce que le réveil dit : bonjour, heure et date ; météo ; Tempo ; rendez-vous ; point de Claude ; tâches ; alertes finance ; à anticiper ; bulletin de salaire ; conseil du jour. À l'heure dite, l'appli fait sonner la sonnerie d'alarme du téléphone (volume progressif, vibration) et affiche un écran par-dessus le verrouillage : « Écouter le récap », « Répéter dans 10 min », « Arrêter ». Avec « Parler tout seul », la voix prend le relais après 30 secondes de sonnerie.
+
+Pendant la sonnerie, l'appli se synchronise (Drive, agenda, Tempo), puis lit le récap avec la synthèse vocale d'Android, sur le volume « Alarme » : date et heure, météo (ciel, températures, pluie avec l'heure, gel, vent fort, chaleur), couleur Tempo du jour et du lendemain, rendez-vous du jour, puis le paragraphe écrit par Claude au tri (`recap-AAAA-MM-JJ.json`, étape 8 ter) s'il existe pour aujourd'hui. Sinon, l'appli dit elle-même les tâches en retard, du jour et du lendemain, les alertes finance, les choses à anticiper, le nouveau bulletin de salaire et le conseil du jour. Le texte n'est pas affiché sur l'écran verrouillé. Si le tri passe après l'heure du réveil, c'est la version de l'appli qui est lue. Le bouton « Écouter le récap maintenant » sert à tester.
+
 ## Archivage hebdomadaire (Documents → Archives par thème)
 
 - **Classement :** une tâche planifiée Claude, chaque dimanche matin, classe les pièces jointes rangées par mois dans
-  `Tableau de bord/Archives/<Thème>/<Sous-thème>/`. Elle les renomme `AAAA-MM-JJ_Émetteur_Objet.ext`. Sa consigne est
-  dans *Consignes pour Claude… → Archivage*.
+  `Tableau de bord/Archives/<Thème>/<Sous-thème>/`. Elle les renomme `AAAA-MM-JJ_Émetteur_Objet.ext`. L'appli
+  l'envoie au relais selon le programme « Archivage des documents » (page Plus → Tâches planifiées).
 - **Thèmes :** ils sont dans `Archives/themes.json`, qu'on peut modifier à la main. Claude crée un nouveau thème si
   besoin.
 - **Documents incertains :** ils vont dans `Archives/À classer` et sont signalés sur la page Aujourd'hui.
@@ -240,15 +302,16 @@ qui l'installe, et seulement Gmail.
   première appli.
 - **Drive** : au premier lancement, l'appli trouve ou crée « Tableau de bord » et « Pièces jointes Gmail » à la
   racine de son Drive.
-- **Claude** : menu ⋮ → *Consignes pour Claude…* affiche la consigne du tri du matin, remplie avec ses dossiers
-  (bouton Copier). Sur claude.ai/code/routines, il faut les connecteurs Gmail, Google Drive et Google Calendar.
-  Créer une tâche quotidienne vers 6h42 et coller la consigne. Puis, dans Déclencheur → + → API, générer un jeton.
-  Dans l'appli, menu ⋮ → *Tris de Claude…* : coller l'adresse de lancement (…/routines/trig_…/fire) et le jeton.
-- Finance, Tempo, dépôt de documents et notifications fonctionnent pareil. Les menus La Poste et Expéditeurs
-  sont masqués.
+- **Claude** : page Plus → *Consignes pour Claude* affiche la consigne du tri du matin, remplie avec ses dossiers
+  (bouton Copier). Sur claude.ai/code/routines, avec les connecteurs Gmail, Google Drive et Google Calendar, créer
+  une tâche **sans horaire** et coller le texte « Relais à coller ». Puis, dans Déclencheur → + → API, générer un jeton.
+  Dans l'appli, page Plus → *Tris de Claude* : coller l'adresse de lancement (…/routines/trig_…/fire) et le jeton.
+  Les horaires se règlent ensuite page Plus → *Tâches planifiées*.
+- Finance, Tempo, dépôt de documents et notifications fonctionnent pareil. Les entrées La Poste et Expéditeurs
+  sont masquées.
 
 ## Limites de cette version
 
-- La synchronisation se fait à l'ouverture et avec le bouton Actualiser : pas de notification en arrière-plan.
+- Les tâches de Claude ne tournent que si le téléphone lance le relais : téléphone éteint ou sans réseau à l'heure dite, le programme est rattrapé s'il a moins de 20 minutes de retard, sinon il attend le suivant (ou Actualiser).
 - La boîte laposte.net est relevée par le téléphone : sans réseau le matin, ses nouveaux mails attendent la relève suivante (ou Actualiser).
-- Les documents s'ouvrent en lecture : pas de modification ni de suppression dans Drive depuis l'appli.
+- Les documents s'ouvrent en lecture : pas de modification dans Drive depuis l'appli (seuls les fichiers déposés dans « À trier » sont mis à la corbeille une fois traités).

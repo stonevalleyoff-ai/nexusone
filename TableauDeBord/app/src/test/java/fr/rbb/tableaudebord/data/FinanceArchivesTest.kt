@@ -92,6 +92,14 @@ class FinanceArchivesTest {
     }
 
     @Test
+    fun secondeCorrectionLeJourDeLaPremiere() {
+        // Claude a appliqué une première correction le 30 ; une nouvelle, faite le même jour vers ailleurs, reste à faire.
+        val journal = JournalArchives(deplacements = listOf(Deplacement("f1", vers = "Archives/Banque", le = "2026-11-30", correction = true)))
+        assertFalse(correctionAppliquee(Correction("f1", "Facture.pdf", "Archives/Énergie", le = "2026-11-30"), journal))
+        assertTrue(correctionAppliquee(Correction("f1", "Facture.pdf", "Archives/Banque/", le = "2026-11-30"), journal))
+    }
+
+    @Test
     fun consignesRempliesAvecLesDossiers() {
         val tri = Consignes.triGmail("TDB123", "PJ456")
         assertTrue(tri.contains("TDB123") && tri.contains("PJ456"))
@@ -99,5 +107,24 @@ class FinanceArchivesTest {
         assertFalse(tri.contains("\${"))
         val arch = Consignes.archivage("TDB123", "PJ456")
         assertTrue(arch.contains("archives_corrections.json") && arch.contains("PJ456"))
+    }
+
+    @Test
+    fun prelevementsEnDoubleSAdditionnentCommeLeTotal() {
+        val e = EtatFinance(
+            lignes = mapOf(
+                "2026-10" to listOf(
+                    LigneFinance(mois = "2026-10", type = TypeLigne.PRELEVEMENT, categorie = "Assurance", organisme = "Exemple", montant = 20.0),
+                    LigneFinance(mois = "2026-10", type = TypeLigne.PRELEVEMENT, categorie = "assurance ", organisme = "exemple", montant = 15.0),
+                ),
+                "2026-11" to listOf(
+                    LigneFinance(mois = "2026-11", type = TypeLigne.PRELEVEMENT, categorie = "Assurance", organisme = "Exemple", montant = 36.0),
+                ),
+            ),
+        )
+        val p = e.prelevements.single()
+        assertEquals(listOf("2026-10" to 35.0, "2026-11" to 36.0), p.points)
+        assertEquals(35.0, e.bilan("2026-10")!!.prelevement, 0.001)
+        assertEquals(listOf("2026-10", "2026-11"), e.bilansAnnee(2026).map { it.mois })
     }
 }

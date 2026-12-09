@@ -94,7 +94,7 @@ class Boites(private val context: Context, private val coffre: Coffre) {
         val avant = prefs.getString("laposte_adresse", null)
         if (avant != null && !avant.equals(adresse.trim(), ignoreCase = true)) MemoirePrefs(context, BOITE).effacer()
         prefs.edit().putString("laposte_adresse", adresse.trim()).apply()
-        if (!motDePasse.isNullOrEmpty()) coffre.ecrire(CLE_MDP, motDePasse)
+        if (!motDePasse.isNullOrBlank()) coffre.ecrire(CLE_MDP, motDePasse)
         relais = null
         planifier(context)
     }
@@ -110,7 +110,8 @@ class Boites(private val context: Context, private val coffre: Coffre) {
 
     /** Test avec le mot de passe saisi (ou celui enregistré). */
     suspend fun tester(adresse: String, motDePasse: String?): String {
-        val mdp = motDePasse?.takeIf { it.isNotEmpty() } ?: coffre.lire(CLE_MDP) ?: return "Saisis le mot de passe."
+        // Même mot de passe que celui qui sera enregistré (le coffre retire les espaces autour).
+        val mdp = motDePasse?.trim()?.takeIf { it.isNotEmpty() } ?: coffre.lire(CLE_MDP) ?: return "Saisis le mot de passe."
         return Relais(CompteMail(BOITE, adresse.trim(), Config.SERVEUR_LAPOSTE), { mdp }, MemoireTemporaire()).tester(mdp)
     }
 
@@ -179,6 +180,8 @@ class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorke
         }
         // Jeton Google sans écran : possible tant que l'accord a déjà été donné dans l'appli.
         if (app.auth.autoriser(app) !is GoogleAuth.Resultat.Ok) {
+            // Réseau pas encore revenu au réveil du téléphone : on réessaie un peu plus tard avant d'abandonner.
+            if (runAttemptCount < 3) return Result.retry()
             if (tris) app.lanceur.lancer(nom)
             return Result.success()
         }
@@ -188,7 +191,7 @@ class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorke
         val bilan = runCatching { app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true) }
         // Problème sérieux (mot de passe refusé, accès IMAP coupé) : on prévient, une fois par jour au plus.
         val msg = bilan.getOrNull().orEmpty()
-        if (app.reglagesNotifs.releve && (msg.contains("refusé") || msg.contains("désactivé"))) {
+        if (app.reglagesNotifs.releve && (msg.contains("refusé") || msg.contains("désactivé") || msg.contains("mot de passe"))) {
             val prefs = app.getSharedPreferences("tdb_relais_alerte", Context.MODE_PRIVATE)
             val jour = java.time.LocalDate.now().toString()
             if (prefs.getString("jour", null) != jour) {

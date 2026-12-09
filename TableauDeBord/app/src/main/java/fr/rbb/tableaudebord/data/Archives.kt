@@ -8,6 +8,8 @@ import fr.rbb.tableaudebord.net.GoogleApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -69,9 +71,18 @@ data class EtatArchives(
     fun enAttentePour(id: String): Correction? = enAttente.lastOrNull { it.id == id }
 }
 
-/** Une correction est faite quand le journal a, pour ce fichier, une entrée datée du jour de la correction ou après. */
+/**
+ * Une correction est faite quand le journal a, pour ce fichier, une correction datée d'après. Le même jour,
+ * il faut en plus que la destination soit la même : sinon une seconde correction faite le jour où Claude a
+ * appliqué la première serait prise pour déjà faite.
+ */
 fun correctionAppliquee(c: Correction, j: JournalArchives?): Boolean =
-    j?.deplacements.orEmpty().any { it.id == c.id && it.le >= c.le && (it.correction || it.annulation) }
+    j?.deplacements.orEmpty().any {
+        it.id == c.id && (it.correction || it.annulation) &&
+            (it.le.take(10) > c.le.take(10) || (it.le.take(10) == c.le.take(10) && memeChemin(it.vers, c.vers)))
+    }
+
+private fun memeChemin(a: String, b: String) = a.trim().trimEnd('/').equals(b.trim().trimEnd('/'), ignoreCase = true)
 
 /** Chemins de classement possibles d'après themes.json : « Archives/Thème » et « Archives/Thème/Sous-thème ». */
 fun cheminsThemes(json: String): List<String> {
@@ -170,22 +181,22 @@ class DepotArchives(context: Context) {
         _etat.value = _etat.value.copy(enAttente = liste)
     }
 
-    private suspend fun envoyer(api: GoogleApi) {
-        if (!prefs.getBoolean(CLE_SALE, false) || Config.DOSSIER_TABLEAU_DE_BORD.isEmpty()) return
-        val contenu = JsonTdb.encodeToString(Corrections.serializer(), lireCorrections())
-        val id = prefs.getString(CLE_ID_CORRECTIONS, null)
-        try {
-            if (id != null) api.majJson(id, contenu) else creer(api, contenu)
-        } catch (e: ErreurApi) {
-            if (e.code != 404) throw e
-            creer(api, contenu)
-        }
-        prefs.edit().putBoolean(CLE_SALE, false).apply()
-    }
+    private val verrouEnvoi = Mutex()
 
-    private suspend fun creer(api: GoogleApi, contenu: String) {
-        val id = api.creerJson(Config.DOSSIER_TABLEAU_DE_BORD, FICHIER_CORRECTIONS, contenu)
-        prefs.edit().putString(CLE_ID_CORRECTIONS, id).apply()
+    private suspend fun envoyer(api: GoogleApi) = verrouEnvoi.withLock {
+        if (!prefs.getBoolean(CLE_SALE, false) || Config.DOSSIER_TABLEAU_DE_BORD.isEmpty()) return@withLock
+        // Drapeau baissé avant la lecture : une correction faite pendant l'envoi le relève et part au suivant.
+        prefs.edit().putBoolean(CLE_SALE, false).commit()
+        try {
+            val contenu = JsonTdb.encodeToString(Corrections.serializer(), lireCorrections())
+            val id = ecrireJsonAppli(
+                api, Config.DOSSIER_TABLEAU_DE_BORD, FICHIER_CORRECTIONS, prefs.getString(CLE_ID_CORRECTIONS, null), contenu,
+            )
+            prefs.edit().putString(CLE_ID_CORRECTIONS, id).apply()
+        } catch (e: Throwable) {
+            prefs.edit().putBoolean(CLE_SALE, true).apply()
+            throw e
+        }
     }
 
     companion object {

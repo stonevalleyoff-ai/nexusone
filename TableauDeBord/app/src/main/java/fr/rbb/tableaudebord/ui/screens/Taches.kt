@@ -12,8 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -31,18 +30,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import fr.rbb.tableaudebord.data.TacheVue
 import fr.rbb.tableaudebord.ui.AppViewModel
-import fr.rbb.tableaudebord.ui.CarteVide
+import fr.rbb.tableaudebord.ui.Carte
+import fr.rbb.tableaudebord.ui.EtatVide
+import fr.rbb.tableaudebord.ui.MargeEcran
+import fr.rbb.tableaudebord.ui.Pilule
+import fr.rbb.tableaudebord.ui.TitreSection
+import fr.rbb.tableaudebord.ui.theme.Sens
 import fr.rbb.tableaudebord.ui.jourLisible
 import fr.rbb.tableaudebord.ui.joursRestants
-import fr.rbb.tableaudebord.ui.theme.RougeUrgent
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -59,10 +64,20 @@ fun EcranTaches(
     val fermees = taches.filter { it.terminee }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (ouvertes.isEmpty()) item { CarteVide("Aucune tâche ouverte.") }
+        if (ouvertes.isEmpty()) {
+            item {
+                EtatVide(
+                    Icons.Outlined.TaskAlt,
+                    "Tout est fait",
+                    "Les choses à faire que Claude repère dans tes mails apparaîtront ici.",
+                )
+            }
+        } else {
+            item { TitreSection(if (ouvertes.size > 1) "${ouvertes.size} tâches à faire" else "1 tâche à faire") }
+        }
         items(ouvertes) { t ->
             CarteTache(
                 t = t,
@@ -75,14 +90,26 @@ fun EcranTaches(
         }
         if (fermees.isNotEmpty()) {
             item {
-                Text(
-                    "Faites ou ignorées : Claude les retire au prochain tri",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection("Faites ou ignorées")
+                    Text(
+                        "Claude les retire au prochain tri.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
             }
             items(fermees) { t ->
-                CarteTache(t, cocher = { annuler(t.tache.id) }, reporter = {}, ignorer = {}, noter = {}, annuler = { annuler(t.tache.id) })
+                // Décocher remet la tâche à faire sans perdre son report ni sa note pour Claude.
+                val rouvrir = {
+                    when {
+                        t.etat?.nouvelleEcheance != null -> marquer(t.tache.id, "reporte", null, null)
+                        t.etat?.note != null -> marquer(t.tache.id, "note", null, null)
+                        else -> annuler(t.tache.id)
+                    }
+                }
+                CarteTache(t, cocher = rouvrir, reporter = {}, ignorer = {}, noter = {}, annuler = rouvrir)
             }
         }
     }
@@ -119,27 +146,40 @@ private fun CarteTache(
 ) {
     var menu by remember { mutableStateOf(false) }
     val restants = joursRestants(t.echeanceEffective)
-    val urgent = !t.terminee && (t.tache.priorite == "haute" || (restants != null && restants <= 3))
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = if (urgent) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer) else CardDefaults.cardColors(),
-    ) {
-        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
+    val retard = !t.terminee && restants != null && restants < 0
+    val proche = !t.terminee && restants != null && restants in 0..3
+    Carte(Modifier.fillMaxWidth(), couleur = if (t.terminee) MaterialTheme.colorScheme.surfaceContainer else Color.Unspecified) {
+        Row(Modifier.padding(start = 4.dp, end = 2.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
             Checkbox(checked = t.terminee, onCheckedChange = { cocher() })
-            Column(Modifier.weight(1f).padding(top = 10.dp)) {
+            Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     t.tache.titre,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (t.terminee) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                     textDecoration = if (t.terminee) TextDecoration.LineThrough else null,
                 )
                 t.tache.action?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                t.echeanceEffective?.let { e ->
-                    val reporte = t.etat?.statut == "reporte"
-                    Text(
-                        (if (reporte) "Reportée au " else "Avant le ") + jourLisible(e),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (restants != null && restants < 0) RougeUrgent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (!t.terminee && (t.echeanceEffective != null || t.tache.priorite == "haute")) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        t.echeanceEffective?.let { e ->
+                            val reporte = t.etat?.statut == "reporte"
+                            val texte = when {
+                                retard -> "En retard · " + jourLisible(e)
+                                reporte -> "Reportée au " + jourLisible(e)
+                                else -> "Avant " + jourLisible(e)
+                            }
+                            when {
+                                retard -> Pilule(texte, couleur = Sens.urgent, fond = Sens.fondUrgent)
+                                proche -> Pilule(texte, couleur = Sens.attention, fond = Sens.fondAttention)
+                                else -> Pilule(
+                                    texte,
+                                    couleur = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fond = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                )
+                            }
+                        }
+                        if (t.tache.priorite == "haute" && !retard) Pilule("Prioritaire", couleur = Sens.urgent, fond = Sens.fondUrgent)
+                    }
                 }
                 t.tache.source?.let { s ->
                     Text(
@@ -147,12 +187,18 @@ private fun CarteTache(
                             .joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                t.etat?.note?.let { Text("Ta note : $it", style = MaterialTheme.typography.bodySmall) }
+                t.etat?.note?.let {
+                    Text("Ta note : $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                }
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Actions") }
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (t.terminee) {
                         DropdownMenuItem(text = { Text("Remettre à faire") }, onClick = { menu = false; annuler() })
@@ -194,7 +240,7 @@ private fun DialogueReport(fermer: () -> Unit, valider: (String) -> Unit) {
 
 @Composable
 private fun DialogueNote(initiale: String, fermer: () -> Unit, valider: (String) -> Unit) {
-    var texte by remember { mutableStateOf(initiale) }
+    var texte by rememberSaveable { mutableStateOf(initiale) }
     AlertDialog(
         onDismissRequest = fermer,
         title = { Text("Note pour Claude") },

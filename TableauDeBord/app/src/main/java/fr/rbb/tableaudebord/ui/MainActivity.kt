@@ -19,13 +19,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.ForwardToInbox
+import androidx.compose.material.icons.outlined.MarkunreadMailbox
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -73,17 +86,49 @@ import fr.rbb.tableaudebord.ui.screens.EcranPdf
 import fr.rbb.tableaudebord.ui.screens.EcranTaches
 import fr.rbb.tableaudebord.ui.theme.TdbTheme
 
-private enum class Onglet(val route: String, val titre: String, val icone: ImageVector) {
-    Accueil("accueil", "Aujourd'hui", Icons.Outlined.Today),
-    Taches("taches", "Tâches", Icons.Outlined.Checklist),
-    Agenda("agenda", "Agenda", Icons.Outlined.CalendarMonth),
-    Documents("documents", "Documents", Icons.Outlined.Folder),
-    Finance("finance", "Finance", Icons.Outlined.Savings),
-    Maison("maison", "Maison", Icons.Outlined.Home),
+internal enum class Onglet(val route: String, val titre: String, val icone: ImageVector, val iconeActive: ImageVector) {
+    Accueil("accueil", "Aujourd'hui", Icons.Outlined.Today, Icons.Filled.Today),
+    Taches("taches", "Tâches", Icons.Outlined.Checklist, Icons.Filled.Checklist),
+    Agenda("agenda", "Agenda", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
+    Documents("documents", "Documents", Icons.Outlined.Folder, Icons.Filled.Folder),
+    Finance("finance", "Finance", Icons.Outlined.Savings, Icons.Filled.Savings),
 }
 
-/** Page des actualités, ouverte depuis le fil (pas d'onglet à elle). */
+/** Pages sans onglet, ouvertes depuis la page « Plus » ou le fil. */
 private const val ROUTE_EXPEDITEURS = "expediteurs"
+private const val ROUTE_SUIVI = "suivi"
+private const val ROUTE_PROGRAMMES = "programmes"
+private const val ROUTE_PLUS = "plus"
+private const val ROUTE_MAISON = "maison"
+
+private val TITRES_SOUS_PAGES = mapOf(
+    ROUTE_EXPEDITEURS to "Expéditeurs à prévenir",
+    ROUTE_SUIVI to "Suivi administratif",
+    ROUTE_PROGRAMMES to "Tâches planifiées",
+    ROUTE_PLUS to "Plus",
+    ROUTE_MAISON to "Maison",
+)
+
+private val formatDateDuJour = java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)
+
+private fun salutation(heure: Int = java.time.LocalTime.now().hour) = when (heure) {
+    in 5..11 -> "Bonjour"
+    in 12..17 -> "Bon après-midi"
+    else -> "Bonsoir"
+}
+
+/** « 7h00 · du lundi au vendredi », ou « Désactivé ». */
+private fun resumeReveil(c: fr.rbb.tableaudebord.reveil.ConfigReveil): String {
+    if (!c.actif || c.jours.isEmpty()) return "Désactivé · il sonne puis te lit le récap du jour"
+    val noms = listOf("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
+    val jours = when (c.jours) {
+        setOf(1, 2, 3, 4, 5, 6, 7) -> "tous les jours"
+        setOf(1, 2, 3, 4, 5) -> "du lundi au vendredi"
+        setOf(6, 7) -> "le week-end"
+        else -> c.jours.sorted().joinToString(" ") { noms[it - 1] }
+    }
+    return "${c.heure.hour}h" + "%02d".format(c.heure.minute) + " · " + jours
+}
 
 class MainActivity : FragmentActivity() {
 
@@ -101,14 +146,20 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) recevoirPartage(intent)
-        // Rotation de l'écran : on ne redemande pas l'empreinte.
-        deverrouille = savedInstanceState?.getBoolean("deverrouille") ?: false
+        // Rotation de l'écran : on ne redemande pas l'empreinte. Mais si Android a tué l'appli pendant qu'elle était
+        // en arrière-plan, l'état restauré est horodaté : au-delà du délai du verrou, l'empreinte est redemandée.
+        val vuA = savedInstanceState?.getLong("vuA") ?: 0L
+        val ecart = SystemClock.elapsedRealtime() - vuA
+        deverrouille = savedInstanceState?.getBoolean("deverrouille") == true && vuA > 0 && ecart in 0..Config.VERROU_APRES_MS
         premiereSynchroFaite = savedInstanceState?.getBoolean("synchro") ?: false
         // Pas de capture d'écran ni d'aperçu dans les applis récentes.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         setContent {
             TdbTheme {
+                // Page ouverte, dialogue et texte en cours de saisie sont gardés pendant le verrou : après une minute
+                // dans une autre appli, on retrouve l'écran tel qu'on l'avait laissé.
+                val garde = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 if (!deverrouille) {
                     EcranVerrou(this) { surDeverrouillage() }
                 } else {
@@ -119,7 +170,9 @@ class MainActivity : FragmentActivity() {
                             consentement.launch(IntentSenderRequest.Builder(it.intentSender).build())
                         }
                     }
-                    Racine(vm, actualiser = { vm.actualiser(this) })
+                    garde.SaveableStateProvider("racine") {
+                        Racine(vm, actualiser = { vm.actualiser(this) })
+                    }
                 }
             }
         }
@@ -140,8 +193,7 @@ class MainActivity : FragmentActivity() {
         }
         if (uris.isEmpty()) return
         // Même écran, deux entrées dans « Partager » : relevé bancaire ou dépôt pour Claude.
-        if (intent?.component?.className?.endsWith(".ImporterReleve") == true) vmFinance.preparerImport(uris)
-        else vm.preparerDepot(uris)
+        vm.preparerDepot(uris)
     }
 
     private fun surDeverrouillage() {
@@ -154,20 +206,29 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as fr.rbb.tableaudebord.TdbApp).auPremierPlan = true
         if (deverrouille && quitteA > 0 && SystemClock.elapsedRealtime() - quitteA > Config.VERROU_APRES_MS) {
             deverrouille = false
             premiereSynchroFaite = false // nouvelle ouverture = nouvelle synchro
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Retour des réglages Android : l'état « notifications bloquées » est relu.
+        vm.rafraichirReglagesNotifs()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("deverrouille", deverrouille)
+        outState.putLong("vuA", SystemClock.elapsedRealtime())
         outState.putBoolean("synchro", premiereSynchroFaite)
     }
 
     override fun onStop() {
         super.onStop()
+        (application as fr.rbb.tableaudebord.TdbApp).auPremierPlan = false
         quitteA = SystemClock.elapsedRealtime()
     }
 }
@@ -190,9 +251,10 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
+    val etatSuivi by vm.suiviAdmin.collectAsStateWithLifecycle()
+    val salairesFin by vmFinance.salaires.collectAsStateWithLifecycle()
     val themes by vm.themes.collectAsStateWithLifecycle()
     val jetons by vm.jetons.collectAsStateWithLifecycle()
-    var menu by remember { mutableStateOf(false) }
     var reglagesTris by remember { mutableStateOf(false) }
     if (reglagesTris) {
         DialogueTris(
@@ -204,12 +266,38 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         )
     }
     var consignes by remember { mutableStateOf(false) }
+    var reglageMaj by remember { mutableStateOf(false) }
+    val etatMaj by vm.maj.collectAsStateWithLifecycle()
+    if (reglageMaj) {
+        fr.rbb.tableaudebord.ui.screens.DialogueMaj(
+            etat = etatMaj,
+            versionActuelle = vm.versionActuelle,
+            automatique = vm.majAutomatique,
+            autorisee = vm.majAutorisee(),
+            verifier = vm::verifierMaj,
+            installer = vm::installerMaj,
+            changerAuto = vm::changerMajAuto,
+            fermer = { reglageMaj = false },
+        )
+    }
     if (consignes) DialogueConsignes(vm, fermer = { consignes = false })
     val infoBoite by vm.boite.collectAsStateWithLifecycle()
     val testBoite by vm.testBoite.collectAsStateWithLifecycle()
     val releve by vm.etatReleve.collectAsStateWithLifecycle()
     var reglageBoite by remember { mutableStateOf(false) }
     var reglageNotifs by remember { mutableStateOf(false) }
+    var reglageReveil by remember { mutableStateOf(false) }
+    val meteo by vm.meteo.collectAsStateWithLifecycle()
+    var choixVille by remember { mutableStateOf(false) }
+    if (choixVille) {
+        fr.rbb.tableaudebord.ui.screens.DialogueVille(
+            actuelle = meteo.ville,
+            chercher = vm::chercherVilles,
+            choisir = vm::choisirVille,
+            fermer = { choixVille = false },
+        )
+    }
+    if (reglageReveil) fr.rbb.tableaudebord.ui.screens.DialogueReveil(fermer = { reglageReveil = false })
     val notifs by vm.notifs.collectAsStateWithLifecycle()
     val tempo by vm.tempo.collectAsStateWithLifecycle()
 
@@ -232,7 +320,21 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             changer = { a, b, c -> vm.changerNotifs(a, b, c) },
             tester = vm::notificationTest,
             fermer = { reglageNotifs = false },
+            changerSuivi = vm::changerNotifSuivi,
         )
+    }
+
+    // Aller sur un onglet : les pages ouvertes par-dessus (Plus, Suivi…) sont d'abord fermées. Sinon la navigation
+    // les range sous l'onglet du dessous et les rouvre à sa place quand on le redemande.
+    val allerOnglet: (String) -> Unit = { route ->
+        while (nav.currentDestination?.route in TITRES_SOUS_PAGES) {
+            if (!nav.popBackStack()) break
+        }
+        nav.navigate(route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 
     // Relevés partagés depuis une autre appli : on ouvre Finance → Analyse pour confirmer.
@@ -240,13 +342,13 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val relevesRefuses by vmFinance.refuses.collectAsStateWithLifecycle()
     LaunchedEffect(relevesAImporter.isNotEmpty() || relevesRefuses.isNotEmpty()) {
         if ((relevesAImporter.isNotEmpty() || relevesRefuses.isNotEmpty()) && nav.currentDestination?.route != Onglet.Finance.route) {
-            nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+            allerOnglet(Onglet.Finance.route)
         }
     }
     // Fichiers partagés depuis une autre appli : on ouvre l'onglet Documents pour confirmer.
     LaunchedEffect(aDeposer.isNotEmpty()) {
         if (aDeposer.isNotEmpty() && nav.currentDestination?.route != Onglet.Documents.route) {
-            nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
+            allerOnglet(Onglet.Documents.route)
         }
     }
     val snack = remember { SnackbarHostState() }
@@ -305,93 +407,21 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            if (routeCourante == ROUTE_EXPEDITEURS) "Expéditeurs à prévenir"
-                            else Onglet.entries.firstOrNull { it.route == routeCourante }?.titre ?: "Tableau de bord",
-                        )
-                    },
-                    actions = {
-                        IconButton(onClick = actualiser, enabled = !synchro.enCours) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Actualiser et lancer les tris de Claude")
-                        }
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Menu") }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Tris de Claude…") },
-                                    onClick = { menu = false; reglagesTris = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Consignes pour Claude…") },
-                                    onClick = { menu = false; consignes = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Notifications…") },
-                                    onClick = { menu = false; vm.rafraichirReglagesNotifs(); reglageNotifs = true },
-                                )
-                                if (Config.PROFIL == "romain") {
-                                    DropdownMenuItem(
-                                        text = { Text("Boîte La Poste…") },
-                                        onClick = { menu = false; reglageBoite = true },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Expéditeurs à prévenir") },
-                                        onClick = { menu = false; nav.navigate(ROUTE_EXPEDITEURS) { launchSingleTop = true } },
-                                    )
-                                }
-                            }
-                        }
-                    },
-                )
-                if (synchro.enCours) LinearProgressIndicator(Modifier.fillMaxWidth())
-                (if (releve.enCours) releve.message else tris)?.let { t ->
-                    Text(
-                        t,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable { vm.oublierEtatTris() }
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-            }
+            BarreHaut(
+                route = routeCourante,
+                synchroEnCours = synchro.enCours,
+                majDisponible = etatMaj.disponible != null,
+                bandeau = if (releve.enCours) releve.message else tris,
+                retour = { nav.popBackStack() },
+                actualiser = actualiser,
+                versPlus = { nav.navigate(ROUTE_PLUS) { launchSingleTop = true } },
+                oublierBandeau = { vm.oublierEtatTris() },
+            )
         },
         bottomBar = {
-            NavigationBar {
-                Onglet.entries.forEach { o ->
-                    NavigationBarItem(
-                        selected = routeCourante == o.route,
-                        onClick = {
-                            nav.navigate(o.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            val propositions = vueMaison.etat?.propositions?.size ?: 0
-                            if (o == Onglet.Taches && vue.aTraiter.isNotEmpty()) {
-                                androidx.compose.material3.BadgedBox(badge = {
-                                    androidx.compose.material3.Badge { Text(vue.aTraiter.size.toString()) }
-                                }) { Icon(o.icone, contentDescription = o.titre) }
-                            } else if (o == Onglet.Maison && propositions > 0) {
-                                // NEXUS attend un Oui ou un Non pour commander un appareil.
-                                androidx.compose.material3.BadgedBox(badge = {
-                                    androidx.compose.material3.Badge { Text(propositions.toString()) }
-                                }) { Icon(o.icone, contentDescription = o.titre) }
-                            } else {
-                                Icon(o.icone, contentDescription = o.titre)
-                            }
-                        },
-                        label = { Text(o.titre) },
-                    )
-                }
-            }
+            BarreBas(routeCourante, vue.aTraiter.size, allerOnglet)
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { marges ->
@@ -403,10 +433,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     agenda = agenda,
                     finance = fin?.bilan(fr.rbb.tableaudebord.data.DepotFinance.moisCourant()),
                     tempo = tempo,
+                    meteo = meteo,
+                    rafraichirMeteo = { vm.rafraichirMeteo() },
+                    choisirVille = { choixVille = true },
                     questions = questions,
                     retoursEnAttente = retoursEnAttente,
-                    versTaches = { nav.navigate(Onglet.Taches.route) { launchSingleTop = true } },
-                    versFinance = { nav.navigate(Onglet.Finance.route) { launchSingleTop = true } },
+                    versTaches = { allerOnglet(Onglet.Taches.route) },
+                    versAgenda = { allerOnglet(Onglet.Agenda.route) },
+                    versFinance = { allerOnglet(Onglet.Finance.route) },
                     ouvrirDocument = { id, titre ->
                         val f = DriveFichier(id, titre, if (titre.endsWith(".pdf", true)) "application/pdf" else "")
                         vm.telecharger(f) { fichier ->
@@ -418,16 +452,169 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         alertes = analyseFin.nonLues,
                         conseils = analyseFin.analyse?.conseils.orEmpty(),
                         aClasser = etatArchives.journal?.aClasser?.size ?: 0,
+                        rappels = etatSuivi.rappels,
+                        bulletin = salairesFin.nouveau,
+                        variationBulletin = salairesFin.nouveau?.let { b -> salairesFin.analyse?.let { fr.rbb.tableaudebord.data.variationNet(it, b) } },
                     ),
+                    versSalaire = {
+                        vmFinance.ouvrirSalaire()
+                        allerOnglet(Onglet.Finance.route)
+                    },
+                    versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
-                        nav.navigate(Onglet.Finance.route) { launchSingleTop = true }
+                        allerOnglet(Onglet.Finance.route)
                     },
                     versArchives = {
                         vm.afficherArchives(true, fr.rbb.tableaudebord.data.DepotArchives.NOM_A_CLASSER)
-                        nav.navigate(Onglet.Documents.route) { launchSingleTop = true }
+                        allerOnglet(Onglet.Documents.route)
                     },
                     marquerAlerte = vmFinance::marquerAlerte,
+                )
+            }
+            composable(ROUTE_PLUS) {
+                val romain = Config.PROFIL == "romain"
+                val prochain = remember(tris) { vm.prochainProgramme() }
+                // Relu à chaque fermeture du réglage du réveil.
+                val reveil = remember(reglageReveil) {
+                    resumeReveil(fr.rbb.tableaudebord.reveil.ReglagesReveil(contexte).config)
+                }
+                val terre = MaterialTheme.colorScheme.tertiary
+                val caramel = MaterialTheme.colorScheme.secondary
+                val bleu = fr.rbb.tableaudebord.ui.theme.Sens.info
+                fr.rbb.tableaudebord.ui.screens.EcranPlus(
+                    rubriques = listOf(
+                        fr.rbb.tableaudebord.ui.screens.RubriquePlus(
+                            "Suivre",
+                            listOfNotNull(
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.AutoMirrored.Outlined.FactCheck,
+                                    "Suivi administratif",
+                                    "Contrats, papiers, santé, colis et résiliations",
+                                    etiquette = etatSuivi.rappels.size.takeIf { it > 0 }?.toString(),
+                                    onClick = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Schedule,
+                                    "Tâches planifiées",
+                                    prochain ?: "Tri des mails, archivage : aux horaires de ton choix",
+                                    onClick = { nav.navigate(ROUTE_PROGRAMMES) { launchSingleTop = true } },
+                                ),
+                                if (romain) fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.ForwardToInbox,
+                                    "Expéditeurs à prévenir",
+                                    if (vue.expediteurs.isEmpty()) "Qui prévenir du changement d'adresse mail"
+                                    else "${vue.expediteurs.size} organisme(s) écrivent encore à l'ancienne adresse",
+                                    onClick = { nav.navigate(ROUTE_EXPEDITEURS) { launchSingleTop = true } },
+                                ) else null,
+                            ),
+                        ),
+                        fr.rbb.tableaudebord.ui.screens.RubriquePlus(
+                            "Mon quotidien",
+                            listOf(
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Home,
+                                    "Maison",
+                                    when {
+                                        !vueMaison.appaire -> "NEXUS et Home Assistant : à brancher"
+                                        (vueMaison.etat?.propositions?.size ?: 0) > 0 -> "NEXUS attend ta réponse"
+                                        else -> "Lumières, prises, volets, chauffage (NEXUS)"
+                                    },
+                                    teinte = caramel,
+                                    etiquette = vueMaison.etat?.propositions?.size?.takeIf { it > 0 }?.toString(),
+                                    onClick = { nav.navigate(ROUTE_MAISON) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Alarm, "Réveil parlant", reveil, teinte = caramel,
+                                    onClick = { reglageReveil = true },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.WbSunny, "Météo", meteo.ville?.nom ?: "Choisir une ville", teinte = caramel,
+                                    onClick = { choixVille = true },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Notifications,
+                                    "Notifications",
+                                    if (notifs.autorisees) "Résumé du matin, Tempo, relève, suivi" else "Bloquées par Android : touche pour les autoriser",
+                                    teinte = caramel,
+                                    etiquette = if (notifs.autorisees) null else "!",
+                                    onClick = { vm.rafraichirReglagesNotifs(); reglageNotifs = true },
+                                ),
+                            ),
+                        ),
+                        fr.rbb.tableaudebord.ui.screens.RubriquePlus(
+                            "Claude",
+                            listOfNotNull(
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.AutoAwesome,
+                                    "Tris de Claude",
+                                    if (jetons.isNotEmpty() && !reglagesTris && vm.relaisPret) "Relais prêt : Actualiser lance aussi le tri"
+                                    else "Adresse et jeton du relais à enregistrer",
+                                    teinte = terre,
+                                    onClick = { reglagesTris = true },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.ContentPaste,
+                                    "Consignes pour Claude",
+                                    "Le texte à coller dans la tâche Claude",
+                                    teinte = terre,
+                                    onClick = { consignes = true },
+                                ),
+                                if (romain) fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.MarkunreadMailbox,
+                                    "Boîte La Poste",
+                                    infoBoite.adresse ?: "Relevée par le téléphone : à configurer",
+                                    teinte = terre,
+                                    onClick = { reglageBoite = true },
+                                ) else null,
+                            ),
+                        ),
+                        fr.rbb.tableaudebord.ui.screens.RubriquePlus(
+                            "Application",
+                            listOf(
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.SystemUpdate,
+                                    "Mises à jour",
+                                    etatMaj.disponible?.let { "La version n°${it.numero} est prête à installer" }
+                                        ?: ("Version n°${vm.versionActuelle}" + if (etatMaj.aJour) " · à jour" else ""),
+                                    teinte = bleu,
+                                    etiquette = if (etatMaj.disponible != null) "Nouveau" else null,
+                                    onClick = { vm.verifierMaj(); reglageMaj = true },
+                                ),
+                            ),
+                        ),
+                    ),
+                    pied = "Tableau de bord · version n°${vm.versionActuelle}\nTes données restent sur ton téléphone et dans ton Google Drive.",
+                )
+            }
+            composable(ROUTE_PROGRAMMES) {
+                val etatProgrammes by vm.programmes.collectAsStateWithLifecycle()
+                val jetonsTris by vm.jetons.collectAsStateWithLifecycle()
+                fr.rbb.tableaudebord.ui.screens.EcranProgrammes(
+                    etat = etatProgrammes,
+                    relaisPret = jetonsTris.isNotEmpty() && !reglagesTris && vm.relaisPret,
+                    prochain = remember(etatProgrammes.programmes) { vm.prochainProgramme() },
+                    nouveau = vm::nouveauProgramme,
+                    sauver = vm::sauverProgramme,
+                    supprimer = vm::supprimerProgramme,
+                    lancer = vm::lancerProgramme,
+                    configurerRelais = { reglagesTris = true },
+                )
+            }
+            composable(ROUTE_MAISON) {
+                // Rafraîchi tant que la page est affichée, plus du tout ensuite.
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    vmMaison.suivre(true)
+                    onDispose { vmMaison.suivre(false) }
+                }
+                fr.rbb.tableaudebord.ui.screens.EcranMaison(vueMaison, vmMaison)
+            }
+            composable(ROUTE_SUIVI) {
+                fr.rbb.tableaudebord.ui.screens.EcranSuivi(
+                    etat = etatSuivi,
+                    marquer = vm::marquerSuivi,
+                    demanderResiliation = vm::demanderResiliation,
+                    annulerDemande = vm::annulerDemande,
                 )
             }
             composable(ROUTE_EXPEDITEURS) {
@@ -464,16 +651,135 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 )
             }
             composable(Onglet.Finance.route) {
-                EcranFinance(vmFinance)
+                EcranFinance(vmFinance, deposer = { vm.preparerDepot(it) })
             }
-            composable(Onglet.Maison.route) {
-                // Rafraîchi tant que l'onglet est affiché, plus du tout ensuite.
-                androidx.compose.runtime.DisposableEffect(Unit) {
-                    vmMaison.suivre(true)
-                    onDispose { vmMaison.suivre(false) }
+        }
+    }
+}
+
+/** Barre du haut : salutation et date sur Aujourd'hui, titre ailleurs ; Actualiser et la page « Plus » à droite. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BarreHaut(
+    route: String?,
+    synchroEnCours: Boolean,
+    majDisponible: Boolean,
+    bandeau: String?,
+    retour: () -> Unit,
+    actualiser: () -> Unit,
+    versPlus: () -> Unit,
+    oublierBandeau: () -> Unit,
+) {
+    val sousPage = route in TITRES_SOUS_PAGES
+    Column {
+        TopAppBar(
+            title = {
+                if (route == Onglet.Accueil.route) {
+                    Column {
+                        Text(salutation(), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                        Text(
+                            formatDateDuJour.format(java.time.LocalDate.now()).replaceFirstChar { it.uppercase() },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Text(
+                        TITRES_SOUS_PAGES[route]
+                            ?: Onglet.entries.firstOrNull { it.route == route }?.titre ?: "Tableau de bord",
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
                 }
-                fr.rbb.tableaudebord.ui.screens.EcranMaison(vueMaison, vmMaison)
+            },
+            navigationIcon = {
+                if (sousPage) {
+                    IconButton(onClick = retour) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                    }
+                }
+            },
+            actions = {
+                IconButton(onClick = actualiser, enabled = !synchroEnCours) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Actualiser et lancer les tris de Claude")
+                }
+                if (route != ROUTE_PLUS) {
+                    IconButton(onClick = versPlus) {
+                        androidx.compose.material3.BadgedBox(badge = {
+                            if (majDisponible) androidx.compose.material3.Badge()
+                        }) {
+                            Icon(Icons.Outlined.Menu, contentDescription = "Plus : suivi, réveil, réglages")
+                        }
+                    }
+                }
+            },
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                scrolledContainerColor = MaterialTheme.colorScheme.background,
+            ),
+        )
+        if (synchroEnCours) LinearProgressIndicator(Modifier.fillMaxWidth())
+        bandeau?.let { t ->
+            androidx.compose.material3.Surface(
+                onClick = oublierBandeau,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MargeEcran, vertical = 4.dp),
+            ) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        t,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
             }
+        }
+    }
+}
+
+/** Les cinq onglets. Sur une page sans onglet, aucun n'est allumé mais ils restent à portée de pouce. */
+@Composable
+internal fun BarreBas(route: String?, aTraiter: Int, aller: (String) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
+        Onglet.entries.forEach { o ->
+            val choisi = route == o.route
+            NavigationBarItem(
+                selected = choisi,
+                onClick = { aller(o.route) },
+                icon = {
+                    val icone = if (choisi) o.iconeActive else o.icone
+                    if (o == Onglet.Taches && aTraiter > 0) {
+                        androidx.compose.material3.BadgedBox(badge = {
+                            androidx.compose.material3.Badge(
+                                containerColor = MaterialTheme.colorScheme.tertiary,
+                                contentColor = MaterialTheme.colorScheme.onTertiary,
+                            ) { Text(aTraiter.toString()) }
+                        }) { Icon(icone, contentDescription = o.titre) }
+                    } else {
+                        Icon(icone, contentDescription = o.titre)
+                    }
+                },
+                label = { Text(o.titre, maxLines = 1, softWrap = false) },
+                colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
         }
     }
 }
@@ -512,8 +818,8 @@ private fun DialogueTris(
                         "Tri ${AppViewModel.nomBoite(b)}" + if (b in jetons) " · jeton enregistré ✓" else "",
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    if (Config.TRIS[b].isNullOrEmpty()) {
-                        // Version sans tâche connue d'avance : on colle l'adresse de lancement affichée avec le jeton.
+                    run {
+                        // Adresse de lancement de la tâche relais (affichée avec le jeton) : remplace celle d'origine.
                         var adresse by remember { mutableStateOf("") }
                         var id by remember { mutableStateOf(idTri(b)) }
                         var refus by remember { mutableStateOf(false) }
@@ -582,15 +888,18 @@ private fun DialogueConsignes(vm: AppViewModel, fermer: () -> Unit) {
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
             ) {
                 androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.FilterChip(selected = !archivage, onClick = { archivage = false }, label = { Text("Tri du matin") })
-                    androidx.compose.material3.FilterChip(selected = archivage, onClick = { archivage = true }, label = { Text("Archivage") })
+                    androidx.compose.material3.FilterChip(selected = !archivage, onClick = { archivage = false }, label = { Text("Relais à coller") })
+                    androidx.compose.material3.FilterChip(selected = archivage, onClick = { archivage = true }, label = { Text("Aperçu du tri") })
                 }
                 Text(
-                    "Sur claude.ai/code/routines (avec les connecteurs Gmail, Google Drive et Google Calendar) : Nouvelle tâche, " +
-                        (if (archivage) "toutes les semaines (par exemple le dimanche vers 10h), "
-                        else "tous les jours à 6h42, ") +
-                        "puis colle ce texte comme consigne." +
-                        (if (archivage) "" else " Ensuite menu ⋮ → Tris de Claude… pour le jeton et l'adresse de lancement."),
+                    if (archivage) {
+                        "Ce que l'appli envoie au relais quand le tri de la boîte mail se lance (lecture seule : les consignes sont dans l'appli)."
+                    } else {
+                        "Une seule tâche Claude suffit, sans horaire : l'appli décide quand elle tourne et lui envoie la consigne. " +
+                            "Sur claude.ai/code/routines : Nouvelle tâche, connecteurs Gmail, Google Drive et Google Calendar, colle ce texte comme consigne, " +
+                            "sans horaire. Puis Déclencheur → + → API → générer un jeton, et dans l'appli page Plus → Tris de Claude pour coller l'adresse et le jeton. " +
+                            "Les horaires se règlent ensuite dans page Plus → Tâches planifiées."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 when {

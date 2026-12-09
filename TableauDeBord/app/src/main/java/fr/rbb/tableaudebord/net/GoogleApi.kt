@@ -11,6 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -193,13 +194,15 @@ class GoogleApi(private val jeton: () -> String?) {
      */
     suspend fun deposer(dossierId: String, nom: String, mime: String, fichier: File, description: String?): String =
         withContext(Dispatchers.IO) {
+            // Type annoncé par un mail ou une autre appli : s'il est mal formé, on envoie le fichier comme données brutes.
+            val type = mime.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
             val meta = buildJsonObject {
                 put("name", nom)
                 put("parents", buildJsonArray { add(dossierId) })
                 if (!description.isNullOrBlank()) put("description", description)
             }.toString()
             val debut = requete("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name")
-                .header("X-Upload-Content-Type", mime)
+                .header("X-Upload-Content-Type", type.toString())
                 .header("X-Upload-Content-Length", fichier.length().toString())
                 .post(meta.toRequestBody(typeJson))
                 .build()
@@ -208,7 +211,7 @@ class GoogleApi(private val jeton: () -> String?) {
                 if (!rep.isSuccessful) throw ErreurApi(rep.code, rep.body?.string().orEmpty().take(300))
                 rep.header("Location") ?: throw ErreurApi(rep.code, "adresse d'envoi manquante")
             }
-            val envoi = requete(adresse).put(fichier.asRequestBody(mime.toMediaType())).build()
+            val envoi = requete(adresse).put(fichier.asRequestBody(type)).build()
             JsonTdb.decodeFromString(IdDrive.serializer(), String(executer(envoi), Charsets.UTF_8)).id
         }
 
