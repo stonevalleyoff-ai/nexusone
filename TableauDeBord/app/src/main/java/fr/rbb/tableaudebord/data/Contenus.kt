@@ -26,11 +26,15 @@ data class ContenusClaude(
     val notes: List<Pair<Note, String>> = emptyList(),
     val listes: List<ListeVue> = emptyList(),
     val cartes: List<Carte> = emptyList(),
+    /** Mails préparés par Claude et pas encore envoyés ni annulés. */
+    val envois: List<fr.rbb.tableaudebord.model.EnvoiMail> = emptyList(),
 )
 
 object Contenus {
     /** Plus de cartes que ça, et la page Aujourd'hui ne se lit plus. */
     const val CARTES_MAX = 12
+
+    val ENVOIS_EN_ATTENTE = setOf("a_confirmer", "confirme")
 
     private val ORDRE_SENS = mapOf("alerte" to 0, "surveiller" to 1, "info" to 2, "bon" to 3)
 
@@ -72,7 +76,14 @@ object Contenus {
             .take(CARTES_MAX)
             .map { c -> c.copy(avancement = c.avancement?.coerceIn(0, 100), lignes = c.lignes.take(20)) }
 
-        return ContenusClaude(rappels, notes, listes, cartes)
+        // Même mail dans deux fichiers (préparé, puis confirmé ou envoyé par Claude) : la version la plus récente l'emporte.
+        val envois = syntheses.flatMap { (_, s) -> s.envois.map { it to (it.majLe ?: s.genereLe ?: "") } }
+            .groupBy { it.first.id }
+            .map { (_, versions) -> versions.maxBy { it.second }.first }
+            .filter { it.id !in termines && it.statut in ENVOIS_EN_ATTENTE && (it.a + it.cc + it.cci).isNotEmpty() }
+            .sortedBy { it.majLe.orEmpty() }
+
+        return ContenusClaude(rappels, notes, listes, cartes, envois)
     }
 
     /** « 2026-12-09T14:30 », « 2026-12-09T14:30:00+01:00 », « 2026-12-09 14:30 » → heure locale ; null si illisible. */

@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.first
 import fr.rbb.tableaudebord.R
 import fr.rbb.tableaudebord.TdbApp
 import fr.rbb.tableaudebord.auth.GoogleAuth
@@ -178,6 +179,7 @@ class VeilleRappels(context: Context, params: WorkerParameters) : CoroutineWorke
             runCatching { app.depot.synchroniser(app.api) }
             runCatching { app.skills.envoyer(app.api) }
             runCatching { app.reglages.synchroniser(app.api) }
+            runCatching { app.expediteur.traiter(app.depot.vue.first().contenus.envois, app.api, app.auth) }
         }
         Rappels.reprogrammer(app)
         return Result.success()

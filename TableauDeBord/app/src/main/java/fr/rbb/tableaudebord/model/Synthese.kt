@@ -72,6 +72,8 @@ data class Synthese(
     val listes: List<Liste> = emptyList(),
     /** Cartes libres de Claude sur la page Aujourd'hui (projets, dossiers importants…). */
     val cartes: List<Carte> = emptyList(),
+    /** Mails préparés par Claude, à confirmer dans l'appli (ou confirmés de vive voix). */
+    val envois: List<EnvoiMail> = emptyList(),
 )
 
 @Serializable
@@ -258,3 +260,34 @@ val JsonTdb = Json {
     encodeDefaults = true
     coerceInputValues = true
 }
+
+/** Un mail préparé par Claude : l'appli l'affiche en carte et l'envoie quand tu confirmes. */
+@Serializable
+data class EnvoiMail(
+    val id: String,
+    /** « gmail » ou « laposte » : la boîte qui envoie. */
+    val boite: String = "gmail",
+    val a: List<String> = emptyList(),
+    val cc: List<String> = emptyList(),
+    val cci: List<String> = emptyList(),
+    val objet: String = "",
+    /** Texte brut. */
+    val corps: String = "",
+    @SerialName("pieces_jointes") val piecesJointes: List<PieceEnvoi> = emptyList(),
+    /** Pourquoi ce mail, en une phrase (affiché sur la carte). */
+    val raison: String? = null,
+    /** a_confirmer, confirme (confirmé de vive voix à Claude), envoye, annule. */
+    val statut: String = "a_confirmer",
+    @SerialName("confirme_le") val confirmeLe: String? = null,
+    @SerialName("envoye_le") val envoyeLe: String? = null,
+    /** Réponse : id du fil Gmail, ou Message-ID du mail La Poste auquel on répond. */
+    @SerialName("en_reponse_a") val enReponseA: String? = null,
+    @SerialName("maj_le") val majLe: String? = null,
+)
+
+@Serializable
+data class PieceEnvoi(
+    @SerialName("drive_id") val driveId: String,
+    val titre: String,
+    val mime: String? = null,
+)

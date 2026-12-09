@@ -30,7 +30,7 @@ Copie la ligne `SHA1: AA:BB:...`.
 ### 2. Projet Google Cloud
 
 1. Va sur https://console.cloud.google.com, connecté avec ton compte Google, et crée un projet « Tableau de bord ».
-2. **API et services → Bibliothèque** : active **Google Drive API** et **Google Calendar API**.
+2. **API et services → Bibliothèque** : active **Google Drive API**, **Google Calendar API** et **Gmail API** (la dernière sert seulement à envoyer les mails préparés par Claude ; sans elle, l'envoi Gmail depuis l'appli est refusé).
 3. **Écran de consentement OAuth** : type **Externe**, nom « Tableau de bord », ton adresse en contact. Dans **Utilisateurs test**, ajoute ton adresse Gmail. Laisse l'appli en mode **Test**.
 4. **Identifiants → Créer des identifiants → ID client OAuth** : type **Android**, nom de package `fr.rbb.tableaudebord`, empreinte SHA-1 de l'étape 1.
 
@@ -135,6 +135,17 @@ Quand tu parles à Claude sur claude.ai (« rappelle-moi d'appeler le garage dem
 - **Ce qui revient à Claude :** rappel fait ou annulé, note supprimée, élément coché et carte masquée partent dans `retours.json` (`fait` ou `ignore`), comme les tâches ; Claude les retire et ne les recrée pas.
 
 **Installer la skill dans Claude (une fois) :** Plus → Skills de Claude → « Envoyer la skill tableau-de-bord ». L'appli prépare `tableau-de-bord.zip` avec les identifiants de **tes** dossiers Drive (le modèle est dans `app/src/main/assets/skill/`, sans aucun identifiant) ; enregistre-le, puis claude.ai → Réglages → Capacités → Skills → téléverser (il remplace l'ancienne). À refaire seulement quand une mise à jour de l'appli change ce modèle.
+
+## Mails préparés par Claude (page Aujourd'hui)
+
+Dis à Claude « réponds au garage que jeudi me va », « envoie la facture à la mutuelle » : il rédige le mail avec toi et le met dans `synthese-claude` (`envois`). Une **carte** apparaît en haut d'Aujourd'hui, avec une notification : la boîte d'envoi (Gmail ou La Poste), les destinataires, l'objet, le texte, les pièces jointes (touche-les pour les ouvrir), et les boutons **Annuler** et **Envoyer** (avec une confirmation).
+
+- **Envoyer depuis l'appli :** l'appli envoie elle-même. Gmail passe par l'API Gmail (au premier envoi, Google demande le droit « envoyer des e-mails en ton nom », et la **Gmail API** doit être activée dans le projet Google Cloud) ; La Poste passe par `smtp.laposte.net` avec le mot de passe déjà rangé dans le coffre, et une copie va dans le dossier des messages envoyés. Les pièces jointes sont prises dans Drive (10 au plus, 20 Mo en tout).
+- **Confirmer de vive voix :** après avoir vu le mail dans la conversation, dis « oui, envoie-le ». Un mail Gmail, Claude l'envoie lui-même ; un mail La Poste (Claude n'a pas accès à cette boîte) est marqué confirmé et l'appli l'envoie à la synchronisation suivante (au plus tard 15 minutes, ou Actualiser), avec une notification. Une confirmation de plus de 48 heures ne vaut plus. Ce départ sans toucher l'appli se coupe dans Plus → Réglages par Claude ; ce réglage reste sur le téléphone, Claude ne peut pas le changer.
+- **Garde-fous :** un mail ne part jamais deux fois (son id est retenu avant l'envoi) ; adresses, objet et nombre de destinataires sont vérifiés avant ; les tâches planifiées (tri du matin, relais) peuvent préparer un mail mais jamais l'envoyer ni le confirmer, et la tâche relais de ton compte interdit toujours tout envoi.
+- Code : `data/Envois.kt` (vérifications et composition testées dans `EnvoisTest`).
+
+Pas encore essayé avec les vrais serveurs : l'envoi Gmail et l'envoi La Poste ont été compilés et leur composition testée, pas envoyés pour de vrai.
 
 ## Réglages pilotés par Claude (page Plus → Réglages par Claude)
 

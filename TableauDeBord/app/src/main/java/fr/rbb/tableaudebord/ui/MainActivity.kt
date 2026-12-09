@@ -265,6 +265,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val vueMaison by vmMaison.vue.collectAsStateWithLifecycle()
     val reglagesSkills by vm.skills.collectAsStateWithLifecycle()
     val journalReglages by vm.journalReglages.collectAsStateWithLifecycle()
+    val etatsEnvoi by vm.etatsEnvoi.collectAsStateWithLifecycle()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
@@ -480,6 +481,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     versSuivi = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
                     rappelFait = { vm.terminer(it) },
                     masquerCarte = { vm.terminer(it, "ignore") },
+                    etatsEnvoi = etatsEnvoi,
+                    envoyerMail = vm::envoyerMail,
+                    annulerMail = vm::annulerMail,
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
                         allerOnglet(Onglet.Finance.route)
@@ -674,7 +678,12 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 )
             }
             composable(ROUTE_REGLAGES_CLAUDE) {
-                fr.rbb.tableaudebord.ui.screens.EcranReglagesClaude(journalReglages) { vm.retablirReglages(it) }
+                fr.rbb.tableaudebord.ui.screens.EcranReglagesClaude(
+                    journalReglages,
+                    retablir = { vm.retablirReglages(it) },
+                    envoiParClaude = vm.confirmationParClaude,
+                    changerEnvoiParClaude = { vm.confirmationParClaude = it },
+                )
             }
             composable(ROUTE_RAPPELS) { fr.rbb.tableaudebord.ui.screens.EcranRappels(vue.contenus.rappels) { vm.terminer(it) } }
             composable(ROUTE_NOTES) { fr.rbb.tableaudebord.ui.screens.EcranNotes(vue.contenus.notes) { vm.terminer(it, "ignore") } }

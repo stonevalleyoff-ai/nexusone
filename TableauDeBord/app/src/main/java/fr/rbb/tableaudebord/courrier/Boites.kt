@@ -84,6 +84,13 @@ class Boites(private val context: Context, private val coffre: Coffre) {
     val laposte: CompteMail?
         get() = prefs.getString("laposte_adresse", null)?.let { CompteMail(BOITE, it, Config.SERVEUR_LAPOSTE) }
 
+    /** Adresse et mot de passe de la boîte La Poste, pour envoyer un mail (null si pas configurée). */
+    fun identifiantsEnvoi(): Pair<CompteMail, String>? {
+        val c = laposte ?: return null
+        val mdp = coffre.lire(CLE_MDP) ?: return null
+        return c to mdp
+    }
+
     fun relais(): Relais? {
         val c = laposte ?: return null
         relais?.let { return it }

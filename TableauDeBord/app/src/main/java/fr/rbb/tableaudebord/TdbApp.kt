@@ -53,6 +53,8 @@ class TdbApp : Application() {
     val skills: fr.rbb.tableaudebord.data.DepotSkills by lazy { fr.rbb.tableaudebord.data.DepotSkills(this) }
     /** Réglages de l'appli pilotables par Claude depuis Drive (reglages.json, reglages-claude-*.json). */
     val reglages: fr.rbb.tableaudebord.data.DepotReglages by lazy { fr.rbb.tableaudebord.data.DepotReglages(this) }
+    /** Mails préparés par Claude, envoyés par l'appli (Gmail ou La Poste) quand tu confirmes. */
+    val expediteur: fr.rbb.tableaudebord.data.Expediteur by lazy { fr.rbb.tableaudebord.data.Expediteur(this) }
 
     override fun onCreate() {
         super.onCreate()

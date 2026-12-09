@@ -62,6 +62,7 @@ object Notifs {
     const val CANAL_RELEVE = "releve"
     const val CANAL_SUIVI = "suivi"
     const val CANAL_MAJ = "maj"
+    const val CANAL_ENVOIS = "envois"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
@@ -89,6 +90,11 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_MAJ, "Mises à jour de l'appli", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Nouvelle version publiée par GitHub, installation à confirmer, version installée."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_ENVOIS, "Mails préparés par Claude", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Mail prêt à envoyer (à confirmer dans l'appli), mail envoyé, envoi raté."
             },
         )
         nm.createNotificationChannel(
@@ -309,6 +315,43 @@ object Notifs {
                 .setAutoCancel(true),
         )
     }
+
+    private fun idEnvoi(e: fr.rbb.tableaudebord.model.EnvoiMail) = ("envoi:" + e.id).hashCode()
+
+    private fun destinataires(e: fr.rbb.tableaudebord.model.EnvoiMail) =
+        (e.a + e.cc).take(2).joinToString(", ") + if (e.a.size + e.cc.size > 2) "…" else ""
+
+    fun envoyerMailAConfirmer(context: Context, e: fr.rbb.tableaudebord.model.EnvoiMail) = envoyer(
+        context, idEnvoi(e),
+        NotificationCompat.Builder(context, CANAL_ENVOIS)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("Mail à confirmer : " + e.objet)
+            .setContentText("À ${destinataires(e)} · ${if (e.boite == "laposte") "La Poste" else "Gmail"}")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("À ${destinataires(e)}\n" + e.corps.take(300)))
+            .setContentIntent(ouvrirAppli(context))
+            .setAutoCancel(true),
+    )
+
+    fun envoyerMailEnvoye(context: Context, e: fr.rbb.tableaudebord.model.EnvoiMail) = envoyer(
+        context, idEnvoi(e),
+        NotificationCompat.Builder(context, CANAL_ENVOIS)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("Mail envoyé : " + e.objet)
+            .setContentText("À ${destinataires(e)}, depuis ${if (e.boite == "laposte") "La Poste" else "Gmail"}")
+            .setContentIntent(ouvrirAppli(context))
+            .setAutoCancel(true),
+    )
+
+    fun envoyerMailRate(context: Context, e: fr.rbb.tableaudebord.model.EnvoiMail, raison: String) = envoyer(
+        context, idEnvoi(e),
+        NotificationCompat.Builder(context, CANAL_ENVOIS)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("Mail pas envoyé : " + e.objet)
+            .setContentText(raison)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(raison))
+            .setContentIntent(ouvrirAppli(context))
+            .setAutoCancel(true),
+    )
 
     /** Claude a changé des réglages de l'appli à ta demande (fichier reglages-claude-*.json dans Drive). */
     fun envoyerReglagesClaude(context: Context, texte: String) {

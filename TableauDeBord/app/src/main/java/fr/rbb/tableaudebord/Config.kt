@@ -59,4 +59,9 @@ object Config {
         "https://www.googleapis.com/auth/drive.file",
         "https://www.googleapis.com/auth/calendar.events.readonly",
     )
+
+    /** Demandé à part, seulement au premier envoi d'un mail Gmail depuis l'appli. */
+    const val SCOPE_ENVOI_GMAIL = "https://www.googleapis.com/auth/gmail.send"
+
+    const val SMTP_LAPOSTE = "smtp.laposte.net"
 }

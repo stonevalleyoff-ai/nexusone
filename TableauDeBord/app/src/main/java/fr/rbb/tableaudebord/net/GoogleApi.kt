@@ -150,6 +150,19 @@ class GoogleApi(private val jeton: () -> String?) {
         }
     }
 
+    /** Envoie un mail Gmail déjà composé (MIME brut), avec un jeton qui a le droit gmail.send. Renvoie l'id du message. */
+    suspend fun envoyerGmail(jetonEnvoi: String, mime: ByteArray, fil: String?): String = withContext(Dispatchers.IO) {
+        val raw = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(mime)
+        val corps = buildJsonObject {
+            put("raw", raw)
+            if (!fil.isNullOrBlank()) put("threadId", fil)
+        }.toString()
+        val req = Request.Builder().url("https://gmail.googleapis.com/gmail/v1/users/me/messages/send")
+            .header("Authorization", "Bearer $jetonEnvoi")
+            .post(corps.toRequestBody(typeJson)).build()
+        JsonTdb.decodeFromString(IdDrive.serializer(), String(executer(req), Charsets.UTF_8)).id
+    }
+
     /** Crée un fichier JSON dans un dossier (autorisé par drive.file) et renvoie son id. */
     suspend fun creerJson(dossierId: String, nom: String, contenu: String): String = withContext(Dispatchers.IO) {
         val meta = buildJsonObject {

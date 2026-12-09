@@ -84,6 +84,37 @@ Types :
 }
 ```
 
+### Envois de mails (synthese-claude seulement)
+
+```json
+{
+  "envois": [
+    {
+      "id": "cl-e-20261209-103000",
+      "boite": "laposte",
+      "a": ["contact@garage-exemple.fr"],
+      "cc": [],
+      "cci": [],
+      "objet": "Rendez-vous pour les plaquettes",
+      "corps": "Bonjour,\n\nJe vous confirme le rendez-vous de jeudi 9 h.\n\nCordialement",
+      "pieces_jointes": [{"drive_id": "1AbC…", "titre": "Devis.pdf", "mime": "application/pdf"}],
+      "raison": "Confirmer le rendez-vous au garage",
+      "statut": "a_confirmer",
+      "confirme_le": null,
+      "envoye_le": null,
+      "en_reponse_a": "<message-id@laposte.net>",
+      "maj_le": "2026-12-09T10:30:00+01:00"
+    }
+  ]
+}
+```
+
+- `boite` : `gmail` ou `laposte`. `a`, `cc`, `cci` : adresses e-mail (20 au plus en tout). `corps` : texte brut, sans Markdown.
+- `pieces_jointes` : fichiers de Drive (10 au plus, 20 Mo en tout).
+- `statut` : `a_confirmer` (carte avec « Envoyer »), `confirme` (confirmé de vive voix, avec `confirme_le` : l'appli l'envoie si moins de 48 h), `envoye` (envoyé par Claude), `annule`.
+- `en_reponse_a` : pour Gmail, l'id du fil ; pour La Poste, le Message-ID entre chevrons.
+- La version qui a le `maj_le` le plus récent l'emporte ; un id marqué `fait` dans `retours.json` est parti depuis l'appli.
+
 Types :
 - `le` d'un rappel : date-heure ISO **avec fuseau**. `le` d'une note, `ajoute_le`, `expire_le` : `"AAAA-MM-JJ"` ou `null`.
 - `sens` : `"info"`, `"surveiller"`, `"bon"` ou `"alerte"`. `icone` : `projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif` ou `info`.

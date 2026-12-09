@@ -29,14 +29,17 @@ class GoogleAuth {
         jeton = null
     }
 
-    private fun requete(): AuthorizationRequest =
+    private fun requete(envoi: Boolean = false): AuthorizationRequest =
         AuthorizationRequest.builder()
-            .setRequestedScopes(Config.SCOPES.map { Scope(it) })
+            .setRequestedScopes((Config.SCOPES + if (envoi) listOf(Config.SCOPE_ENVOI_GMAIL) else emptyList()).map { Scope(it) })
             .build()
 
+    /** Jeton qui permet aussi d'envoyer un mail Gmail (demandé seulement pour un envoi). */
+    suspend fun autoriserEnvoi(context: android.content.Context): Resultat = autoriser(context, envoi = true)
+
     /** Avec une Activity (écran de consentement possible) ou un simple Context (relève en arrière-plan). */
-    suspend fun autoriser(activity: android.content.Context): Resultat = try {
-        val r = Identity.getAuthorizationClient(activity).authorize(requete()).await()
+    suspend fun autoriser(activity: android.content.Context, envoi: Boolean = false): Resultat = try {
+        val r = Identity.getAuthorizationClient(activity).authorize(requete(envoi)).await()
         val pi = r.pendingIntent
         val t = r.accessToken
         when {

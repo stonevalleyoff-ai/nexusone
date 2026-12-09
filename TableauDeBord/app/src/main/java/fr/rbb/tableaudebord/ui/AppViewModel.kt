@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -90,6 +91,8 @@ data class InfoBoite(
     /** Dernières étapes de la relève, avec l'heure (pour comprendre un blocage). */
     val journal: List<String> = emptyList(),
 )
+
+private const val EN_COURS = "Envoi en cours…"
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -383,6 +386,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun apresConsentement(activity: Activity, data: Intent?) {
         when (val r = auth.depuisIntent(activity, data)) {
             is GoogleAuth.Resultat.Ok -> {
+                envoiApresAutorisation?.let { e ->
+                    envoiApresAutorisation = null
+                    _etatsEnvoi.value = _etatsEnvoi.value - e.id
+                    envoyerMail(e)
+                }
                 _synchro.value = _synchro.value.copy(enCours = true, message = null)
                 viewModelScope.launch { faireSynchro() }
             }
@@ -408,6 +416,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.skills.envoyer(api) }
             // Réglages demandés par Claude (reglages-claude-*.json), puis reglages.json à jour.
             runCatching { app.reglages.synchroniser(api) }.onSuccess { if (it.isNotEmpty()) rafraichirReglagesNotifs() }
+            // Mails préparés par Claude : notification des nouveaux, envoi de ceux confirmés de vive voix.
+            runCatching { app.expediteur.traiter(app.depot.vue.first().contenus.envois, api, auth) }
             runCatching { fr.rbb.tableaudebord.notif.Rappels.reprogrammer(app) }
             // Nouvelle version de l'appli ? (au plus une vérification par heure à l'ouverture)
             if (System.currentTimeMillis() - app.maj.etat.value.verifieeLe > 3_600_000L) {
@@ -495,6 +505,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val journalReglages = app.reglages.journal
+
+    // --- Mails préparés par Claude ---
+    private val _etatsEnvoi = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** id du mail → « Envoi en cours… » ou la raison d'un refus. */
+    val etatsEnvoi: StateFlow<Map<String, String>> = _etatsEnvoi.asStateFlow()
+    private var envoiApresAutorisation: fr.rbb.tableaudebord.model.EnvoiMail? = null
+
+    var confirmationParClaude: Boolean
+        get() = app.expediteur.confirmationParClaude
+        set(v) { app.expediteur.confirmationParClaude = v }
+
+    fun envoyerMail(e: fr.rbb.tableaudebord.model.EnvoiMail) {
+        if (_etatsEnvoi.value[e.id] == EN_COURS) return
+        _etatsEnvoi.value = _etatsEnvoi.value + (e.id to EN_COURS)
+        viewModelScope.launch {
+            if (auth.jeton == null) auth.autoriser(getApplication<Application>())
+            val issue = app.expediteur.envoyer(e, api, auth)
+            _etatsEnvoi.value = when (issue) {
+                is fr.rbb.tableaudebord.data.Expediteur.Issue.Envoye -> _etatsEnvoi.value - e.id
+                is fr.rbb.tableaudebord.data.Expediteur.Issue.Refuse -> _etatsEnvoi.value + (e.id to issue.raison)
+                is fr.rbb.tableaudebord.data.Expediteur.Issue.Autoriser -> {
+                    envoiApresAutorisation = e
+                    _consentement.value = issue.pendingIntent
+                    _etatsEnvoi.value + (e.id to "Autorise l'envoi Gmail dans l'écran Google, puis le mail part.")
+                }
+            }
+            if (issue is fr.rbb.tableaudebord.data.Expediteur.Issue.Envoye) {
+                majWidget()
+                envoyerSiConnecte()
+            }
+        }
+    }
+
+    fun annulerMail(id: String) {
+        _etatsEnvoi.value = _etatsEnvoi.value - id
+        terminer(id, "ignore")
+    }
 
     fun retablirReglages(index: Int) {
         viewModelScope.launch {

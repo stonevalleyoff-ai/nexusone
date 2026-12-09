@@ -236,6 +236,9 @@ fun EcranAujourdhui(
     versAgenda: () -> Unit = {},
     rappelFait: (String) -> Unit = {},
     masquerCarte: (String) -> Unit = {},
+    etatsEnvoi: Map<String, String> = emptyMap(),
+    envoyerMail: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit = {},
+    annulerMail: (String) -> Unit = {},
 ) {
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
     var demander by rememberSaveable { mutableStateOf(false) }
@@ -247,6 +250,9 @@ fun EcranAujourdhui(
             contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 104.dp),
         ) {
             item(key = "resume") { Resume(vue, fil, finance, versTaches, versAgenda, versFinance) }
+            if (vue.contenus.envois.isNotEmpty()) item(key = "envois") {
+                MailsAEnvoyer(vue.contenus.envois, etatsEnvoi, ouvrirDocument, envoyerMail, annulerMail)
+            }
             if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
             if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }
             if (vue.contenus.rappels.isNotEmpty()) item(key = "rappels") { RappelsProches(vue.contenus.rappels, rappelFait) }

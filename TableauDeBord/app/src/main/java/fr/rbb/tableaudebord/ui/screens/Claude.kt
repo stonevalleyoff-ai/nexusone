@@ -476,8 +476,14 @@ private fun DialogueCartes(r: ReglagesCartes, valider: (ReglagesCartes) -> Unit,
 // ---------------------------------------------------------------------------
 
 @Composable
-fun EcranReglagesClaude(journal: List<fr.rbb.tableaudebord.data.ChangementClaude>, retablir: (Int) -> Unit) {
+fun EcranReglagesClaude(
+    journal: List<fr.rbb.tableaudebord.data.ChangementClaude>,
+    retablir: (Int) -> Unit,
+    envoiParClaude: Boolean = true,
+    changerEnvoiParClaude: (Boolean) -> Unit = {},
+) {
     var aConfirmer by remember { mutableStateOf<Int?>(null) }
+    var parClaude by remember { mutableStateOf(envoiParClaude) }
     aConfirmer?.let { i ->
         AlertDialog(
             onDismissRequest = { aConfirmer = null },
@@ -497,6 +503,18 @@ fun EcranReglagesClaude(journal: List<fr.rbb.tableaudebord.data.ChangementClaude
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(4.dp, 8.dp),
             )
+        }
+        item {
+            Carte(Modifier.fillMaxWidth()) {
+                LigneRepere(
+                    "Mails confirmés de vive voix",
+                    detail = if (parClaude) "Quand tu dis à Claude « oui, envoie-le », un mail La Poste part à la synchronisation suivante " +
+                        "(un mail Gmail, Claude l'envoie lui-même). Réglage du téléphone seulement : Claude ne peut pas le changer."
+                    else "Coupé : un mail ne part que quand tu touches « Envoyer » sur sa carte.",
+                    fin = { Switch(checked = parClaude, onCheckedChange = { parClaude = it; changerEnvoiParClaude(it) }) },
+                    maxLignesDetail = 6,
+                )
+            }
         }
         if (journal.isEmpty()) {
             item { EtatVide(Icons.Outlined.AutoAwesome, "Aucun changement", "Les réglages changés par Claude apparaîtront ici, avec un bouton pour revenir en arrière.") }
@@ -521,5 +539,108 @@ fun EcranReglagesClaude(journal: List<fr.rbb.tableaudebord.data.ChangementClaude
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Mails préparés par Claude (page Aujourd'hui) : le mail, ses pièces jointes, Envoyer / Annuler
+// ---------------------------------------------------------------------------
+
+@Composable
+fun MailsAEnvoyer(
+    envois: List<fr.rbb.tableaudebord.model.EnvoiMail>,
+    etats: Map<String, String>,
+    ouvrirDocument: (driveId: String, titre: String) -> Unit,
+    envoyer: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit,
+    annuler: (String) -> Unit,
+) {
+    if (envois.isEmpty()) return
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TitreSection(if (envois.size == 1) "Mail à envoyer" else "Mails à envoyer")
+        envois.forEach { CarteMail(it, etats[it.id], ouvrirDocument, envoyer, annuler) }
+    }
+}
+
+@Composable
+private fun CarteMail(
+    e: fr.rbb.tableaudebord.model.EnvoiMail,
+    etat: String?,
+    ouvrirDocument: (String, String) -> Unit,
+    envoyer: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit,
+    annuler: (String) -> Unit,
+) {
+    var toutLire by remember(e.id) { mutableStateOf(false) }
+    var confirmer by remember(e.id) { mutableStateOf(false) }
+    var abandonner by remember(e.id) { mutableStateOf(false) }
+    val enCours = etat == "Envoi en cours…"
+    val boite = if (e.boite == "laposte") "La Poste" else "Gmail"
+    val probleme = fr.rbb.tableaudebord.data.VerifEnvoi.probleme(e)
+    if (confirmer) {
+        AlertDialog(
+            onDismissRequest = { confirmer = false },
+            title = { Text("Envoyer ce mail ?") },
+            text = { Text("Depuis $boite, à ${(e.a + e.cc).joinToString(", ")}" + if (e.piecesJointes.isEmpty()) "." else ", avec ${e.piecesJointes.size} pièce(s) jointe(s).") },
+            confirmButton = { TextButton(onClick = { confirmer = false; envoyer(e) }) { Text("Envoyer") } },
+            dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Pas maintenant") } },
+        )
+    }
+    if (abandonner) {
+        AlertDialog(
+            onDismissRequest = { abandonner = false },
+            title = { Text("Annuler ce mail ?") },
+            text = { Text("Il ne partira pas, et Claude le retirera.") },
+            confirmButton = { TextButton(onClick = { abandonner = false; annuler(e.id) }) { Text("Annuler le mail") } },
+            dismissButton = { TextButton(onClick = { abandonner = false }) { Text("Garder") } },
+        )
+    }
+    Carte(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PastilleEmoji("✉️", teinte = Sens.info, taille = 36.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(e.objet.ifBlank { "(sans objet)" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    e.raison?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                }
+                Pilule(boite)
+            }
+            if (e.statut == "confirme") Pilule("Confirmé à Claude : part à la prochaine synchronisation", Sens.positif, Sens.fondPositif)
+            LigneEntete("À", e.a)
+            LigneEntete("Cc", e.cc)
+            LigneEntete("Cci", e.cci)
+            Filet(retrait = 0.dp)
+            Text(e.corps, style = MaterialTheme.typography.bodyMedium, maxLines = if (toutLire) Int.MAX_VALUE else 8)
+            if (!toutLire && (e.corps.lines().size > 8 || e.corps.length > 500)) {
+                TextButton(onClick = { toutLire = true }, contentPadding = PaddingValues(0.dp)) { Text("Lire tout le mail") }
+            }
+            if (e.piecesJointes.isNotEmpty()) {
+                Text("Pièces jointes", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+                e.piecesJointes.forEach { p ->
+                    TextButton(onClick = { ouvrirDocument(p.driveId, p.titre) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text("📎 " + p.titre, maxLines = 1)
+                    }
+                }
+            }
+            (etat ?: probleme)?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = if (msg == etat && enCours) MaterialTheme.colorScheme.onSurfaceVariant else Sens.urgent)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = { abandonner = true }, enabled = !enCours) { Text("Annuler") }
+                androidx.compose.material3.Button(onClick = { confirmer = true }, enabled = !enCours && probleme == null) {
+                    Text(if (enCours) "Envoi…" else "Envoyer")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LigneEntete(nom: String, adresses: List<String>) {
+    if (adresses.isEmpty()) return
+    Row {
+        Text("$nom : ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(adresses.joinToString(", "), style = MaterialTheme.typography.bodySmall)
     }
 }
