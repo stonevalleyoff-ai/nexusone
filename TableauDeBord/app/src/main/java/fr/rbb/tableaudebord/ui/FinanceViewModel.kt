@@ -273,44 +273,110 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     /** Une demande de conseils part (publication d'energie.json, puis relais Claude). */
     val demandeEnergie: StateFlow<Boolean> = _demandeEnergie.asStateFlow()
 
+    /**
+     * Envoie une consigne à Claude par le relais. [avant] prépare Drive (publication d'un fichier…) et renvoie
+     * un message d'erreur, ou null pour continuer. Renvoie le message à afficher.
+     */
+    private suspend fun envoyerAClaude(
+        cle: String,
+        nom: String,
+        consigne: (tdb: String, pj: String) -> String,
+        reussi: String,
+        attendus: List<String> = listOf("claude"),
+        avant: suspend () -> String? = { null },
+    ): String = try {
+        when {
+            !app.lanceur.relaisPret -> "Le relais Claude n'est pas réglé : Plus → Tâches planifiées → Relais."
+            app.auth.autoriser(app) !is fr.rbb.tableaudebord.auth.GoogleAuth.Resultat.Ok -> "Connexion Google à refaire."
+            else -> {
+                runCatching { fr.rbb.tableaudebord.data.Dossiers.assurer(app.api) }
+                if (!fr.rbb.tableaudebord.data.Dossiers.prets) {
+                    "Dossiers Drive introuvables : réessaie après une synchronisation."
+                } else {
+                    avant() ?: run {
+                        val quand = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                        val r = app.lanceur.envoyer(
+                            cle,
+                            fr.rbb.tableaudebord.data.Consignes.enveloppe(nom, "demandé depuis l'appli", quand,
+                                consigne(fr.rbb.tableaudebord.data.Dossiers.tdb, fr.rbb.tableaudebord.data.Dossiers.pj)),
+                            attendus,
+                        )
+                        if (r == "Envoyé à Claude") reussi else r
+                    }
+                }
+            }
+        }
+    } catch (e: JetonInvalide) {
+        app.auth.oublierJeton()
+        "Connexion Google à refaire."
+    } catch (e: IOException) {
+        "Pas de connexion : réessaie plus tard."
+    }
+
     /** Demande à Claude ses conseils (analyse complète, ou réponse à [question]) : energie.json publié d'abord. */
     fun demanderConseilsEnergie(question: String?) {
         if (_demandeEnergie.value) return
         _demandeEnergie.value = true
         viewModelScope.launch {
+            val q = question?.trim()?.takeIf { it.isNotEmpty() }
             _message.value = try {
-                when {
-                    !app.lanceur.relaisPret -> "Le relais Claude n'est pas réglé : Plus → Tâches planifiées → Relais."
-                    app.auth.autoriser(app) !is fr.rbb.tableaudebord.auth.GoogleAuth.Resultat.Ok -> "Connexion Google à refaire."
-                    else -> {
-                        runCatching { fr.rbb.tableaudebord.data.Dossiers.assurer(app.api) }
-                        if (!fr.rbb.tableaudebord.data.Dossiers.prets) {
-                            "Dossiers Drive introuvables : réessaie après une synchronisation."
-                        } else if (!app.energie.publier(app.api)) {
-                            "Importe d'abord un export Linky."
-                        } else {
-                            val quand = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
-                            val q = question?.trim()?.takeIf { it.isNotEmpty() }
-                            val r = app.lanceur.envoyer(
-                                "energie-" + (q?.hashCode() ?: quand.hashCode()),
-                                fr.rbb.tableaudebord.data.Consignes.enveloppe(
-                                    if (q == null) "Conseils énergie" else "Question énergie", "demandé depuis l'appli", quand,
-                                    fr.rbb.tableaudebord.data.Consignes.energie(q, fr.rbb.tableaudebord.data.Dossiers.tdb, fr.rbb.tableaudebord.data.Dossiers.pj),
-                                ),
-                                listOf("claude"),
-                            )
-                            if (r == "Envoyé à Claude") "Demande envoyée à Claude : ses conseils arrivent dans quelques minutes, ici même." else r
-                        }
-                    }
-                }
-            } catch (e: JetonInvalide) {
-                app.auth.oublierJeton()
-                "Connexion Google à refaire."
-            } catch (e: IOException) {
-                "Pas de connexion : réessaie plus tard."
+                envoyerAClaude(
+                    "energie-" + (q?.hashCode() ?: System.currentTimeMillis().hashCode()),
+                    if (q == null) "Conseils énergie" else "Question énergie",
+                    { tdb, pj -> fr.rbb.tableaudebord.data.Consignes.energie(q, tdb, pj) },
+                    "Demande envoyée à Claude : ses conseils arrivent dans quelques minutes, ici même.",
+                    avant = { if (!app.energie.publier(app.api)) "Importe d'abord un export Linky." else null },
+                )
             } finally {
                 _demandeEnergie.value = false
             }
+        }
+    }
+
+    // ---------- Factures par contrat (Finance/factures.json, écrit par Claude) ----------
+
+    val factures: StateFlow<fr.rbb.tableaudebord.data.EtatFactures> = app.factures.etat
+
+    fun replierFactures(replie: Boolean) = app.factures.replier(replie)
+
+    fun masquerBloc(id: String) = app.factures.masquer(id)
+
+    /** Facture dans le mauvais bloc : corrigée tout de suite ici, et signalée à Claude (retours.json). */
+    fun deplacerFacture(factureId: String, versBloc: String) {
+        app.factures.corriger(factureId, versBloc)
+        viewModelScope.launch {
+            app.depot.marquer(factureId, "note", null, fr.rbb.tableaudebord.data.DepotFactures.PREFIXE_CORRECTION + versBloc)
+            runCatching { if (app.auth.jeton != null) app.depot.synchroniser(app.api) }
+        }
+    }
+
+    /** Inventaire des 12 derniers mois de factures, tout de suite (sinon à l'archivage du dimanche). */
+    fun retrouverFactures() {
+        viewModelScope.launch {
+            _message.value = envoyerAClaude(
+                "factures-inventaire-" + java.time.LocalDate.now(),
+                "Inventaire des factures",
+                { tdb, pj ->
+                    fr.rbb.tableaudebord.data.Consignes.inventaireFactures(tdb, pj, force = true) +
+                        "\n\nRéponse finale courte : contrats trouvés par famille, total par mois, contrats sans montant ou dont le contrat est introuvable."
+                },
+                "Demande envoyée à Claude : il retrouve tes factures (cela peut prendre un moment), puis Actualiser.",
+                attendus = emptyList(),
+            )
+        }
+    }
+
+    /** Question à Claude sur un contrat (réponse dans la page Aujourd'hui, en conseil). */
+    fun questionContrat(bloc: fr.rbb.tableaudebord.data.BlocFacture, texte: String) {
+        if (texte.isBlank()) return
+        viewModelScope.launch {
+            val q = "Sur mon contrat « ${fr.rbb.tableaudebord.data.Factures.nom(bloc)} » (${bloc.fournisseur}, bloc « ${bloc.id} » de Finance/factures.json) : ${texte.trim()}"
+            _message.value = envoyerAClaude(
+                "question-" + q.hashCode(),
+                "Question",
+                { tdb, _ -> fr.rbb.tableaudebord.data.Consignes.question(q, tdb) },
+                "Question envoyée : réponse dans quelques minutes, dans Aujourd'hui.",
+            )
         }
     }
 

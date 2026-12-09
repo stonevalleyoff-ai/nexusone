@@ -236,6 +236,16 @@ Les données sont dans une base chiffrée à part (`finance.db`, même clé que 
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
+## Factures par contrat (en haut de Finance)
+
+Un volet en haut de Finance montre le total de tes contrats (par mois et par an), puis un bloc par contrat : électricité, gaz, eau, chaque assurance (habitation, auto, moto, mutuelle, emprunteur, prévoyance, scolaire, juridique, animaux, garanties), internet, mobile, loyer et charges, crédits, impôts locaux, entretien, abonnements, banque… Chaque bloc donne le fournisseur, le montant par mois et par an (« ≈ » quand il est calculé), et une pastille « Hausse », « Échéance » (résiliation dans les 45 jours) ou « À vérifier ». Le volet se replie sur une ligne.
+
+- **Qui le remplit** : Claude, au tri du matin. Chaque facture, échéancier, avis d'échéance ou contrat reçu (mail, boîte relayée, fichier déposé) va dans le bloc de son contrat, dans `Finance/factures.json`. L'archivage du dimanche, ou le bouton « Retrouver mes factures des 12 derniers mois », fait une fois l'inventaire des 12 derniers mois.
+- **Le détail d'un bloc** : montants, fréquence et mode de paiement, hausse, contrat (ouvrable dans Drive, avec l'échéance et la date limite de résiliation du suivi administratif), factures et documents (ouvrables), évolution des 12 dernières échéances. Actions : « Voir ma consommation » (électricité), « Poser une question à Claude », « Préparer la résiliation », « Masquer ce contrat ».
+- **Une facture dans le mauvais contrat** : menu de la facture → « Pas le bon contrat… ». Elle change de bloc tout de suite, et Claude reprend la correction au tri suivant.
+- **Tout voir** : tous les contrats par famille, avec le total de chaque famille.
+- **Réglable par Claude** : section `factures` de `reglages.json` (volet affiché ou caché, replié, contrats masqués).
+
 ## Analyse des relevés bancaires (Finance → Analyse)
 
 - **Dépôt unique :** relevés, bulletins de salaire, contrats, factures… passent tous par le même dépôt (Documents,

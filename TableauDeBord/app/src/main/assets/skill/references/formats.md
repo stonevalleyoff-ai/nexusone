@@ -146,6 +146,30 @@ Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"or
 - `gain_eur_an` : estimation en euros par an, ou `null`. Ids stables (`cl-en-<sujet>`) ; un conseil marqué `fait` ou `ignore` dans `retours.json` disparaît de l'appli.
 - L'appli montre l'avis le plus récent (`maj_le`), les conseils encore ouverts et les 5 dernières réponses.
 
+## Finance/factures.json (écrit par Claude, lu par l'appli)
+
+```json
+{
+  "schema_version": 1, "genere_le": "2026-12-09T07:10:00+01:00", "inventaire_fait": true,
+  "blocs": [
+    {"id": "assurance_auto-maif-clio", "categorie": "assurance_auto", "nom": "Assurance auto — Clio", "fournisseur": "MAIF",
+     "contrat": {"suivi_id": "ct-maif-clio", "titre": "Conditions particulières 2026", "drive_id": "…", "debut": "2021-03-01", "introuvable": false},
+     "montant_mensuel": null, "montant_annuel": 540.0, "frequence": "annuel", "mode_paiement": "prelevement",
+     "prochaine_echeance": "2027-01-05", "resiliation_avant": "2027-01-04",
+     "factures": [{"id": "<id Drive ou id du fil Gmail>", "date": "2026-01-05", "periode": "2026", "montant": 540.0,
+                   "type": "avis_echeance", "drive_id": "…", "titre": "MAIF - avis d'échéance 2026.pdf"}],
+     "hausse": {"ancien": 510.0, "nouveau": 540.0, "depuis": "2026-01-05", "pourcentage": 5.9},
+     "note": "Cotisation en hausse de 30 € ; bonus inchangé.", "statut": "actif"}
+  ],
+  "documents_traites": [{"id": "…", "bloc": "assurance_auto-maif-clio"}]
+}
+```
+
+- `categorie` : `electricite`, `gaz`, `chauffage`, `eau`, `internet`, `mobile`, `assurance_habitation`, `assurance_auto`, `assurance_moto`, `mutuelle`, `assurance_emprunteur`, `prevoyance`, `assurance_scolaire`, `protection_juridique`, `assurance_animaux`, `garantie`, `assurance_autre`, `loyer`, `charges`, `credit_immobilier`, `credit`, `impots_locaux`, `entretien`, `streaming`, `presse`, `sport`, `transport`, `logiciel`, `abonnement`, `banque`, `autre`.
+- Un bloc = un contrat (un fournisseur pour un objet) ; id stable `<categorie>-<fournisseur>[-<objet>]`, minuscules sans accents.
+- `frequence` : `mensuel`, `bimestriel`, `trimestriel`, `semestriel`, `annuel` ou `ponctuel`. `type` d'un document : `facture`, `echeancier`, `avis_echeance`, `regularisation`, `contrat`, `avenant` ou `resiliation`. `statut` : `actif`, `resilie` ou `a_verifier`.
+- Un seul des deux montants connu : l'autre à `null`, l'appli calcule (affiché avec « ≈ »). Jamais de numéro de contrat complet, d'IBAN ni d'adresse.
+
 ## energie.json (écrit par l'appli, lecture seule)
 
 Publié dans « Tableau de bord » quand l'analyse change. Agrégats seulement :
@@ -242,7 +266,8 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
     "mises_a_jour": {"automatique": true},
     "tarifs": {"bleuHc": 0.1356, "bleuHp": 0.1654, "blancHc": 0.1536, "blancHp": 0.1921, "rougeHc": 0.1615, "rougeHp": 0.7295,
                "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0},
-    "foyer": {"surface": 80, "personnes": 2, "logement": "maison", "chauffage": "electrique", "eau_chaude": "electrique", "puissance_kva": 9}
+    "foyer": {"surface": 80, "personnes": 2, "logement": "maison", "chauffage": "electrique", "eau_chaude": "electrique", "puissance_kva": 9},
+    "factures": {"afficher": true, "replie": false, "blocs_masques": []}
   },
   "sur_le_telephone_seulement": ["mot de passe de la boîte La Poste", "…"],
   "demandes_traitees": [

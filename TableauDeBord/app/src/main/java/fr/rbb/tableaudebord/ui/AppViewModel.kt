@@ -412,6 +412,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.archives.synchroniser(api) }
             runCatching { app.suivi.synchroniser(api) }
             runCatching { app.salaires.synchroniser(api) }
+            runCatching { app.factures.synchroniser(api) }
             // Skills de Claude : réglages envoyés dans Drive, rappels réarmés sur ce qui vient d'arriver.
             runCatching { app.skills.envoyer(api) }
             // Réglages demandés par Claude (reglages-claude-*.json), puis reglages.json à jour.

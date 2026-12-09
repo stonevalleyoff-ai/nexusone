@@ -72,6 +72,8 @@ data class Reglages(
     val tarifs: Tarifs? = null,
     /** Description du logement pour l'analyse de la consommation. */
     val foyer: Foyer? = null,
+    /** Volet Factures en haut de Finance. */
+    val factures: ReglagesFactures? = null,
 )
 
 @Serializable
@@ -271,6 +273,20 @@ object ValidationReglages {
             }
         }
 
+        d.factures?.let { f ->
+            when {
+                f.blocsMasques.size > 200 || f.blocsMasques.any { it.isBlank() || it.length > 120 } -> refus += "Factures : liste de blocs masqués invalide"
+                f != actuel.factures -> {
+                    sortie = sortie.copy(factures = f)
+                    changements += "Factures : " + listOf(
+                        if (f.afficher) "volet affiché" else "volet caché",
+                        if (f.replie) "replié" else "déplié",
+                        "${f.blocsMasques.size} bloc(s) masqué(s)",
+                    ).joinToString(", ")
+                }
+            }
+        }
+
         return Verdict(sortie, changements, refus)
     }
 
@@ -329,6 +345,7 @@ class DepotReglages(private val app: TdbApp) {
             misesAJour = MajDrive(app.maj.automatique),
             tarifs = app.energie.etat.value.tarifs,
             foyer = app.energie.etat.value.foyer,
+            factures = app.factures.etat.value.reglages,
         )
     }
 
@@ -362,6 +379,7 @@ class DepotReglages(private val app: TdbApp) {
         r.misesAJour?.let { app.maj.automatique = it.automatique }
         r.tarifs?.let { app.energie.changerTarifs(it) }
         r.foyer?.let { app.energie.changerFoyer(it) }
+        r.factures?.let { app.factures.changerReglages(it) }
         app.reprogrammer()
         return refus
     }
@@ -450,6 +468,7 @@ class DepotReglages(private val app: TdbApp) {
             misesAJour = a.misesAJour.takeIf { "Mises à jour" in noms },
             tarifs = a.tarifs.takeIf { "Tarifs" in noms },
             foyer = (a.foyer ?: Foyer()).takeIf { "Foyer" in noms },
+            factures = (a.factures ?: ReglagesFactures()).takeIf { "Factures" in noms },
         )
         appliquer(touche)
         ecrireJournal(j.mapIndexed { i, x -> if (i == index) x.copy(retabli = true) else x })

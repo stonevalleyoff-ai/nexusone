@@ -135,7 +135,11 @@ private fun nomType(t: String) = when (t) {
 // ---------------------------------------------------------------------------
 
 @Composable
-fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit = vm::preparerImport) {
+fun EcranFinance(
+    vm: FinanceViewModel,
+    deposer: (List<android.net.Uri>) -> Unit = vm::preparerImport,
+    ouvrirDocument: (driveId: String, titre: String) -> Unit = { _, _ -> },
+) {
     val salaires by vm.salaires.collectAsStateWithLifecycle()
     val etat by vm.etat.collectAsStateWithLifecycle()
     val mois by vm.mois.collectAsStateWithLifecycle()
@@ -160,6 +164,34 @@ fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit 
     }
     var onglet by rememberSaveable { mutableStateOf(0) }
     val snack = remember { SnackbarHostState() }
+    val factures by vm.factures.collectAsStateWithLifecycle()
+    val contratsSuivi = suivi.suivi?.contrats.orEmpty()
+    var blocOuvert by rememberSaveable { mutableStateOf<String?>(null) }
+    var toutesFactures by rememberSaveable { mutableStateOf(false) }
+    var aResilierBloc by remember { mutableStateOf<fr.rbb.tableaudebord.data.BlocFacture?>(null) }
+    aResilierBloc?.let { b ->
+        DialogueResiliation(b.fournisseur.ifBlank { fr.rbb.tableaudebord.data.Factures.nom(b) }, fermer = { aResilierBloc = null }, valider = { motif ->
+            vm.demanderResiliation(b.contrat?.suiviId ?: ("facture:" + b.id), b.fournisseur.ifBlank { fr.rbb.tableaudebord.data.Factures.nom(b) }, motif)
+            aResilierBloc = null
+        })
+    }
+    if (toutesFactures) {
+        EcranToutesFactures(factures, contratsSuivi, fermer = { toutesFactures = false }, ouvrir = { blocOuvert = it.id })
+    }
+    factures.blocs.firstOrNull { it.id == blocOuvert }?.let { b ->
+        EcranBlocFacture(
+            b = b,
+            tous = factures.blocs,
+            suivi = contratsSuivi,
+            fermer = { blocOuvert = null },
+            ouvrirDocument = ouvrirDocument,
+            deplacer = vm::deplacerFacture,
+            masquer = { vm.masquerBloc(b.id); blocOuvert = null },
+            resilier = { aResilierBloc = b },
+            question = { vm.questionContrat(b, it) },
+            versEnergie = if (b.categorie == "electricite") ({ blocOuvert = null; toutesFactures = false; onglet = FinanceViewModel.ONGLET_ENERGIE }) else null,
+        )
+    }
 
     LaunchedEffect(message) {
         message?.let {
@@ -187,6 +219,14 @@ fun EcranFinance(vm: FinanceViewModel, deposer: (List<android.net.Uri>) -> Unit 
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         } else {
             Column(Modifier.fillMaxSize()) {
+                VoletFactures(
+                    factures,
+                    contratsSuivi,
+                    replier = vm::replierFactures,
+                    ouvrir = { blocOuvert = it.id },
+                    toutVoir = { toutesFactures = true },
+                    retrouver = vm::retrouverFactures,
+                )
                 val nonLues = analyse.nonLues.size
                 OngletsPilules(
                     listOf(

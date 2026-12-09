@@ -738,7 +738,16 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 )
             }
             composable(Onglet.Finance.route) {
-                EcranFinance(vmFinance, deposer = { vm.preparerDepot(it) })
+                EcranFinance(
+                    vmFinance,
+                    deposer = { vm.preparerDepot(it) },
+                    ouvrirDocument = { id, titre ->
+                        val f = DriveFichier(id, titre, if (titre.endsWith(".pdf", true)) "application/pdf" else "")
+                        vm.telecharger(f) { fichier ->
+                            if (f.estPdf) vm.ouvrirPdf(fichier, titre) else ouvrirAvecAutreAppli(contexte, fichier)
+                        }
+                    },
+                )
             }
         }
     }
