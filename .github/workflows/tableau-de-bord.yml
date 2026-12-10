@@ -96,11 +96,19 @@ jobs:
           done
           git log -1 --pretty=%B > "$RUNNER_TEMP/notes.txt"
           TAG="tdb-${{ github.run_number }}"
-          gh release create "$TAG" "$RUNNER_TEMP"/version/* \
-            --target "${{ github.sha }}" \
-            --title "Tableau de bord n°${{ github.run_number }}" \
-            --notes-file "$RUNNER_TEMP/notes.txt" \
-            --latest
+          # GitHub répond parfois 500 pendant un incident : jusqu'à 4 essais, espacés.
+          for essai in 1 2 3 4; do
+            if gh release create "$TAG" "$RUNNER_TEMP"/version/* \
+              --target "${{ github.sha }}" \
+              --title "Tableau de bord n°${{ github.run_number }}" \
+              --notes-file "$RUNNER_TEMP/notes.txt" \
+              --latest; then
+              break
+            fi
+            [ "$essai" = 4 ] && exit 1
+            echo "Publication refusée (essai $essai), nouvel essai dans $((essai * 30)) s"
+            sleep $((essai * 30))
+          done
           gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^tdb-' | sort -t- -k2 -n -r | tail -n +6 | while read -r ancien; do
             gh release delete "$ancien" --yes --cleanup-tag || true
           done
