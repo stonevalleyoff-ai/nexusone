@@ -29,7 +29,7 @@ enum class Modele(val cle: String, val nom: String, val description: String) {
     ),
     RELEVES("releves", "Analyse des relevés et des salaires", "Relevés bancaires (alertes, prélèvements, conseils) et bulletins de salaire (commentaires, points à vérifier)."),
     SUIVI("suivi", "Suivi administratif", "Contrats, papiers, santé, colis, résiliations : passe complète (sans archivage)."),
-    ENERGIE("energie", "Conseils énergie", "Claude analyse ta consommation d'électricité (export Linky importé dans Finance → Factures → ⚡ Ma consommation d'électricité) et met à jour ses conseils."),
+    ENERGIE("energie", "Conseils énergie", "Claude analyse ta consommation d'électricité (export Linky importé dans Finance → Analyse → ⚡ Électricité) et met à jour ses conseils."),
     PERSO("perso", "Tâche personnalisée", "Ta propre consigne : le résultat s'affiche en tâches, rendez-vous, conseils ou documents."),
     ;
 

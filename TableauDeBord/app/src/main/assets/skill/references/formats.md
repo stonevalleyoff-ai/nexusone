@@ -169,6 +169,8 @@ Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"or
 }
 ```
 
+- Eau (et tout contrat au compteur) : ajouter au bloc `"prix_unitaire"` (€ TTC du m³, eau + assainissement + taxes) et `"abonnement_annuel"` (parts fixes TTC par an), et à chaque facture `"index_compteur"` (nouvel index en m³), `"date_releve"` (AAAA-MM-JJ) et `"quantite"` (m³ facturés), quand la facture les donne. L'appli en tire l'estimation annuelle et la prochaine facture (Finance → Analyse → 💧 Eau).
+
 - `categorie` : `electricite`, `gaz`, `chauffage`, `eau`, `internet`, `mobile`, `assurance_habitation`, `assurance_auto`, `assurance_moto`, `mutuelle`, `assurance_emprunteur`, `prevoyance`, `assurance_scolaire`, `protection_juridique`, `assurance_animaux`, `garantie`, `assurance_autre`, `loyer`, `charges`, `credit_immobilier`, `credit`, `impots_locaux`, `entretien`, `streaming`, `presse`, `sport`, `transport`, `logiciel`, `abonnement`, `banque`, `autre`.
 - Un bloc = un contrat (un fournisseur pour un objet) ; id stable `<categorie>-<fournisseur>[-<objet>]`, minuscules sans accents.
 - `frequence` : `mensuel`, `bimestriel`, `trimestriel`, `semestriel`, `annuel` ou `ponctuel`. `type` d'un document : `facture`, `echeancier`, `avis_echeance`, `regularisation`, `contrat`, `avenant` ou `resiliation`. `statut` : `actif`, `resilie` ou `a_verifier`.

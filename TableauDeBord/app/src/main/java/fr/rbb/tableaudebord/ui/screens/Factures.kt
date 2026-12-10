@@ -57,7 +57,6 @@ import fr.rbb.tableaudebord.data.Contrat
 import fr.rbb.tableaudebord.data.EtatFactures
 import fr.rbb.tableaudebord.data.Facture
 import fr.rbb.tableaudebord.data.Factures
-import fr.rbb.tableaudebord.data.EtatEnergie
 import fr.rbb.tableaudebord.data.LienPrelevements
 import fr.rbb.tableaudebord.data.Rapprochement
 import fr.rbb.tableaudebord.data.SuiviPrelevement
@@ -93,7 +92,7 @@ private fun nomPaiement(m: String?) = when (m) {
 }
 
 /**
- * Onglet « Factures » de Finance : contrats, prélèvements et énergie au même endroit.
+ * Onglet « Factures » de Finance : contrats et prélèvements au même endroit (la consommation est dans Analyse).
  * Un contrat par ligne, rangé par famille, avec le prélèvement qui le paie ; puis les prélèvements sans contrat.
  */
 @Composable
@@ -102,9 +101,7 @@ fun VueCharges(
     suivi: List<Contrat>,
     rapprochement: Rapprochement,
     prelevements: List<SuiviPrelevement>,
-    energie: EtatEnergie,
     ouvrir: (BlocFacture) -> Unit,
-    ouvrirEnergie: () -> Unit,
     ouvrirPrelevement: (SuiviPrelevement) -> Unit,
     resilier: (String, String) -> Unit,
     demandee: (String) -> Boolean,
@@ -155,30 +152,6 @@ fun VueCharges(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         FilledTonalButton(onClick = retrouver, modifier = Modifier.fillMaxWidth()) { Text("Retrouver mes factures des 12 derniers mois") }
-                    }
-                }
-            }
-        }
-        val electricite = blocs.any { it.categorie == "electricite" }
-        if (energie.jours.isNotEmpty() || electricite) {
-            item(key = "energie") {
-                Carte(Modifier.fillMaxWidth(), onClick = ouvrirEnergie) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("⚡", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(40.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Ma consommation d'électricité", style = MaterialTheme.typography.titleSmall)
-                            val b = energie.bilan
-                            Text(
-                                when {
-                                    b != null -> "%.0f kWh du %s au %s · %s en Tempo".format(b.totalKwh, jourEnClair(b.debut), jourEnClair(b.fin), eurosRonds.format(b.coutTempo))
-                                    energie.jours.isNotEmpty() -> "${energie.jours.size} jours de relevés Linky"
-                                    else -> "Importe tes relevés Linky pour l'analyse et les conseils de Claude"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
                     }
                 }
             }
@@ -367,7 +340,8 @@ fun EcranBlocFacture(
     masquer: () -> Unit,
     resilier: (() -> Unit)?,
     question: (String) -> Unit,
-    versEnergie: (() -> Unit)?,
+    /** Électricité ou eau : ouvre la consommation dans Finance → Analyse. */
+    versConso: (() -> Unit)?,
     lien: LienPrelevements? = null,
     ouvrirPrelevement: (SuiviPrelevement) -> Unit = {},
 ) {
@@ -525,7 +499,7 @@ fun EcranBlocFacture(
             }
             item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    versEnergie?.let { OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Voir ma consommation d'électricité") } }
+                    versConso?.let { OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text(if (b.categorie == "eau") "Voir ma consommation d'eau" else "Voir ma consommation d'électricité") } }
                     OutlinedButton(onClick = { poser = true }, modifier = Modifier.fillMaxWidth()) { Text("Poser une question à Claude") }
                     if (resilier != null && b.statut != "resilie") OutlinedButton(onClick = resilier, modifier = Modifier.fillMaxWidth()) { Text("Préparer la résiliation") }
                     TextButton(onClick = { confirmerMasquer = true }, modifier = Modifier.fillMaxWidth()) { Text("Masquer ce contrat") }

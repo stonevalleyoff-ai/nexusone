@@ -239,12 +239,11 @@ Les données sont dans une base chiffrée à part (`finance.db`, même clé que 
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
-## Factures, prélèvements et énergie (Finance → Factures)
+## Factures et prélèvements (Finance → Factures)
 
 Un seul onglet réunit ce que tu paies chaque mois :
 
 - **En haut** : le total par mois (contrats + autres prélèvements) et par an.
-- **⚡ Ma consommation d'électricité** : ouvre l'analyse énergie (voir « Énergie » plus bas). Le contrat d'électricité y mène aussi.
 - **Les contrats, par famille** (énergie et eau, télécom, assurances, logement et crédits, abonnements…), chacun avec le prélèvement qui le paie (« prélevé 92 € »). L'appli rapproche le contrat du prélèvement par le nom du fournisseur, sinon par la catégorie quand elle est sans ambiguïté ; elle signale un prélèvement qui ne correspond pas au montant des factures.
 - **Autres prélèvements** : ceux qu'aucun contrat n'explique, des mois saisis (Excel) et des relevés bancaires analysés par Claude réunis quand ils désignent le même fournisseur. Toucher → prix d'année en année ou « Préparer la résiliation… ». Puis les prélèvements arrêtés et « Réimporter l'Excel ».
 
@@ -329,7 +328,19 @@ L'onglet Salaire montre le bulletin du mois choisi avec la variation, le comment
 
 La première fois, l'archivage du dimanche reprend les bulletins et relevés déjà présents dans les archives et dans Gmail (24 derniers mois).
 
-## Énergie (Finance → Factures → ⚡ Ma consommation d'électricité)
+## Analyse : banque, électricité, eau (Finance → Analyse)
+
+L'onglet Analyse a trois volets : **Banque** (relevés analysés par Claude), **⚡ Électricité** et **💧 Eau**. Les contrats d'électricité et d'eau de l'onglet Factures y mènent aussi (« Voir ma consommation »).
+
+### Eau (Finance → Analyse → 💧 Eau)
+
+- **Relevés du compteur** : « Ajouter un relevé » (date, index en m³ : les chiffres noirs, les rouges après la virgule ; « Nouveau compteur » s'il a été changé). Claude ajoute aussi l'index de chaque facture d'eau qu'il range (🧾). L'appli refuse un index plus bas que le précédent, sauf nouveau compteur.
+- **Consommation** : litres par jour, m³ et coût par an, à partir du premier et du dernier relevé ; rythme depuis l'avant-dernier relevé ; repère d'un foyer du même nombre de personnes (≈ 150 L par jour et par personne, réglé dans « Ton foyer » de l'électricité). **Fuite possible** quand le rythme récent dépasse le double de l'habitude.
+- **Prochaine facture estimée**, ou **régularisation estimée** si le contrat est mensualisé : m³ depuis l'index de la dernière facture, prolongés jusqu'à la date de la prochaine facture (lue par Claude, sinon dernière facture + périodicité), au prix du m³ plus l'abonnement ; moins les mensualités déjà prélevées.
+- **Tarif** : prix du m³, abonnement, mensualité et date de la prochaine facture viennent des factures (Claude les y lit) ; chacun se corrige à la main.
+- L'appli publie `eau.json` dans « Tableau de bord » pour que Claude puisse répondre sur l'eau.
+
+### Électricité (Finance → Analyse → ⚡ Électricité)
 
 Import d'un export Linky (site Enedis, « Mes données » : le classeur Excel .xlsx tel quel, ou un CSV ; de préférence la courbe de charge horaire). Le calcul se fait sur le téléphone : consommation par jour Tempo (6h → 6h, heures creuses 22h-6h), couleurs passées récupérées sur api-couleur-tempo.fr, coût réel par couleur, comparaison avec l'option Base, conseils. Tarifs modifiables (par défaut : grille Tempo d'août 2026 et Base de janvier 2026, à vérifier sur la facture).
 

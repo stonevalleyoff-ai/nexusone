@@ -48,6 +48,10 @@ data class BlocFacture(
     val note: String? = null,
     /** actif | resilie | a_verifier */
     val statut: String = "actif",
+    /** Eau (et énergies au compteur) : prix TTC de l'unité facturée (€/m³), relevé sur la dernière facture. */
+    @SerialName("prix_unitaire") val prixUnitaire: Double? = null,
+    /** Part fixe annuelle TTC (abonnement), relevée sur la dernière facture. */
+    @SerialName("abonnement_annuel") val abonnementAnnuel: Double? = null,
 )
 
 @Serializable
@@ -71,6 +75,12 @@ data class Facture(
     val type: String = "facture",
     @SerialName("drive_id") val driveId: String? = null,
     val titre: String? = null,
+    /** Index du compteur relevé sur la facture (m³ pour l'eau). */
+    @SerialName("index_compteur") val indexCompteur: Double? = null,
+    /** Date du relevé de cet index (AAAA-MM-JJ) ; à défaut, [date]. */
+    @SerialName("date_releve") val dateReleve: String? = null,
+    /** Quantité facturée sur la période (m³ pour l'eau). */
+    val quantite: Double? = null,
 )
 
 @Serializable

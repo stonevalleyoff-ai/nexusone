@@ -264,6 +264,26 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun changerFoyer(f: fr.rbb.tableaudebord.data.Foyer) = app.energie.changerFoyer(f)
 
+    /** Relevés du compteur d'eau et tarif corrigé (Finance → Analyse → Eau). */
+    val eau: StateFlow<fr.rbb.tableaudebord.data.EtatEau> = app.eau.etat
+
+    /** Ajoute un relevé ; renvoie le refus en clair, ou null. */
+    fun ajouterReleveEau(r: fr.rbb.tableaudebord.data.ReleveEau): String? =
+        app.eau.ajouter(r, fr.rbb.tableaudebord.data.Eau.contrat(app.factures.etat.value.blocs)).also { if (it == null) publierEau() }
+
+    fun supprimerReleveEau(id: String) { app.eau.supprimer(id); publierEau() }
+
+    fun changerTarifEau(t: fr.rbb.tableaudebord.data.TarifEau) { app.eau.changerTarif(t); publierEau() }
+
+    /** eau.json pour Claude ; sans réseau, ce sera à la prochaine modification. */
+    private fun publierEau() {
+        viewModelScope.launch {
+            runCatching {
+                app.eau.publier(app.api, fr.rbb.tableaudebord.data.Eau.contrat(app.factures.etat.value.blocs), app.energie.etat.value.foyer.personnes)
+            }
+        }
+    }
+
     /** Dernier avis de Claude sur la consommation (section « energie » de ses synthèses). */
     val avisEnergie: StateFlow<fr.rbb.tableaudebord.model.AvisEnergie?> =
         kotlinx.coroutines.flow.flow { app.depot.vue.collect { emit(it.contenus.energie) } }

@@ -167,7 +167,9 @@ fun EcranFinance(
     val factures by vm.factures.collectAsStateWithLifecycle()
     val contratsSuivi = suivi.suivi?.contrats.orEmpty()
     var blocOuvert by rememberSaveable { mutableStateOf<String?>(null) }
-    var energieOuverte by rememberSaveable { mutableStateOf(false) }
+    // Sous-onglet d'Analyse : 0 Banque, 1 Électricité, 2 Eau.
+    var sousAnalyse by rememberSaveable { mutableStateOf(0) }
+    val eau by vm.eau.collectAsStateWithLifecycle()
     var prelevementOuvert by rememberSaveable { mutableStateOf<String?>(null) }
     val prelevements = remember(etat) { etat?.prelevements.orEmpty() }
     val rapprochement = remember(factures.blocs, prelevements, analyse.analyse) {
@@ -191,7 +193,11 @@ fun EcranFinance(
             masquer = { vm.masquerBloc(b.id); blocOuvert = null },
             resilier = { aResilierBloc = b },
             question = { vm.questionContrat(b, it) },
-            versEnergie = if (b.categorie == "electricite") ({ blocOuvert = null; energieOuverte = true }) else null,
+            versConso = when (b.categorie) {
+                "electricite" -> ({ blocOuvert = null; onglet = FinanceViewModel.ONGLET_ANALYSE; sousAnalyse = 1 })
+                "eau" -> ({ blocOuvert = null; onglet = FinanceViewModel.ONGLET_ANALYSE; sousAnalyse = 2 })
+                else -> null
+            },
             lien = rapprochement.parBloc[b.id],
             ouvrirPrelevement = { prelevementOuvert = it.cle },
         )
@@ -199,23 +205,6 @@ fun EcranFinance(
     prelevements.firstOrNull { it.cle == prelevementOuvert }?.let { s ->
         PleinEcran(s.nom, fermer = { prelevementOuvert = null }) { DetailPrelevement(s, retour = { prelevementOuvert = null }, entete = false) }
     }
-    if (energieOuverte) {
-        PleinEcran("⚡  Électricité", fermer = { energieOuverte = false }) {
-            VueEnergie(
-                etat = energie,
-                importer = vm::importerLinky,
-                recalculer = vm::recalculerEnergie,
-                changerTarifs = vm::changerTarifs,
-                effacer = vm::effacerEnergie,
-                changerFoyer = vm::changerFoyer,
-                avis = avisEnergie,
-                demandeEnCours = demandeEnergie,
-                demanderClaude = vm::demanderConseilsEnergie,
-                conseilClaude = vm::conseilEnergie,
-            )
-        }
-    }
-
     LaunchedEffect(message) {
         message?.let {
             snack.showSnackbar(it)
@@ -223,7 +212,7 @@ fun EcranFinance(
         }
     }
     LaunchedEffect(ongletDemande) {
-        ongletDemande?.let { onglet = it; vm.ongletOuvert() }
+        ongletDemande?.let { onglet = it; if (it == FinanceViewModel.ONGLET_ANALYSE) sousAnalyse = 0; vm.ongletOuvert() }
     }
     if (aImporter.isNotEmpty() || refuses.isNotEmpty()) {
         DialogueImportReleves(
@@ -252,22 +241,49 @@ fun EcranFinance(
                     choisi = onglet,
                 ) { onglet = it }
                 when {
-                    onglet == FinanceViewModel.ONGLET_ANALYSE -> VueAnalyse(
-                        etat = analyse,
-                        envoi = envoiReleves,
-                        importer = deposer,
-                        marquer = vm::marquerAlerte,
-                        toutVu = vm::toutVu,
-                    )
+                    onglet == FinanceViewModel.ONGLET_ANALYSE -> Column(Modifier.fillMaxSize()) {
+                        OngletsPilules(listOf("Banque", "⚡ Électricité", "💧 Eau"), choisi = sousAnalyse) { sousAnalyse = it }
+                        when (sousAnalyse) {
+                            1 -> VueEnergie(
+                                etat = energie,
+                                importer = vm::importerLinky,
+                                recalculer = vm::recalculerEnergie,
+                                changerTarifs = vm::changerTarifs,
+                                effacer = vm::effacerEnergie,
+                                changerFoyer = vm::changerFoyer,
+                                avis = avisEnergie,
+                                demandeEnCours = demandeEnergie,
+                                demanderClaude = vm::demanderConseilsEnergie,
+                                conseilClaude = vm::conseilEnergie,
+                            )
+                            2 -> {
+                                val contratEau = remember(factures.blocs) { fr.rbb.tableaudebord.data.Eau.contrat(factures.blocs) }
+                                VueEau(
+                                    etat = eau,
+                                    bloc = contratEau,
+                                    personnes = energie.foyer.personnes,
+                                    ajouter = vm::ajouterReleveEau,
+                                    supprimer = vm::supprimerReleveEau,
+                                    changerTarif = vm::changerTarifEau,
+                                    ouvrirContrat = contratEau?.let { c -> { blocOuvert = c.id } },
+                                )
+                            }
+                            else -> VueAnalyse(
+                                etat = analyse,
+                                envoi = envoiReleves,
+                                importer = deposer,
+                                marquer = vm::marquerAlerte,
+                                toutVu = vm::toutVu,
+                            )
+                        }
+                    }
                     onglet == FinanceViewModel.ONGLET_SALAIRE -> VueSalaires(salaires, deposer, vm::salaireVu)
                     onglet == FinanceViewModel.ONGLET_FACTURES -> VueCharges(
                         etat = factures,
                         suivi = contratsSuivi,
                         rapprochement = rapprochement,
                         prelevements = prelevements,
-                        energie = energie,
                         ouvrir = { blocOuvert = it.id },
-                        ouvrirEnergie = { energieOuverte = true },
                         ouvrirPrelevement = { prelevementOuvert = it.cle },
                         resilier = { cle, nom -> aResilier = cle to nom },
                         demandee = { cle -> suivi.demandeEnCours(cle) != null },
