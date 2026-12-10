@@ -55,7 +55,7 @@ class ChargesTest {
     fun parLaCategorieSeulementSansAmbiguite() {
         val un = Charges.rapprocher(listOf(bloc("eau", "eau", "")), listOf(excel("Eau", null, 30.0)), emptyList())
         assertEquals(30.0, un.parBloc.getValue("eau").excel?.dernier?.second)
-        val deux = Charges.rapprocher(listOf(bloc("eau", "eau", "")), listOf(excel("Eau", null, 30.0), excel("Eau", "Veolia", 12.0)), emptyList())
+        val deux = Charges.rapprocher(listOf(bloc("eau", "eau", "")), listOf(excel("Eau", null, 30.0), excel("Eau", "", 12.0)), emptyList())
         assertNull(deux.parBloc["eau"])
     }
 
@@ -69,6 +69,59 @@ class ChargesTest {
         assertEquals(47.9, r.parBloc.getValue("auto").excel?.dernier?.second)
         assertEquals(17.2, r.parBloc.getValue("hab").excel?.dernier?.second)
         assertEquals(0, r.excelSeuls.size)
+    }
+
+    @Test
+    fun deuxCreditsNeSeMelangentPas() {
+        // Le premier crédit traité ne doit pas prendre, par la seule catégorie, le prélèvement qui nomme l'autre prêteur.
+        val r = Charges.rapprocher(
+            listOf(bloc("credit-alpha", "credit", "Prêtalpha Finance", 300.0), bloc("credit-beta", "credit", "Bétacrédit", 120.0)),
+            emptyList(),
+            listOf(Recurrent(libelle = "Bétacrédit (crédit)", montantActuel = 120.0, categorie = "credit")),
+        )
+        assertNull(r.parBloc["credit-alpha"])
+        assertEquals("Bétacrédit (crédit)", r.parBloc.getValue("credit-beta").banque?.libelle)
+    }
+
+    @Test
+    fun parLeNomDuContratEnDernier() {
+        val r = Charges.rapprocher(
+            listOf(
+                BlocFacture(id = "lectura", categorie = "logiciel", nom = "Lectura Pro", fournisseur = "Éditions Nova", montantMensuel = 20.0),
+                BlocFacture(id = "musico", categorie = "streaming", nom = "Musico Premium", fournisseur = "Musico", montantMensuel = 10.0),
+            ),
+            emptyList(),
+            listOf(Recurrent(libelle = "Lectura", montantActuel = 20.0), Recurrent(libelle = "Banko Premium (frais d'abonnement)", montantActuel = 9.0)),
+        )
+        assertEquals("Lectura", r.parBloc.getValue("lectura").banque?.libelle)
+        // « Premium » ne désigne personne.
+        assertNull(r.parBloc["musico"])
+    }
+
+    @Test
+    fun deuxContratsDuMemeFournisseur() {
+        // Deux contrats du même assureur : le prélèvement mensuel « auto » va au contrat auto, pas à l'habitation annuelle.
+        val r = Charges.rapprocher(
+            listOf(
+                BlocFacture(id = "hab", categorie = "assurance_habitation", nom = "Assurance habitation", fournisseur = "Assurix", montantAnnuel = 240.0, frequence = "annuel"),
+                BlocFacture(id = "auto", categorie = "assurance_auto", nom = "Assurance auto — citadine", fournisseur = "Assurix", montantMensuel = 30.0),
+            ),
+            emptyList(),
+            listOf(Recurrent(libelle = "Assurix (auto)", montantActuel = 30.0, categorie = "assurance")),
+        )
+        assertNull(r.parBloc["hab"])
+        assertEquals("Assurix (auto)", r.parBloc.getValue("auto").banque?.libelle)
+    }
+
+    @Test
+    fun laCategorieNeSuffitPasQuandUnAutreFournisseurEstNomme() {
+        val r = Charges.rapprocher(
+            listOf(bloc("credit-alpha", "credit", "Prêtalpha Finance")),
+            emptyList(),
+            listOf(Recurrent(libelle = "Bétacrédit (crédit)", montantActuel = 120.0, categorie = "credit")),
+        )
+        assertNull(r.parBloc["credit-alpha"])
+        assertEquals(1, r.banqueSeuls.size)
     }
 
     @Test
