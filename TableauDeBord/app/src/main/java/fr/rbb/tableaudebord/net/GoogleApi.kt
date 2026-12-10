@@ -57,12 +57,24 @@ data class EvenementAgenda(
     val htmlLink: String? = null,
     val start: MomentAgenda? = null,
     val end: MomentAgenda? = null,
+    /** Dernière modification, ISO. */
+    val updated: String? = null,
+    /** « transparent » : n'occupe pas le créneau (pas de conflit possible). */
+    val transparency: String? = null,
+    val status: String? = null,
+    val extendedProperties: ProprietesAgenda? = null,
+)
+
+@Serializable
+data class ProprietesAgenda(
+    @SerialName("private") val prive: Map<String, String>? = null,
 )
 
 @Serializable
 data class MomentAgenda(
     @SerialName("dateTime") val dateHeure: String? = null,
     val date: String? = null,
+    val timeZone: String? = null,
 )
 
 @Serializable
@@ -265,5 +277,28 @@ class GoogleApi(private val jeton: () -> String?) {
             page = liste.nextPageToken
         } while (page != null && resultat.size < 1000)
         return resultat
+    }
+
+    /** Crée un événement dans l'agenda principal (droit calendar.events). Renvoie l'événement créé. */
+    suspend fun creerEvenement(corps: kotlinx.serialization.json.JsonObject): EvenementAgenda = withContext(Dispatchers.IO) {
+        val req = requete("https://www.googleapis.com/calendar/v3/calendars/primary/events")
+            .post(corps.toString().toRequestBody(typeJson)).build()
+        JsonTdb.decodeFromString(EvenementAgenda.serializer(), String(executer(req), Charsets.UTF_8))
+    }
+
+    /** Modifie les champs donnés d'un événement (PATCH). */
+    suspend fun modifierEvenement(id: String, corps: kotlinx.serialization.json.JsonObject): EvenementAgenda = withContext(Dispatchers.IO) {
+        val req = requete("https://www.googleapis.com/calendar/v3/calendars/primary/events/" + java.net.URLEncoder.encode(id, "UTF-8"))
+            .patch(corps.toString().toRequestBody(typeJson)).build()
+        JsonTdb.decodeFromString(EvenementAgenda.serializer(), String(executer(req), Charsets.UTF_8))
+    }
+
+    suspend fun supprimerEvenement(id: String) = withContext(Dispatchers.IO) {
+        val req = requete("https://www.googleapis.com/calendar/v3/calendars/primary/events/" + java.net.URLEncoder.encode(id, "UTF-8")).delete().build()
+        http.newCall(req).execute().use { rep ->
+            if (rep.code == 401) throw JetonInvalide()
+            // 410 / 404 : déjà supprimé.
+            if (!rep.isSuccessful && rep.code != 404 && rep.code != 410) throw ErreurApi(rep.code, rep.body?.string().orEmpty().take(300))
+        }
     }
 }

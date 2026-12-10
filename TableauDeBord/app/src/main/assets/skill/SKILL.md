@@ -1,6 +1,6 @@
 ---
 name: tableau-de-bord
-description: Lire et alimenter l'appli Android « Tableau de bord » de l'utilisateur, dont les données vivent dans son Google Drive, dossier « Tableau de bord » : tâches, rendez-vous, échéances, rappels, notes, listes, cartes de suivi de la page Aujourd'hui, conseils, documents, factures et contrats, conseils énergie, actualités, réglages de l'appli. Utilise-la dès qu'il parle de son tableau de bord, de « l'appli » ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « note que… », « ajoute… aux courses », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous » ; quand il veut envoyer un mail, changer un réglage de l'appli (réveil, tâches planifiées, skills, notifications, météo), ranger un document, connaître ses factures ou sa consommation d'électricité, ou demande ce qui est en retard ou prévu cette semaine, même sans dire « tableau de bord ».
+description: Lire et alimenter l'appli Android « Tableau de bord » de l'utilisateur, dont les données vivent dans son Google Drive, dossier « Tableau de bord » : tâches, rendez-vous, échéances, planning heure par heure, rappels, notes, listes, cartes de suivi de la page Aujourd'hui, conseils, documents, factures et contrats, conseils énergie, actualités, réglages de l'appli. Utilise-la dès qu'il parle de son tableau de bord, de « l'appli » ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « note que… », « ajoute… aux courses », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous », « organise ma semaine » ; quand il veut envoyer un mail, changer un réglage de l'appli (réveil, tâches planifiées, skills, notifications, météo), ranger un document, connaître ses factures ou sa consommation d'électricité, ou demande ce qui est en retard ou prévu cette semaine, même sans dire « tableau de bord ».
 ---
 
 # Tableau de bord
@@ -113,7 +113,21 @@ Sections (formats exacts dans `references/formats.md`) :
 - `tarifs` : prix TTC en €/kWh et abonnements en €/mois.
 - `foyer` : `{"surface":m²,"personnes","logement":"maison|appartement|inconnu","chauffage":"electrique|pac|gaz|fioul|bois|autre|inconnu","eau_chaude":"electrique|thermodynamique|gaz|autre|inconnu","puissance_kva":3|6|9|12|15|18|24|30|36}` (sert à l'analyse de la consommation).
 
+- `planning` : `{"semaine_type":[{"jour":1,"plages":[{"debut":"08:30","fin":"12:00"},{"debut":"13:30","fin":"17:30"}],"lieu":"bureau|teletravail"}],"exceptions":[{"id","du":"AAAA-MM-JJ","au":"AAAA-MM-JJ" ou null,"type":"teletravail|deplacement|conge|horaires","lieu","plages" ou null}],"claude_place":true,"journee_debut":"07:00","journee_fin":"22:00","notifier_conflits":true}` (horaires de travail et exceptions du planning ; garder les exceptions existantes, l'appli retire celles passées depuis plus d'une semaine).
 - `factures` : `{"blocs_masques":["<id de bloc>"]}` (onglet Finance → Factures ; retirer un id de `blocs_masques` pour faire réapparaître un contrat masqué).
+
+## Planning (onglet Agenda)
+
+L'onglet Agenda est un planning heure par heure (semaine, 3 jours ou jour) tiré de Google Agenda. Claude y place **directement, sans demander**, ce qui doit être fait ; l'utilisateur le modifie ensuite comme il veut, et ce qu'il a touché n'est plus jamais modifié par Claude.
+
+Quand l'utilisateur dit « mets-moi ça dans mon planning », « organise ma semaine », « trouve-moi un créneau pour… », « jeudi je suis en télétravail », « je pars à Lyon du 3 au 5 », « mes horaires changent », ou demande un rappel à une heure précise :
+1. Lire `reglages.json` (section `planning` : horaires de travail `semaine_type`, `exceptions`, `claude_place`, `journee_debut`/`journee_fin`), `planning-moi.json` (ce que l'utilisateur a créé, modifié ou supprimé dans l'appli, lecture seule) et `planning-claude.json` (le registre de Claude : ce qu'il a placé, et les conflits). Puis les événements Google Calendar concernés.
+2. **Ne jamais modifier, déplacer ni supprimer** un événement absent du registre, présent dans `planning-moi.json`, ou dont le titre ou l'heure ne sont plus ceux du registre : il est à l'utilisateur. Ne jamais replacer une tâche dont le créneau a été supprimé par l'utilisateur.
+3. Placer dans les trous de la journée, hors des heures de travail du jour (exception comprise) ; pendant le travail, seulement de petites choses (≤ 15 min), deux par jour au plus ; jamais par-dessus un autre événement ; durée réaliste.
+4. Chaque événement créé : titre court avec un emoji (« ✅ Appeler la mutuelle »), sans invité, description terminée par `tache:<id>` (si une tâche est liée) puis `#tdb-claude` ; l'ajouter au registre.
+5. Télétravail, déplacement, congé, horaires qui changent : une demande de réglages (section `planning` entière, voir « Changer les réglages »). Un déplacement ajoute aussi un événement journée entière « 🚆 Déplacement — <lieu> » et, si utile, une tâche. **Hôtel, billets : chercher et proposer des options, ne jamais réserver ni payer.**
+6. Conflit (deux choses en même temps, rendez-vous pendant un congé ou un déplacement) : ne rien trancher sur ce qui est à l'utilisateur ; l'écrire dans `conflits` du registre (l'appli le notifie et le marque sur le créneau) et le dire dans la réponse.
+7. Réécrire `planning-claude.json` (formats : `references/formats.md`).
 
 ## Factures par contrat (onglet Finance → Factures, avec les prélèvements et l'électricité)
 

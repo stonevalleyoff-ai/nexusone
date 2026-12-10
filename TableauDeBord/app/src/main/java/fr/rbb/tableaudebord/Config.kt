@@ -60,6 +60,9 @@ object Config {
         "https://www.googleapis.com/auth/calendar.events.readonly",
     )
 
+    /** Demandé à part, à la première modification du planning depuis l'appli ; ensuite toujours demandé. */
+    const val SCOPE_AGENDA_ECRITURE = "https://www.googleapis.com/auth/calendar.events"
+
     /** Demandé à part, seulement au premier envoi d'un mail Gmail depuis l'appli. */
     const val SCOPE_ENVOI_GMAIL = "https://www.googleapis.com/auth/gmail.send"
 

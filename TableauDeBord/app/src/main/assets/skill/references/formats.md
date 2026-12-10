@@ -273,7 +273,10 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
     "tarifs": {"bleuHc": 0.1356, "bleuHp": 0.1654, "blancHc": 0.1536, "blancHp": 0.1921, "rougeHc": 0.1615, "rougeHp": 0.7295,
                "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0},
     "foyer": {"surface": 80, "personnes": 2, "logement": "maison", "chauffage": "electrique", "eau_chaude": "electrique", "puissance_kva": 9},
-    "factures": {"blocs_masques": []}
+    "factures": {"blocs_masques": []},
+    "planning": {"semaine_type": [{"jour": 1, "plages": [{"debut": "08:30", "fin": "12:00"}, {"debut": "13:30", "fin": "17:30"}], "lieu": "bureau"}],
+                 "exceptions": [{"id": "ex-1", "du": "2026-12-17", "au": "2026-12-19", "type": "deplacement", "lieu": "Lyon", "plages": null}],
+                 "claude_place": true, "journee_debut": "07:00", "journee_fin": "22:00", "notifier_conflits": true}
   },
   "sur_le_telephone_seulement": ["mot de passe de la boîte La Poste", "…"],
   "demandes_traitees": [
@@ -292,6 +295,30 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
 ```
 
 Règles de l'appli : heures « HH:mm » ; jours 1 (lundi) à 7 (dimanche) ; 20 tâches planifiées et 20 skills au plus ; `perso` sans consigne refusé ; vitesse 0,5 à 2 ; répétition 0 à 60 minutes ; prix entre 0 et 5 €/kWh. Une section invalide est refusée en entier (sauf les tâches planifiées, vérifiées une par une) ; le reste de la demande s'applique.
+
+## planning-claude.json (écrit par Claude) et planning-moi.json (écrit par l'appli, lecture seule)
+
+`planning-claude.json`, le registre de Claude dans « Tableau de bord » (titre fixe ; nouveau fichier puis l'ancien à la corbeille) :
+
+```json
+{"version": 1, "maj_le": "2026-12-10T07:05:00+01:00",
+ "evenements": [{"id": "<id Google Calendar>", "titre": "✅ Appeler la mutuelle", "debut": "2026-12-11T12:15:00+01:00",
+                 "fin": "2026-12-11T12:30:00+01:00", "tache": "gm-18c2…"}],
+ "conflits": [{"ids": ["<id>", "<id>"], "texte": "Jeu. 11 à 14 h : dentiste pendant la réunion d'équipe", "le": "2026-12-10T07:05:00+01:00"}]}
+```
+
+- `evenements` : ce que Claude a placé (à venir, et des 7 derniers jours), avec le titre et les heures tels qu'il les a écrits. Un événement dont le titre ou l'heure ne correspondent plus a été changé par l'utilisateur : il n'est plus à Claude.
+- `conflits` : affichés sur les créneaux et notifiés une fois chacun ; retirer ceux qui sont résolus ou passés.
+- Description de chaque événement placé : terminée par `tache:<id>` (si une tâche est liée) puis `#tdb-claude`.
+
+`planning-moi.json` (écrit par l'appli à chaque modification dans le planning) :
+
+```json
+{"version": 1, "genere_le": "…",
+ "touches": [{"event_id": "…", "action": "cree|modifie|supprime", "titre": "…", "debut": "…", "fin": "…", "tache": "gm-…", "le": "…"}]}
+```
+
+Un événement de `touches` est à l'utilisateur : ne jamais le modifier ni le supprimer, et ne jamais replacer la tâche d'un créneau « supprime ».
 
 ## Noms et dossiers
 

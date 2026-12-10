@@ -116,6 +116,136 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _agenda = MutableStateFlow<List<EvenementAgenda>?>(null)
     val agenda: StateFlow<List<EvenementAgenda>?> = _agenda.asStateFlow()
 
+    // ---------- Planning (onglet Agenda, heure par heure) ----------
+
+    /** Événements chargés pour le planning (semaines autour d'aujourd'hui, plus celles consultées). */
+    private val _planning = MutableStateFlow<List<EvenementAgenda>?>(null)
+    val planning: StateFlow<List<EvenementAgenda>?> = _planning.asStateFlow()
+    private var planningCharge: Pair<LocalDate, LocalDate>? = null
+    val reglagesPlanning = app.planning.reglages
+    val planningClaude = app.planning.claude
+    val touchesPlanning = app.planning.touches
+    private val _messagePlanning = MutableStateFlow<String?>(null)
+    val messagePlanning: StateFlow<String?> = _messagePlanning.asStateFlow()
+    private val _ecriturePlanning = MutableStateFlow(false)
+    /** Une modification du planning part vers Google Agenda. */
+    val ecriturePlanning: StateFlow<Boolean> = _ecriturePlanning.asStateFlow()
+    private var planningApresAutorisation: (suspend () -> Unit)? = null
+
+    fun messagePlanningLu() { _messagePlanning.value = null }
+
+    /** Semaine affichée : la charger si elle sort de ce qui est déjà là. */
+    fun voirSemaine(lundi: LocalDate) {
+        val c = planningCharge ?: return
+        if (!lundi.isBefore(c.first) && !lundi.plusDays(7).isAfter(c.second)) return
+        viewModelScope.launch {
+            runCatching {
+                val evs = lireAgenda(lundi, lundi.plusDays(7))
+                _planning.value = (_planning.value.orEmpty().filterNot { it.id in evs.map { e -> e.id }.toSet() } + evs)
+                planningCharge = minOf(c.first, lundi) to maxOf(c.second, lundi.plusDays(7))
+            }.onFailure { _messagePlanning.value = "Semaine non chargée : " + (it.message ?: "pas de connexion") }
+        }
+    }
+
+    fun changerReglagesPlanning(r: fr.rbb.tableaudebord.data.ReglagesPlanning) {
+        fr.rbb.tableaudebord.data.Semainier.valider(r, LocalDate.now()).fold(
+            { propre ->
+                app.planning.changer(propre)
+                viewModelScope.launch { runCatching { app.reglages.publier(api) } }
+            },
+            { _messagePlanning.value = it.message },
+        )
+    }
+
+    /** Crée (ev == null) ou modifie un événement depuis l'appli ; Claude n'y touchera plus. */
+    fun enregistrerPlanning(ev: EvenementAgenda?, titre: String, debut: java.time.LocalDateTime, fin: java.time.LocalDateTime, lieu: String?) {
+        if (titre.isBlank()) { _messagePlanning.value = "Donne un titre."; return }
+        if (!fin.isAfter(debut)) { _messagePlanning.value = "La fin doit être après le début."; return }
+        ecrirePlanning {
+            val zone = ZoneId.systemDefault()
+            val corps = fr.rbb.tableaudebord.data.Semainier.corps(titre.trim(), debut, fin, lieu?.trim()?.ifEmpty { null }, zone)
+            val r = if (ev == null) api.creerEvenement(corps) else api.modifierEvenement(ev.id, corps)
+            app.planning.retenir(
+                fr.rbb.tableaudebord.data.TouchePlanning(
+                    r.id, if (ev == null) "cree" else "modifie", titre.trim(), debut.toString(), fin.toString(),
+                    ev?.let { fr.rbb.tableaudebord.data.Semainier.tache(it) }, java.time.OffsetDateTime.now().toString(),
+                ),
+            )
+            _planning.value = _planning.value.orEmpty().filterNot { it.id == r.id } + r
+            if (ev == null) "Ajouté au planning" else "Modifié : Claude n'y touchera plus"
+        }
+    }
+
+    fun supprimerPlanning(ev: EvenementAgenda) {
+        ecrirePlanning {
+            api.supprimerEvenement(ev.id)
+            app.planning.retenir(
+                fr.rbb.tableaudebord.data.TouchePlanning(
+                    ev.id, "supprime", ev.summary, ev.start?.dateHeure ?: ev.start?.date, ev.end?.dateHeure ?: ev.end?.date,
+                    fr.rbb.tableaudebord.data.Semainier.tache(ev), java.time.OffsetDateTime.now().toString(),
+                ),
+            )
+            _planning.value = _planning.value.orEmpty().filterNot { it.id == ev.id }
+            "Supprimé : Claude ne le remettra pas"
+        }
+    }
+
+    private fun ecrirePlanning(action: suspend () -> String) {
+        if (_ecriturePlanning.value) return
+        _ecriturePlanning.value = true
+        viewModelScope.launch {
+            try {
+                when (val r = auth.autoriserAgenda(getApplication<Application>())) {
+                    is GoogleAuth.Resultat.Ok -> faireEcriturePlanning(action)
+                    is GoogleAuth.Resultat.ConsentementRequis -> {
+                        planningApresAutorisation = { faireEcriturePlanning(action) }
+                        _consentement.value = r.pendingIntent
+                    }
+                    is GoogleAuth.Resultat.Erreur -> _messagePlanning.value = "Google : " + r.message
+                }
+            } finally {
+                _ecriturePlanning.value = false
+            }
+        }
+    }
+
+    private suspend fun faireEcriturePlanning(action: suspend () -> String) {
+        app.planning.ecritureAutorisee = true
+        auth.ecritureAgenda = true
+        _messagePlanning.value = try {
+            action().also {
+                majAgendaDepuisPlanning()
+                // Un chevauchement que tu viens de créer toi-même ne mérite pas de notification.
+                val zone = ZoneId.systemDefault()
+                app.planning.conflitsANotifier(_planning.value.orEmpty(), zone, java.time.LocalDateTime.now())
+                viewModelScope.launch { runCatching { app.planning.synchroniser(api) } }
+            }
+        } catch (e: ErreurApi) {
+            if (e.code == 403) "Google refuse : autorise l'appli à modifier ton agenda (reconnecte-toi)." else "Google Agenda : erreur ${e.code}"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "Modification impossible (" + (if (e is IOException) "pas de connexion" else e.message ?: "erreur") + ")"
+        }
+    }
+
+    private suspend fun lireAgenda(du: LocalDate, au: LocalDate): List<EvenementAgenda> {
+        val zone = ZoneId.systemDefault()
+        val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
+        return api.evenements(f.format(du.atStartOfDay(zone).toOffsetDateTime()), f.format(au.atStartOfDay(zone).toOffsetDateTime()))
+    }
+
+    /** L'agenda des 30 prochains jours (Aujourd'hui, résumé) est tiré du planning chargé. */
+    private fun majAgendaDepuisPlanning() {
+        val auj = LocalDate.now().toString()
+        val limite = LocalDate.now().plusDays(30).toString()
+        _agenda.value = _planning.value?.filter { e ->
+            val d = (e.start?.dateHeure ?: e.start?.date)?.take(10) ?: return@filter false
+            val f = (e.end?.dateHeure ?: e.end?.date)?.take(10) ?: d
+            e.status != "cancelled" && f >= auj && d < limite
+        }?.sortedBy { it.start?.dateHeure ?: it.start?.date }
+    }
+
     private val _docs = MutableStateFlow(EtatDocuments())
     val docs: StateFlow<EtatDocuments> = _docs.asStateFlow()
 
@@ -386,6 +516,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun apresConsentement(activity: Activity, data: Intent?) {
         when (val r = auth.depuisIntent(activity, data)) {
             is GoogleAuth.Resultat.Ok -> {
+                planningApresAutorisation?.let { a ->
+                    planningApresAutorisation = null
+                    viewModelScope.launch { a() }
+                }
                 envoiApresAutorisation?.let { e ->
                     envoiApresAutorisation = null
                     _etatsEnvoi.value = _etatsEnvoi.value - e.id
@@ -464,11 +598,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun chargerAgenda() {
-        val zone = ZoneId.systemDefault()
-        val debut = LocalDate.now().atStartOfDay(zone).toOffsetDateTime()
-        val fin = debut.plusDays(30)
-        val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
-        _agenda.value = api.evenements(f.format(debut), f.format(fin))
+        runCatching { app.planning.synchroniser(api) }
+        // Planning : de la semaine dernière à six semaines ; l'agenda des 30 jours en est tiré.
+        val lundi = LocalDate.now().with(java.time.DayOfWeek.MONDAY)
+        val du = lundi.minusDays(7)
+        val au = lundi.plusDays(42)
+        _planning.value = lireAgenda(du, au)
+        planningCharge = du to au
+        majAgendaDepuisPlanning()
+        val textes = app.planning.conflitsANotifier(_planning.value.orEmpty(), ZoneId.systemDefault(), java.time.LocalDateTime.now())
+        fr.rbb.tableaudebord.notif.Notifs.envoyerConflits(getApplication(), textes)
     }
 
     private suspend fun majWidget() {

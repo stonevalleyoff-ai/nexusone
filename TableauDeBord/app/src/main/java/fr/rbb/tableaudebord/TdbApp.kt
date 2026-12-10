@@ -17,7 +17,7 @@ import fr.rbb.tableaudebord.courrier.Boites
 /** Point d'entrée : crée une seule fois la base chiffrée, l'accès Google et le dépôt. */
 class TdbApp : Application() {
 
-    val auth: GoogleAuth by lazy { GoogleAuth() }
+    val auth: GoogleAuth by lazy { GoogleAuth().also { it.ecritureAgenda = planning.ecritureAutorisee } }
     val api: GoogleApi by lazy { GoogleApi { auth.jeton } }
     private val base: TdbBase by lazy { TdbBase.ouvrir(this) }
     val depot: Depot by lazy {
@@ -37,6 +37,7 @@ class TdbApp : Application() {
     val suivi: fr.rbb.tableaudebord.data.DepotSuivi by lazy { fr.rbb.tableaudebord.data.DepotSuivi(this, coffre) }
     val salaires: fr.rbb.tableaudebord.data.DepotSalaires by lazy { fr.rbb.tableaudebord.data.DepotSalaires(this, coffre, analyse) }
     val factures: fr.rbb.tableaudebord.data.DepotFactures by lazy { fr.rbb.tableaudebord.data.DepotFactures(this, coffre, analyse) }
+    val planning: fr.rbb.tableaudebord.data.DepotPlanning by lazy { fr.rbb.tableaudebord.data.DepotPlanning(this) }
     val eau: fr.rbb.tableaudebord.data.DepotEau by lazy { fr.rbb.tableaudebord.data.DepotEau(this) }
     val energie: fr.rbb.tableaudebord.data.DepotEnergie by lazy { fr.rbb.tableaudebord.data.DepotEnergie(this, tempo, meteo) }
     val meteo: fr.rbb.tableaudebord.meteo.Meteo by lazy { fr.rbb.tableaudebord.meteo.Meteo(this) }

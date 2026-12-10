@@ -48,8 +48,11 @@ object Travaux {
                 val zone = ZoneId.systemDefault()
                 val debut = LocalDate.now().atStartOfDay(zone).toOffsetDateTime()
                 val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
-                app.api.evenements(f.format(debut), f.format(debut.plusDays(2)))
+                // Une semaine : le résumé n'en prend que le jour, les conflits du planning la semaine entière.
+                app.api.evenements(f.format(debut), f.format(debut.plusDays(8)))
             }.getOrDefault(emptyList())
+            runCatching { app.planning.synchroniser(app.api) }
+            Notifs.envoyerConflits(app, app.planning.conflitsANotifier(agenda, ZoneId.systemDefault(), java.time.LocalDateTime.now()))
         }
         if (!aJour && !dernierEssai) return false
         if (reglages.resume) {

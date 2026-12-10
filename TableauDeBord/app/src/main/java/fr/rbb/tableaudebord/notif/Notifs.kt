@@ -63,6 +63,7 @@ object Notifs {
     const val CANAL_SUIVI = "suivi"
     const val CANAL_MAJ = "maj"
     const val CANAL_ENVOIS = "envois"
+    const val CANAL_PLANNING = "planning"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
@@ -70,6 +71,7 @@ object Notifs {
     private const val ID_SUIVI = 4
     private const val ID_MAJ = 5
     private const val ID_REGLAGES_CLAUDE = 6
+    private const val ID_PLANNING = 41
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -95,6 +97,11 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_ENVOIS, "Mails préparés par Claude", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Mail prêt à envoyer (à confirmer dans l'appli), mail envoyé, envoi raté."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_PLANNING, "Planning : conflits", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Deux choses prévues en même temps dans le planning"
             },
         )
         nm.createNotificationChannel(
@@ -270,6 +277,25 @@ object Notifs {
     // ---------------------------------------------------------------------------
     // Suivi administratif
     // ---------------------------------------------------------------------------
+
+    /** Conflits du planning (chevauchements, ou signalés par Claude) : une notification pour tous les nouveaux. */
+    fun envoyerConflits(context: Context, textes: List<String>) {
+        if (textes.isEmpty()) return
+        val titre = if (textes.size == 1) "⚠️ Conflit dans ton planning" else "⚠️ ${textes.size} conflits dans ton planning"
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(titre)
+        textes.take(6).forEach { style.addLine(it) }
+        envoyer(
+            context,
+            ID_PLANNING,
+            NotificationCompat.Builder(context, CANAL_PLANNING)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(textes.first())
+                .setStyle(if (textes.size == 1) NotificationCompat.BigTextStyle().bigText(textes[0]) else style)
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
+        )
+    }
 
     fun envoyerRappelsSuivi(context: Context, rappels: List<fr.rbb.tableaudebord.data.RappelSuivi>) {
         val titre = if (rappels.size == 1) rappels[0].categorie.icone + " " + rappels[0].titre else "📋 ${rappels.size} choses à anticiper"

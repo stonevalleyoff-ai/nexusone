@@ -74,6 +74,8 @@ data class Reglages(
     val foyer: Foyer? = null,
     /** Onglet Factures de Finance : contrats masqués. */
     val factures: ReglagesFactures? = null,
+    /** Planning (Agenda) : horaires de travail, exceptions (télétravail, déplacement, congé), Claude place ou non. */
+    val planning: ReglagesPlanning? = null,
 )
 
 @Serializable
@@ -283,6 +285,18 @@ object ValidationReglages {
             }
         }
 
+        d.planning?.let { p ->
+            Semainier.valider(p, java.time.LocalDate.now()).fold(
+                { propre ->
+                    if (propre != actuel.planning) {
+                        sortie = sortie.copy(planning = propre)
+                        changements += "Planning : " + Semainier.resume(propre) + (if (propre.claudePlace) "" else " · Claude ne place plus rien")
+                    }
+                },
+                { refus += it.message ?: "Planning illisible" },
+            )
+        }
+
         return Verdict(sortie, changements, refus)
     }
 
@@ -342,6 +356,7 @@ class DepotReglages(private val app: TdbApp) {
             tarifs = app.energie.etat.value.tarifs,
             foyer = app.energie.etat.value.foyer,
             factures = app.factures.etat.value.reglages,
+            planning = app.planning.reglages.value,
         )
     }
 
@@ -376,6 +391,7 @@ class DepotReglages(private val app: TdbApp) {
         r.tarifs?.let { app.energie.changerTarifs(it) }
         r.foyer?.let { app.energie.changerFoyer(it) }
         r.factures?.let { app.factures.changerReglages(it) }
+        r.planning?.let { app.planning.changer(it) }
         app.reprogrammer()
         return refus
     }
@@ -465,6 +481,7 @@ class DepotReglages(private val app: TdbApp) {
             tarifs = a.tarifs.takeIf { "Tarifs" in noms },
             foyer = (a.foyer ?: Foyer()).takeIf { "Foyer" in noms },
             factures = (a.factures ?: ReglagesFactures()).takeIf { "Factures" in noms },
+            planning = (a.planning ?: ReglagesPlanning()).takeIf { "Planning" in noms },
         )
         appliquer(touche)
         ecrireJournal(j.mapIndexed { i, x -> if (i == index) x.copy(retabli = true) else x })

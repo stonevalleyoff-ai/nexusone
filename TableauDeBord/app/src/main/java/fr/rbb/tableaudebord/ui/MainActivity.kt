@@ -677,7 +677,31 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 EcranTaches(vue.taches, marquer = vm::marquer, annuler = vm::annuler)
             }
             composable(Onglet.Agenda.route) {
-                EcranAgenda(agenda, vue.echeances.map { it.first })
+                val planning by vm.planning.collectAsStateWithLifecycle()
+                val reglagesPlanning by vm.reglagesPlanning.collectAsStateWithLifecycle()
+                val planningClaude by vm.planningClaude.collectAsStateWithLifecycle()
+                val touchesPlanning by vm.touchesPlanning.collectAsStateWithLifecycle()
+                val ecriturePlanning by vm.ecriturePlanning.collectAsStateWithLifecycle()
+                val messagePlanning by vm.messagePlanning.collectAsStateWithLifecycle()
+                EcranAgenda(
+                    evenements = planning,
+                    echeancesClaude = vue.echeances.map { it.first },
+                    taches = vue.taches,
+                    reglages = reglagesPlanning,
+                    claude = planningClaude,
+                    touches = remember(touchesPlanning) { touchesPlanning.map { it.eventId }.toSet() },
+                    ecriture = ecriturePlanning,
+                    message = messagePlanning,
+                    actions = remember(vm) {
+                        fr.rbb.tableaudebord.ui.screens.ActionsPlanning(
+                            voirSemaine = vm::voirSemaine,
+                            enregistrer = vm::enregistrerPlanning,
+                            supprimer = vm::supprimerPlanning,
+                            changerReglages = vm::changerReglagesPlanning,
+                            messageLu = vm::messagePlanningLu,
+                        )
+                    },
+                )
             }
             composable(Onglet.Documents.route) {
                 BackHandler(enabled = docs.pile.size > 1 || docs.recherche.isNotEmpty()) { vm.remonter() }

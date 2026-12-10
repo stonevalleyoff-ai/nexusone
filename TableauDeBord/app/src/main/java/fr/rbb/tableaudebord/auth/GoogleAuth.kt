@@ -29,17 +29,28 @@ class GoogleAuth {
         jeton = null
     }
 
-    private fun requete(envoi: Boolean = false): AuthorizationRequest =
+    /** Vrai dès que l'utilisateur a accepté que l'appli modifie son agenda : le droit est alors toujours demandé. */
+    @Volatile
+    var ecritureAgenda: Boolean = false
+
+    private fun requete(envoi: Boolean = false, agenda: Boolean = false): AuthorizationRequest =
         AuthorizationRequest.builder()
-            .setRequestedScopes((Config.SCOPES + if (envoi) listOf(Config.SCOPE_ENVOI_GMAIL) else emptyList()).map { Scope(it) })
+            .setRequestedScopes(
+                (Config.SCOPES +
+                    (if (envoi) listOf(Config.SCOPE_ENVOI_GMAIL) else emptyList()) +
+                    (if (agenda || ecritureAgenda) listOf(Config.SCOPE_AGENDA_ECRITURE) else emptyList())).map { Scope(it) },
+            )
             .build()
+
+    /** Jeton qui permet aussi de modifier l'agenda (planning). */
+    suspend fun autoriserAgenda(context: android.content.Context): Resultat = autoriser(context, agenda = true)
 
     /** Jeton qui permet aussi d'envoyer un mail Gmail (demandé seulement pour un envoi). */
     suspend fun autoriserEnvoi(context: android.content.Context): Resultat = autoriser(context, envoi = true)
 
     /** Avec une Activity (écran de consentement possible) ou un simple Context (relève en arrière-plan). */
-    suspend fun autoriser(activity: android.content.Context, envoi: Boolean = false): Resultat = try {
-        val r = Identity.getAuthorizationClient(activity).authorize(requete(envoi)).await()
+    suspend fun autoriser(activity: android.content.Context, envoi: Boolean = false, agenda: Boolean = false): Resultat = try {
+        val r = Identity.getAuthorizationClient(activity).authorize(requete(envoi, agenda)).await()
         val pi = r.pendingIntent
         val t = r.accessToken
         when {
