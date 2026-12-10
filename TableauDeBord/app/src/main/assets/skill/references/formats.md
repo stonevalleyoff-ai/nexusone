@@ -268,7 +268,7 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
     "reveil": {"actif": true, "heure": "07:00", "jours": [1,2,3,4,5], "parler_seul": true, "vitesse": 1.0, "repetition_minutes": 10,
                "sections": ["METEO", "AGENDA", "CLAUDE", "TACHES", "FINANCE", "SUIVI", "SALAIRE", "CONSEIL"]},
     "meteo": {"nom": "Annecy", "lat": 45.9, "lon": 6.12},
-    "notifications": {"resume_du_matin": true, "tempo": "rouge_blanc", "releve": true, "suivi": true},
+    "notifications": {"resume_du_matin": true, "tempo": "rouge_blanc", "releve": true, "suivi": true, "claude": true},
     "mises_a_jour": {"automatique": true},
     "tarifs": {"bleuHc": 0.1356, "bleuHp": 0.1654, "blancHc": 0.1536, "blancHp": 0.1921, "rougeHc": 0.1615, "rougeHp": 0.7295,
                "base": 0.1952, "aboTempo": 0.0, "aboBase": 0.0},

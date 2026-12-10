@@ -79,6 +79,8 @@ data class ReglagesNotifsVue(
     val tempo: String,
     val releve: Boolean,
     val suivi: Boolean,
+    /** « Ce que fait Claude ». */
+    val claude: Boolean,
     /** Android autorise-t-il l'appli à afficher des notifications ? */
     val autorisees: Boolean,
 )
@@ -329,10 +331,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val notifs: StateFlow<ReglagesNotifsVue> = _notifs.asStateFlow()
 
     private fun lireReglagesNotifs() = app.reglagesNotifs.let {
-        ReglagesNotifsVue(it.resume, it.tempo, it.releve, it.suivi, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
+        ReglagesNotifsVue(it.resume, it.tempo, it.releve, it.suivi, it.claude, fr.rbb.tableaudebord.notif.Notifs.autorisees(app))
     }
 
     fun rafraichirReglagesNotifs() {
+        _notifs.value = lireReglagesNotifs()
+    }
+
+    fun changerNotifClaude(actif: Boolean) {
+        app.reglagesNotifs.claude = actif
         _notifs.value = lireReglagesNotifs()
     }
 
@@ -581,6 +588,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (e is ErreurApi && e.code == 403) "Agenda non mis à jour : Google refuse l'accès à l'agenda."
                 else "Agenda non mis à jour (${if (e is IOException) "pas de connexion" else e.message ?: "erreur"})."
             }
+            // Ce que Claude a ajouté ou modifié depuis la dernière fois : une notification.
+            runCatching { app.nouveautes.verifier() }
             if (_docs.value.contenu.isEmpty()) chargerDossierCourant()
             chargerATrier()
             majWidget()

@@ -40,6 +40,7 @@ fun DialogueNotifications(
     tester: () -> Unit,
     fermer: () -> Unit,
     changerSuivi: (Boolean) -> Unit = {},
+    changerClaude: (Boolean) -> Unit = {},
 ) {
     val contexte = LocalContext.current
     AlertDialog(
@@ -67,6 +68,12 @@ fun DialogueNotifications(
                     "Tâches en retard et du jour, rendez-vous, échéances de demain, Tempo et conseil de Claude, après le tri du matin.",
                     r.resume,
                 ) { changer(it, null, null) }
+                HorizontalDivider()
+                Interrupteur(
+                    "Ce que fait Claude",
+                    "Dès que Claude ajoute ou modifie quelque chose : tâche, rendez-vous, carte de suivi, document rangé, conseil, contrat ou facture, alerte bancaire, bulletin de salaire, créneau du planning, archivage. Vérifié toutes les 15 minutes environ.",
+                    r.claude,
+                ) { changerClaude(it) }
                 HorizontalDivider()
                 Text("Jours Tempo EDF (vers 11h30)", fontWeight = FontWeight.SemiBold)
                 Text(
@@ -96,6 +103,11 @@ fun DialogueNotifications(
                     r.releve,
                 ) { changer(null, null, it) }
                 HorizontalDivider()
+                Text(
+                    "Toujours envoyées : mails préparés par Claude, réglages changés par Claude, conflits du planning, rappels, réveil parlant, mises à jour de l'appli.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(onClick = tester) { Text("Envoyer une notification de test") }
                 Text(
                     "Les catégories sont aussi réglables (son, vibration) dans les paramètres Android de l'appli.",

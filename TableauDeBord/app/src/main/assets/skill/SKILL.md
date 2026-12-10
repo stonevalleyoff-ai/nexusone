@@ -108,7 +108,7 @@ Sections (formats exacts dans `references/formats.md`) :
 - `skills` et `cartes` : comme dans `skills.json`. Les skills `rappel`, `note` et `listes` se coupent (`actif: false`), elles ne se suppriment pas.
 - `reveil` : `{"actif","heure":"HH:mm","jours":[1..7],"parler_seul","vitesse":0.5-2,"repetition_minutes":0-60,"sections":[…]}`.
 - `meteo` : `{"nom":"Lyon"}` (l'appli cherche la ville) ou avec `lat`/`lon` ; `{"nom":""}` = plus de ville.
-- `notifications` : `{"resume_du_matin","tempo":"rouge_blanc|rouge|toujours|aucune","releve","suivi"}`.
+- `notifications` : `{"resume_du_matin","tempo":"rouge_blanc|rouge|toujours|aucune","releve","suivi","claude"}` (`claude` : notification « Ce que fait Claude » à chaque ajout ou modification).
 - `mises_a_jour` : `{"automatique"}`.
 - `tarifs` : prix TTC en €/kWh et abonnements en €/mois.
 - `foyer` : `{"surface":m²,"personnes","logement":"maison|appartement|inconnu","chauffage":"electrique|pac|gaz|fioul|bois|autre|inconnu","eau_chaude":"electrique|thermodynamique|gaz|autre|inconnu","puissance_kva":3|6|9|12|15|18|24|30|36}` (sert à l'analyse de la consommation).

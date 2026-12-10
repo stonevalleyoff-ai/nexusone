@@ -39,6 +39,7 @@ class TdbApp : Application() {
     val factures: fr.rbb.tableaudebord.data.DepotFactures by lazy { fr.rbb.tableaudebord.data.DepotFactures(this, coffre, analyse) }
     val planning: fr.rbb.tableaudebord.data.DepotPlanning by lazy { fr.rbb.tableaudebord.data.DepotPlanning(this) }
     val eau: fr.rbb.tableaudebord.data.DepotEau by lazy { fr.rbb.tableaudebord.data.DepotEau(this) }
+    val nouveautes: fr.rbb.tableaudebord.data.DepotNouveautes by lazy { fr.rbb.tableaudebord.data.DepotNouveautes(this) }
     val energie: fr.rbb.tableaudebord.data.DepotEnergie by lazy { fr.rbb.tableaudebord.data.DepotEnergie(this, tempo, meteo) }
     val meteo: fr.rbb.tableaudebord.meteo.Meteo by lazy { fr.rbb.tableaudebord.meteo.Meteo(this) }
     val maj: fr.rbb.tableaudebord.maj.MiseAJour by lazy { fr.rbb.tableaudebord.maj.MiseAJour(this) }

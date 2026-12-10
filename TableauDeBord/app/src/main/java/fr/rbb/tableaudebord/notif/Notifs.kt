@@ -51,6 +51,11 @@ class ReglagesNotifs(context: Context) {
         get() = prefs.getBoolean("suivi", true)
         set(v) = prefs.edit().putBoolean("suivi", v).apply()
 
+    /** « Ce que fait Claude » : une notification quand Claude ajoute ou modifie quelque chose. */
+    var claude: Boolean
+        get() = prefs.getBoolean("claude", true)
+        set(v) = prefs.edit().putBoolean("claude", v).apply()
+
     var permissionDemandee: Boolean
         get() = prefs.getBoolean("permission_demandee", false)
         set(v) = prefs.edit().putBoolean("permission_demandee", v).apply()
@@ -64,6 +69,7 @@ object Notifs {
     const val CANAL_MAJ = "maj"
     const val CANAL_ENVOIS = "envois"
     const val CANAL_PLANNING = "planning"
+    const val CANAL_CLAUDE = "ce_que_fait_claude"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
@@ -72,6 +78,7 @@ object Notifs {
     private const val ID_MAJ = 5
     private const val ID_REGLAGES_CLAUDE = 6
     private const val ID_PLANNING = 41
+    private const val ID_CLAUDE = 42
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -97,6 +104,11 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CANAL_ENVOIS, "Mails préparés par Claude", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Mail prêt à envoyer (à confirmer dans l'appli), mail envoyé, envoi raté."
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_CLAUDE, "Ce que fait Claude", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Tâches, rendez-vous, cartes, factures, planning… ajoutés ou modifiés par Claude"
             },
         )
         nm.createNotificationChannel(
@@ -279,6 +291,25 @@ object Notifs {
     // ---------------------------------------------------------------------------
 
     /** Conflits du planning (chevauchements, ou signalés par Claude) : une notification pour tous les nouveaux. */
+    /** Ce que Claude vient d'ajouter ou de modifier ; une seule notification, remplacée à chaque fois. */
+    fun envoyerNouveautes(context: Context, titre: String, lignes: List<String>) {
+        if (lignes.isEmpty()) return
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(titre)
+        lignes.take(6).forEach { style.addLine(it) }
+        if (lignes.size > 6) style.addLine("… et ${lignes.size - 6} autre(s)")
+        envoyer(
+            context,
+            ID_CLAUDE,
+            NotificationCompat.Builder(context, CANAL_CLAUDE)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle(titre)
+                .setContentText(lignes.first())
+                .setStyle(if (lignes.size == 1) NotificationCompat.BigTextStyle().bigText(lignes[0]) else style)
+                .setContentIntent(ouvrirAppli(context))
+                .setAutoCancel(true),
+        )
+    }
+
     fun envoyerConflits(context: Context, textes: List<String>) {
         if (textes.isEmpty()) return
         val titre = if (textes.size == 1) "⚠️ Conflit dans ton planning" else "⚠️ ${textes.size} conflits dans ton planning"

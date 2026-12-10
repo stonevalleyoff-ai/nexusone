@@ -52,6 +52,7 @@ object Travaux {
                 app.api.evenements(f.format(debut), f.format(debut.plusDays(8)))
             }.getOrDefault(emptyList())
             runCatching { app.planning.synchroniser(app.api) }
+            runCatching { app.nouveautes.verifier() }
             Notifs.envoyerConflits(app, app.planning.conflitsANotifier(agenda, ZoneId.systemDefault(), java.time.LocalDateTime.now()))
         }
         if (!aJour && !dernierEssai) return false

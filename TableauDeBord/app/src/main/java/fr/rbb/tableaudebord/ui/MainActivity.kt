@@ -330,6 +330,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             tester = vm::notificationTest,
             fermer = { reglageNotifs = false },
             changerSuivi = vm::changerNotifSuivi,
+            changerClaude = vm::changerNotifClaude,
         )
     }
 

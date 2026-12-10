@@ -54,6 +54,8 @@ data class NotifsDrive(
     val tempo: String = "rouge_blanc",
     val releve: Boolean = true,
     val suivi: Boolean = true,
+    /** « Ce que fait Claude ». */
+    val claude: Boolean = true,
 )
 
 @Serializable
@@ -233,7 +235,7 @@ object ValidationReglages {
                 refus += "Notifications : Tempo vaut ${TEMPO.joinToString(", ")}"
             } else if (n != actuel.notifications) {
                 sortie = sortie.copy(notifications = n)
-                changements += "Notifications : résumé du matin ${oui(n.resume)}, Tempo ${n.tempo.replace('_', '/')}, relève ${oui(n.releve)}, suivi ${oui(n.suivi)}"
+                changements += "Notifications : résumé du matin ${oui(n.resume)}, Tempo ${n.tempo.replace('_', '/')}, relève ${oui(n.releve)}, suivi ${oui(n.suivi)}, ce que fait Claude ${oui(n.claude)}"
             }
         }
 
@@ -351,7 +353,7 @@ class DepotReglages(private val app: TdbApp) {
             reveil = ReveilDrive(r.actif, "%02d:%02d".format(r.heure.hour, r.heure.minute), r.jours.sorted(), r.parlerSeul, r.vitesse,
                 r.repetitionMinutes, SectionRecap.entries.filter { it in r.sections }.map { it.name }),
             meteo = app.meteo.etat.value.ville?.let { VilleDrive(it.nom, it.lat, it.lon) } ?: VilleDrive(""),
-            notifications = NotifsDrive(n.resume, n.tempo, n.releve, n.suivi),
+            notifications = NotifsDrive(n.resume, n.tempo, n.releve, n.suivi, n.claude),
             misesAJour = MajDrive(app.maj.automatique),
             tarifs = app.energie.etat.value.tarifs,
             foyer = app.energie.etat.value.foyer,
@@ -386,6 +388,7 @@ class DepotReglages(private val app: TdbApp) {
             app.reglagesNotifs.tempo = n.tempo
             app.reglagesNotifs.releve = n.releve
             app.reglagesNotifs.suivi = n.suivi
+            app.reglagesNotifs.claude = n.claude
         }
         r.misesAJour?.let { app.maj.automatique = it.automatique }
         r.tarifs?.let { app.energie.changerTarifs(it) }

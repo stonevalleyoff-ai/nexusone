@@ -180,6 +180,22 @@ class VeilleRappels(context: Context, params: WorkerParameters) : CoroutineWorke
             runCatching { app.skills.envoyer(app.api) }
             runCatching { app.reglages.synchroniser(app.api) }
             runCatching { app.expediteur.traiter(app.depot.vue.first().contenus.envois, app.api, app.auth) }
+            // Tout ce que Claude écrit, même appli fermée : pour dire ce qu'il a fait sans attendre l'ouverture.
+            runCatching { app.analyse.synchroniser(app.api) }
+            runCatching { app.archives.synchroniser(app.api) }
+            runCatching { app.suivi.synchroniser(app.api) }
+            runCatching { app.salaires.synchroniser(app.api) }
+            runCatching { app.factures.synchroniser(app.api) }
+            runCatching { app.planning.synchroniser(app.api) }
+            runCatching { app.nouveautes.verifier() }
+            // Nouveaux éléments à anticiper : aussitôt, plus seulement au résumé du matin.
+            runCatching {
+                val nouveaux = app.suivi.nonNotifies()
+                if (nouveaux.isNotEmpty() && app.reglagesNotifs.suivi) {
+                    Notifs.envoyerRappelsSuivi(app, nouveaux)
+                    app.suivi.marquerNotifies(nouveaux)
+                }
+            }
         }
         Rappels.reprogrammer(app)
         return Result.success()

@@ -193,7 +193,20 @@ Page **Plus → Notifications** (l'autorisation Android est demandée au premier
 
 - **Résumé du matin**, vers 7h20 (après le tri du matin) : tâches en retard et du jour, rendez-vous du jour, échéances de demain, couleur Tempo d'aujourd'hui et de demain, conseil de Claude (notification dépliable).
 - **Jours Tempo EDF**, vers 11h30, dès que la couleur du lendemain est publiée (réessai toutes les 30 min jusqu'à 20h) : jours rouges et blancs par défaut (réglable : rouges seulement, tous les jours, aucune), avec les heures pleines 6h–22h, des conseils pour décaler les gros appareils et les jours restants dans la saison.
+- **Ce que fait Claude** (activé par défaut) : dès que Claude ajoute ou modifie quelque chose, une notification le dit, en une ligne par changement (six lignes affichées, puis « … et N autres ») :
+  - ✅ nouvelle tâche ou tâche modifiée (titre, échéance, priorité) ;
+  - 📅 rendez-vous ou échéance ajouté à l'agenda ;
+  - 🗂 nouvelle carte de suivi sur Aujourd'hui, ou carte mise à jour (listes et notes comprises ; cocher une ligne soi-même ne compte pas) ;
+  - 📁 document rangé, 💡 conseil, ⚡ nouvel avis sur la consommation d'électricité ;
+  - 💶 nouveau contrat ou nouvelle facture rangée (Finance → Factures) ;
+  - 🏦 alerte bancaire (hausse, nouveau prélèvement, débit inattendu), 💼 bulletin de salaire analysé ;
+  - 🗓 créneau placé ou déplacé dans le planning ;
+  - 📂 documents archivés par thème (regroupés au-delà de trois), 📋 contrat suivi, ✉️ lettre de résiliation prête.
+
+  L'appli compare ce que Claude a écrit dans Drive avec la fois précédente : toutes les 15 minutes environ (même appli fermée, s'il y a du réseau), à chaque Actualiser et au résumé du matin. Une même chose n'est signalée qu'une fois ; la toute première vérification, après la mise à jour, ne notifie rien.
+- **À anticiper** : contrat à résilier, papier à renouveler, ordonnance, retour de colis, remboursement en retard ; une fois par élément, dans le quart d'heure où Claude l'ajoute.
 - **Problème de relève La Poste** (mot de passe refusé, accès IMAP coupé), une alerte par jour au plus.
+- **Toujours envoyées**, sans réglage ici : mails préparés par Claude (à confirmer, envoyés, ratés), réglages changés par Claude, conflits dans le planning, rappels, réveil parlant, mises à jour de l'appli.
 - Bouton « Envoyer une notification de test ». Chaque catégorie est aussi réglable dans les paramètres Android de l'appli.
 
 Le fil « Aujourd'hui » affiche la couleur Tempo du jour et du lendemain, les jours restants, et une ligne quand aujourd'hui ou demain est rouge ou blanc. Source : api-couleur-tempo.fr (reprend les publications officielles RTE/EDF, sans compte ni clé).
