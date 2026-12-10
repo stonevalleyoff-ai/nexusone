@@ -290,7 +290,9 @@ L'appli décide quand Claude travaille. Sur claude.ai, il ne reste qu'**une tâc
   - Suivi administratif.
   - **Tâche personnalisée** : ta propre consigne, encadrée par l'appli. Le résultat ne peut être que des tâches, rendez-vous, conseils, rappels, notes, éléments de liste, cartes, documents rangés ou brouillons Gmail, écrits dans `synthese-claude-*.json`.
 - **Horaires :** jours au choix (raccourcis Tous les jours, Jours ouvrés, Week-end) et une ou plusieurs heures. Une alarme Android réveille le téléphone à l'heure du prochain programme, même verrouillé. Les programmes manqués de moins de 20 minutes sont rattrapés.
-- **Tri avec boîte relayée :** l'appli fait d'abord la relève IMAP, puis envoie le tri.
+- **Tri avec boîte relayée :** l'appli fait d'abord la relève IMAP, puis envoie le tri. La relève a 4 minutes au plus avant un tri et passe devant une relève de rattrapage en cours : le tri part toujours, le rattrapage reprend après.
+- **Alarme exacte et gardien :** l'alarme des programmes est exacte quand Android l'autorise. Un gardien passe toutes les 30 minutes environ, et à chaque démarrage ou mise à jour de l'appli : il réarme l'alarme et lance tout programme dont l'heure est passée depuis moins de 3 heures sans aucune trace dans l'historique (alarme perdue à une mise à jour, retardée par la veille d'Android).
+- **Journal :** l'appli note ses passages (alarme armée, alarme reçue, rattrapage, mise à jour, relève coupée…) et les publie avec l'historique dans `journal-appli.json`, dossier « Tableau de bord », pour comprendre à distance un tri qui n'est pas parti.
 - **« Demander à Claude »** (page Aujourd'hui) : la question part tout de suite au relais. La réponse revient en conseil « Réponse : … ».
 - **Bouton Actualiser :** il envoie aussi la consigne du tri.
 - **Écran Tâches planifiées :** « Lancer » exécute un programme tout de suite. L'écran garde l'historique des 30 derniers lancements.

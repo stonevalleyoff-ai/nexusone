@@ -160,7 +160,13 @@ class Boites(private val context: Context, private val coffre: Coffre) {
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(RELEVE, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+            // Avec les tris : remplace une relève de rattrapage en cours (elle reprendra après) au lieu
+            // d'attendre derrière elle, sinon le tri du matin pouvait partir des heures plus tard, ou jamais.
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                RELEVE,
+                if (tris) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE,
+                req,
+            )
         }
 
         private const val RELEVE = "releve"
@@ -195,7 +201,13 @@ class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorke
         runCatching { app.depot.synchroniser(app.api) } // dernière synthèse = dernières consignes
         // Dossiers Drive retrouvés par leur nom (au premier passage) : sans eux, rien à relayer.
         if (!fr.rbb.tableaudebord.data.Dossiers.prets) return Result.retry()
-        val bilan = runCatching { app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true) }
+        // Avant un tri, la relève a 4 minutes au plus : le tri part ensuite quoi qu'il arrive, le reste du
+        // rattrapage continue après (relève suivante enchaînée plus bas).
+        val bilan = runCatching {
+            if (tris) kotlinx.coroutines.withTimeout(4 * 60_000) { app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true) }
+            else app.boites.cycle(app, app.api, app.depot, rattrapage = true, attendre = true)
+        }
+        if (tris && bilan.exceptionOrNull() is kotlinx.coroutines.TimeoutCancellationException) app.programmes.journal("Relève avant le tri coupée à 4 min : le tri part, le rattrapage continue après")
         // Problème sérieux (mot de passe refusé, accès IMAP coupé) : on prévient, une fois par jour au plus.
         val msg = bilan.getOrNull().orEmpty()
         if (app.reglagesNotifs.releve && (msg.contains("refusé") || msg.contains("désactivé") || msg.contains("mot de passe"))) {
@@ -207,7 +219,10 @@ class ReleveDuMatin(context: Context, params: WorkerParameters) : CoroutineWorke
             }
         }
         // Les tris partent une fois les nouveaux mails déposés (même si le rattrapage continue ensuite).
-        if (tris) app.lanceur.lancer(nom)
+        if (tris) {
+            app.lanceur.lancer(nom)
+            app.programmes.journal("Tri envoyé à Claude après la relève : " + app.lanceur.message.value)
+        }
         val suite = bilan.isFailure || app.boites.relais()?.resteAFaire == true
         // Enchaîne une nouvelle relève tant qu'il reste du travail (au plus 40 d'affilée, en cas d'erreur répétée).
         val prefs = app.getSharedPreferences("tdb_relais_chaine", Context.MODE_PRIVATE)

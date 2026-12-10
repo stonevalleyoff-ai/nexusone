@@ -41,7 +41,10 @@ object Programmation {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** Programme l'alarme du prochain passage (ou l'annule s'il n'y a rien d'actif). */
+    /**
+     * Programme l'alarme du prochain passage (ou l'annule s'il n'y a rien d'actif). Alarme exacte quand Android
+     * l'autorise (comme le réveil) : une alarme ordinaire peut être repoussée longtemps quand le téléphone dort.
+     */
     fun armer(context: Context) {
         val app = context.applicationContext as TdbApp
         val am = context.getSystemService(AlarmManager::class.java)
@@ -51,7 +54,45 @@ object Programmation {
             return
         }
         val quand = prochain.first.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quand, intention(context))
+        val exacte = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        if (exacte) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quand, intention(context))
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quand, intention(context))
+        val texte = "Alarme " + (if (exacte) "exacte" else "approximative") + " pour " + prochain.first.withNano(0) + " : " + prochain.second.joinToString(", ") { it.nom }
+        // Une ligne par changement seulement (armer est appelé souvent).
+        if (app.programmes.journalLignes.firstOrNull()?.substringAfter(' ') != texte) app.programmes.journal(texte)
+    }
+
+    /**
+     * Le gardien : toutes les 30 minutes environ (et à chaque démarrage de l'appli), réarme l'alarme et lance
+     * les programmes dont l'heure est passée depuis moins de 3 heures sans aucune trace dans l'historique
+     * (alarme perdue à une mise à jour, retardée par la veille d'Android…).
+     */
+    suspend fun rattraper(app: TdbApp) {
+        armer(app)
+        val maintenant = LocalDateTime.now()
+        val enAttente = app.programmes.aRelancer.keys
+        val manques = Planning.manques(app.programmes.programmes, app.programmes.etat.value.historique, maintenant.minusHours(3), maintenant.minusMinutes(5))
+            .filter { it.id !in enAttente && it.id !in app.programmes.etat.value.enCours }
+        for (p in manques) {
+            app.programmes.journal("Gardien : ${p.nom} n'est pas parti à son heure, lancement de rattrapage")
+            lancerAvecEtat(app, p, manuel = false)
+        }
+    }
+
+    fun planifierGardien(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        val reseau = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        wm.enqueueUniquePeriodicWork(
+            "programmes_gardien",
+            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            androidx.work.PeriodicWorkRequestBuilder<GardienProgrammes>(30, java.util.concurrent.TimeUnit.MINUTES).setConstraints(reseau).build(),
+        )
+        // Et tout de suite (démarrage, mise à jour) : rattrape un passage manqué sans attendre la demi-heure.
+        wm.enqueueUniqueWork(
+            "programmes_gardien_immediat",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<GardienProgrammes>().setConstraints(reseau).build(),
+        )
     }
 
     fun prochainTexte(context: Context): String? {
@@ -191,6 +232,7 @@ class PassageProgrammes : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as TdbApp
         val fin = goAsync()
+        app.programmes.journal("Alarme reçue")
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             try {
                 // Délai dépassé ou erreur : passage() a déjà noté ce qui reste à relancer et prévu le secours.
@@ -201,6 +243,17 @@ class PassageProgrammes : BroadcastReceiver() {
                 fin.finish()
             }
         }
+    }
+}
+
+class GardienProgrammes(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as TdbApp
+        runCatching { withTimeout(8 * 60_000) { Programmation.rattraper(app) } }
+            .onFailure { app.programmes.journal("Gardien : erreur ${it.javaClass.simpleName} ${it.message.orEmpty()}") }
+        // Journal dans Drive (best effort : jamais bloquant).
+        runCatching { if (app.auth.autoriser(app) is fr.rbb.tableaudebord.auth.GoogleAuth.Resultat.Ok) app.programmes.publierJournal(app.api) }
+        return Result.success()
     }
 }
 

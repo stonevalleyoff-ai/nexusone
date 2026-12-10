@@ -117,6 +117,28 @@ object Planning {
     fun echus(ps: List<Programme>, depuis: LocalDateTime, jusqua: LocalDateTime): List<Programme> =
         ps.filter { p -> prochaine(p, depuis)?.let { !it.isAfter(jusqua) } == true }
 
+    /**
+     * Programmes dont une occurrence de ]depuis, jusqua] n'a laissé aucune trace dans l'historique
+     * (ni lancement automatique ni lancement à la main après elle) : l'alarme n'a pas sonné.
+     */
+    fun manques(
+        ps: List<Programme>,
+        historique: List<Lancement>,
+        depuis: LocalDateTime,
+        jusqua: LocalDateTime,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): List<Programme> = ps.filter { p ->
+        var t = prochaine(p, depuis)
+        var manque = false
+        while (t != null && !t.isAfter(jusqua)) {
+            // Une minute de marge : l'historique note l'heure de fin du lancement, parfois juste avant l'occurrence suivante.
+            val debut = t.atZone(zone).toInstant().toEpochMilli() - 60_000
+            if (historique.none { it.programme == p.id && it.le >= debut }) manque = true
+            t = prochaine(p, t)
+        }
+        manque
+    }
+
     /** Programmes proposés à la première ouverture (désactivés : à activer quand on quitte les horaires de claude.ai). */
     fun parDefaut(): List<Programme> = listOf(
         Programme("tri", Modele.TRI.cle, Modele.TRI.nom, actif = false, jours = TOUS, heures = listOf("06:42")),
@@ -186,6 +208,40 @@ class DepotProgrammes(context: Context) {
         _etat.value = _etat.value.copy(historique = h, enCours = _etat.value.enCours - p.id)
     }
 
+    /**
+     * Journal technique des passages (alarme armée, alarme reçue, rattrapage, démarrage…), 80 lignes au plus.
+     * Publié dans Drive (journal-appli.json) pour comprendre à distance un tri qui n'est pas parti.
+     */
+    fun journal(texte: String) {
+        val ligne = java.time.LocalDateTime.now().withNano(0).toString() + " " + texte
+        val lignes = (listOf(ligne) + journalLignes).take(80)
+        prefs.edit().putString(CLE_JOURNAL, lignes.joinToString("\n")).apply()
+    }
+
+    val journalLignes: List<String>
+        get() = prefs.getString(CLE_JOURNAL, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+    /** Publie le journal et l'historique dans Drive s'ils ont changé. */
+    suspend fun publierJournal(api: fr.rbb.tableaudebord.net.GoogleApi) {
+        val contenu = kotlinx.serialization.json.buildJsonObject {
+            put("journal", kotlinx.serialization.json.JsonArray(journalLignes.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            put("lancements", kotlinx.serialization.json.JsonArray(_etat.value.historique.take(30).map { l ->
+                kotlinx.serialization.json.JsonPrimitive(
+                    java.time.Instant.ofEpochMilli(l.le).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0).toString() +
+                        " " + l.nom + (if (l.manuel) " (à la main)" else "") + " : " + l.resultat,
+                )
+            }))
+            put("programmes", kotlinx.serialization.json.JsonArray(programmes.map { p ->
+                kotlinx.serialization.json.JsonPrimitive(p.nom + " · " + (if (p.actif) "actif" else "inactif") + " · " + p.heures.joinToString(",") + " · jours " + p.jours.joinToString(""))
+            }))
+        }.toString()
+        val empreinte = java.security.MessageDigest.getInstance("SHA-256").digest(contenu.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (!Dossiers.prets || empreinte == prefs.getString(CLE_JOURNAL_EMPREINTE, null)) return
+        val avecDate = contenu.replaceFirst("{", "{\"maj_le\":\"" + java.time.OffsetDateTime.now().withNano(0) + "\",")
+        val id = ecrireJsonAppli(api, fr.rbb.tableaudebord.Config.DOSSIER_TABLEAU_DE_BORD, "journal-appli.json", prefs.getString(CLE_JOURNAL_ID, null), avecDate)
+        prefs.edit().putString(CLE_JOURNAL_ID, id).putString(CLE_JOURNAL_EMPREINTE, empreinte).apply()
+    }
+
     /** Dernier passage du planificateur (pour rattraper une alarme manquée de peu). */
     var dernierPassage: Long
         get() = prefs.getLong(CLE_PASSAGE, 0L)
@@ -207,5 +263,8 @@ class DepotProgrammes(context: Context) {
         private const val CLE_HISTORIQUE = "historique"
         private const val CLE_PASSAGE = "dernier_passage"
         private const val CLE_A_RELANCER = "a_relancer"
+        private const val CLE_JOURNAL = "journal"
+        private const val CLE_JOURNAL_ID = "journal_id"
+        private const val CLE_JOURNAL_EMPREINTE = "journal_empreinte"
     }
 }

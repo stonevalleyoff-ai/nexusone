@@ -93,6 +93,7 @@ class TdbApp : Application() {
         fr.rbb.tableaudebord.notif.Travaux.planifier(this)
         // Tâches planifiées de l'appli.
         fr.rbb.tableaudebord.notif.Programmation.armer(this)
+        fr.rbb.tableaudebord.notif.Programmation.planifierGardien(this)
         fr.rbb.tableaudebord.reveil.PlanReveil.armer(this)
         // Rappels demandés à Claude : veille en arrière-plan, et alarmes réarmées depuis ce que l'appli a déjà.
         fr.rbb.tableaudebord.notif.Rappels.planifierVeille(this)

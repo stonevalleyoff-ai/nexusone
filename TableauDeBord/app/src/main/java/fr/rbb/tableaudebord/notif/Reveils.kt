@@ -119,8 +119,15 @@ class Reveil : BroadcastReceiver() {
  */
 class Demarrage : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
-            (context.applicationContext as? TdbApp)?.reprogrammer()
-        }
+        val app = context.applicationContext as? TdbApp ?: return
+        app.programmes.journal(
+            when (intent.action) {
+                Intent.ACTION_BOOT_COMPLETED -> "Téléphone redémarré : alarmes reprogrammées"
+                Intent.ACTION_MY_PACKAGE_REPLACED -> "Appli mise à jour : alarmes reprogrammées"
+                else -> "Heure ou fuseau changé : alarmes reprogrammées"
+            },
+        )
+        // onCreate vient normalement de le faire ; on le refait explicitement, c'est sans effet de bord.
+        app.reprogrammer()
     }
 }
