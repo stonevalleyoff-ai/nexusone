@@ -240,7 +240,13 @@ fun EcranAujourdhui(
     etatsEnvoi: Map<String, String> = emptyMap(),
     envoyerMail: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit = {},
     annulerMail: (String) -> Unit = {},
+    /** Les mails de Claude avec tes modifications (null : ceux de la vue). */
+    envois: List<fr.rbb.tableaudebord.model.EnvoiMail>? = null,
+    mailsModifies: Set<String> = emptySet(),
+    modifierMail: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit = {},
+    retablirMail: (String) -> Unit = {},
 ) {
+    val mails = envois ?: vue.contenus.envois
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
     var demander by rememberSaveable { mutableStateOf(false) }
     val sansDate = fil.count { it.groupe == Groupe.SansDate }
@@ -251,8 +257,8 @@ fun EcranAujourdhui(
             contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 104.dp),
         ) {
             item(key = "resume") { Resume(vue, fil, finance, versTaches, versAgenda, versFinance) }
-            if (vue.contenus.envois.isNotEmpty()) item(key = "envois") {
-                MailsAEnvoyer(vue.contenus.envois, etatsEnvoi, ouvrirDocument, envoyerMail, annulerMail)
+            if (mails.isNotEmpty()) item(key = "envois") {
+                MailsAEnvoyer(mails, etatsEnvoi, ouvrirDocument, envoyerMail, annulerMail, mailsModifies, modifierMail, retablirMail)
             }
             if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
             if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }

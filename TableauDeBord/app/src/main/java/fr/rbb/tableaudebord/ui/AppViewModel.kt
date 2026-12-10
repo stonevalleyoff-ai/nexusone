@@ -689,6 +689,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Tes modifications des mails préparés par Claude. */
+    val mailsModifies = app.expediteur.modifs
+
+    fun modifierMail(e: fr.rbb.tableaudebord.model.EnvoiMail) {
+        app.expediteur.modifier(e)
+        _etatsEnvoi.value = _etatsEnvoi.value - e.id
+        publierMails()
+    }
+
+    fun retablirMail(id: String) {
+        app.expediteur.retablir(id)
+        publierMails()
+    }
+
+    private fun publierMails() {
+        if (auth.jeton == null) return
+        viewModelScope.launch { runCatching { app.expediteur.publier(api, app.depot.vue.first().contenus.envois) } }
+    }
+
     fun annulerMail(id: String) {
         _etatsEnvoi.value = _etatsEnvoi.value - id
         terminer(id, "ignore")

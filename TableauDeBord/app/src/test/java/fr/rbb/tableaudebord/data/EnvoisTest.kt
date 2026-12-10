@@ -103,4 +103,43 @@ class EnvoisTest {
         assertTrue((relu.content as String).startsWith("Bonjour"))
         assertNull(relu.getHeader("In-Reply-To"))
     }
+
+    @Test
+    fun maModificationLEmporteSaufSiClaudeReecritApres() {
+        val claude = mail.copy(majLe = "2026-12-10T18:00:00+01:00")
+        val moi = ModifsEnvoi.preparer(claude.copy(corps = "Nouveau texte", statut = "confirme", confirmeLe = "2026-12-10T18:01:00+01:00"), OffsetDateTime.parse("2026-12-10T18:10:00+01:00"))
+        assertEquals("a_confirmer", moi.statut)
+        assertNull(moi.confirmeLe)
+        assertEquals("Nouveau texte", ModifsEnvoi.fusionner(listOf(claude), mapOf(claude.id to moi)).single().corps)
+        // Claude a repris le mail après ta modification : sa version l'emporte.
+        val reprise = claude.copy(corps = "Reprise par Claude", majLe = "2026-12-10T18:20:00+01:00")
+        assertEquals("Reprise par Claude", ModifsEnvoi.fusionner(listOf(reprise), mapOf(claude.id to moi)).single().corps)
+        // Mail déjà annulé : rien à faire de la modification.
+        assertEquals("annule", ModifsEnvoi.fusionner(listOf(claude.copy(statut = "annule")), mapOf(claude.id to moi)).single().statut)
+    }
+
+    @Test
+    fun listeDAdresses() {
+        assertEquals(listOf("a@b.fr", "c@d.fr", "e@f.fr"), ModifsEnvoi.liste(" a@b.fr, c@d.fr ;e@f.fr\n"))
+    }
+
+    @Test
+    fun mimePlusieursPiecesAvecApostrophesEtErreurLisible() {
+        val m = VerifEnvoi.composer(
+            mail.copy(corps = "Bonjour,\nRemboursement de ma part sociale (20 €).\nCordialement"),
+            "moi@laposte.net",
+            listOf(
+                Triple("Carte d'identité.pdf", "application/pdf", byteArrayOf(37, 80, 68, 70)),
+                Triple("Justificatif de domicile - attestation.pdf", "application/pdf", ByteArray(3000) { it.toByte() }),
+            ),
+        )
+        val relu = MimeMessage(Session.getInstance(Properties()), ByteArrayInputStream(VerifEnvoi.octets(m)))
+        val parts = relu.content as MimeMultipart
+        assertEquals(3, parts.count)
+        assertEquals("attachment", parts.getBodyPart(1).disposition)
+        assertTrue((parts.getBodyPart(0).content as String).contains("20 €"))
+        assertEquals(3000, (parts.getBodyPart(2).inputStream.readBytes()).size)
+        assertTrue(VerifEnvoi.decrire(NullPointerException()).startsWith("NullPointerException ("))
+        assertEquals("IOException : disque plein", VerifEnvoi.decrire(RuntimeException(null as String?, java.io.IOException("disque plein"))))
+    }
 }

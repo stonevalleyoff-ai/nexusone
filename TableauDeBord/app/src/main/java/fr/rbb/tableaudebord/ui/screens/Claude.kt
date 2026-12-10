@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -485,11 +488,14 @@ fun MailsAEnvoyer(
     ouvrirDocument: (driveId: String, titre: String) -> Unit,
     envoyer: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit,
     annuler: (String) -> Unit,
+    modifies: Set<String> = emptySet(),
+    modifier: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit = {},
+    retablir: (String) -> Unit = {},
 ) {
     if (envois.isEmpty()) return
     Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TitreSection(if (envois.size == 1) "Mail à envoyer" else "Mails à envoyer")
-        envois.forEach { CarteMail(it, etats[it.id], ouvrirDocument, envoyer, annuler) }
+        envois.forEach { CarteMail(it, etats[it.id], ouvrirDocument, envoyer, annuler, it.id in modifies, modifier, retablir) }
     }
 }
 
@@ -500,7 +506,14 @@ private fun CarteMail(
     ouvrirDocument: (String, String) -> Unit,
     envoyer: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit,
     annuler: (String) -> Unit,
+    modifie: Boolean,
+    modifier: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit,
+    retablir: (String) -> Unit,
 ) {
+    var edition by remember(e.id) { mutableStateOf(false) }
+    if (edition) {
+        DialogueModifierMail(e, modifie, enregistrer = { edition = false; modifier(it) }, retablir = { edition = false; retablir(e.id) }, fermer = { edition = false })
+    }
     var toutLire by remember(e.id) { mutableStateOf(false) }
     var confirmer by remember(e.id) { mutableStateOf(false) }
     var abandonner by remember(e.id) { mutableStateOf(false) }
@@ -539,6 +552,7 @@ private fun CarteMail(
                 Pilule(boite)
             }
             if (e.statut == "confirme") Pilule("Confirmé à Claude : part à la prochaine synchronisation", Sens.positif, Sens.fondPositif)
+            if (modifie) Pilule("✏️ Modifié par toi")
             LigneEntete("À", e.a)
             LigneEntete("Cc", e.cc)
             LigneEntete("Cci", e.cci)
@@ -560,8 +574,85 @@ private fun CarteMail(
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = { abandonner = true }, enabled = !enCours) { Text("Annuler") }
+                TextButton(onClick = { edition = true }, enabled = !enCours) { Text("Modifier") }
                 androidx.compose.material3.Button(onClick = { confirmer = true }, enabled = !enCours && probleme == null) {
                     Text(if (enCours) "Envoi…" else "Envoyer")
+                }
+            }
+        }
+    }
+}
+
+/** Modifier un mail préparé par Claude : destinataires, objet, texte, pièces jointes (on peut en retirer). */
+@Composable
+private fun DialogueModifierMail(
+    e: fr.rbb.tableaudebord.model.EnvoiMail,
+    modifie: Boolean,
+    enregistrer: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit,
+    retablir: () -> Unit,
+    fermer: () -> Unit,
+) {
+    var a by remember(e) { mutableStateOf(e.a.joinToString(", ")) }
+    var cc by remember(e) { mutableStateOf(e.cc.joinToString(", ")) }
+    var cci by remember(e) { mutableStateOf(e.cci.joinToString(", ")) }
+    var objet by remember(e) { mutableStateOf(e.objet) }
+    var corps by remember(e) { mutableStateOf(e.corps) }
+    var pieces by remember(e) { mutableStateOf(e.piecesJointes) }
+    val nouveau = e.copy(
+        a = fr.rbb.tableaudebord.data.ModifsEnvoi.liste(a),
+        cc = fr.rbb.tableaudebord.data.ModifsEnvoi.liste(cc),
+        cci = fr.rbb.tableaudebord.data.ModifsEnvoi.liste(cci),
+        objet = objet,
+        corps = corps,
+        piecesJointes = pieces,
+        statut = "a_confirmer",
+    )
+    val probleme = fr.rbb.tableaudebord.data.VerifEnvoi.probleme(nouveau)
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = fermer,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(
+                Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()).imePadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Modifier le mail", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Depuis " + (if (e.boite == "laposte") "La Poste" else "Gmail") + ". Plusieurs adresses : sépare-les par des virgules.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(a, { a = it }, label = { Text("À") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(cc, { cc = it }, label = { Text("Cc") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(cci, { cci = it }, label = { Text("Cci") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(objet, { objet = it }, label = { Text("Objet") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(corps, { corps = it }, label = { Text("Texte") }, modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp))
+                if (e.piecesJointes.isNotEmpty()) {
+                    Text("Pièces jointes", style = MaterialTheme.typography.labelLarge)
+                    e.piecesJointes.forEach { p ->
+                        val gardee = p in pieces
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(gardee, { pieces = if (it) e.piecesJointes.filter { x -> x in pieces || x == p } else pieces - p })
+                            Text("📎 " + p.titre, Modifier.weight(1f), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    Text(
+                        "Pour ajouter une pièce jointe, demande-le à Claude.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                probleme?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Sens.urgent) }
+                Text(
+                    "Le mail ne part pas tout seul : il faudra toucher « Envoyer ». Claude reçoit ta version et repart d'elle.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    if (modifie) TextButton(onClick = retablir) { Text("Version de Claude") }
+                    TextButton(onClick = fermer) { Text("Fermer") }
+                    androidx.compose.material3.Button(onClick = { enregistrer(nouveau) }, enabled = probleme == null) { Text("Enregistrer") }
                 }
             }
         }

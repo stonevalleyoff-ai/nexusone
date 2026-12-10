@@ -257,6 +257,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val reglagesSkills by vm.skills.collectAsStateWithLifecycle()
     val journalReglages by vm.journalReglages.collectAsStateWithLifecycle()
     val etatsEnvoi by vm.etatsEnvoi.collectAsStateWithLifecycle()
+    val mailsModifies by vm.mailsModifies.collectAsStateWithLifecycle()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
     val etatArchives by vm.archives.collectAsStateWithLifecycle()
@@ -477,6 +478,13 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     etatsEnvoi = etatsEnvoi,
                     envoyerMail = vm::envoyerMail,
                     annulerMail = vm::annulerMail,
+                    envois = remember(vue, mailsModifies) { fr.rbb.tableaudebord.data.ModifsEnvoi.fusionner(vue.contenus.envois, mailsModifies) },
+                    mailsModifies = remember(vue, mailsModifies) {
+                        fr.rbb.tableaudebord.data.ModifsEnvoi.fusionner(vue.contenus.envois, mailsModifies)
+                            .filter { e -> mailsModifies[e.id] === e }.map { it.id }.toSet()
+                    },
+                    modifierMail = vm::modifierMail,
+                    retablirMail = vm::retablirMail,
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
                         allerOnglet(Onglet.Finance.route)

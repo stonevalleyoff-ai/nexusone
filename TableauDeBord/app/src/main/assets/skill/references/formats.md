@@ -117,6 +117,7 @@ Les anciens champs `rappels`, `notes` et `listes` ne se remplissent plus : un ra
 - `statut` : `a_confirmer` (carte avec « Envoyer »), `confirme` (confirmé de vive voix, avec `confirme_le` : l'appli l'envoie si moins de 48 h), `envoye` (envoyé par Claude), `annule`.
 - `en_reponse_a` : pour Gmail, l'id du fil ; pour La Poste, le Message-ID entre chevrons.
 - La version qui a le `maj_le` le plus récent l'emporte ; un id marqué `fait` dans `retours.json` est parti depuis l'appli.
+- `envois-modifies.json` (écrit par l'appli) : `{"version":1,"maj_le":"…","envois":[<envoi complet, même format>]}`, les mails que l'utilisateur a modifiés dans l'appli (statut remis à `a_confirmer`). Dans l'appli, cette version l'emporte tant que `synthese-claude` n'a pas un `maj_le` plus récent pour le même id.
 
 Types :
 - `le` d'un rappel : date-heure ISO **avec fuseau**. `le` d'une note, `ajoute_le`, `expire_le` : `"AAAA-MM-JJ"` ou `null`.
