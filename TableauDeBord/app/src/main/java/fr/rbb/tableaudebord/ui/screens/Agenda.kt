@@ -3,6 +3,26 @@ package fr.rbb.tableaudebord.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import android.content.Context
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,8 +104,14 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private val HEURE = 52.dp
-private val fmtJour = DateTimeFormatter.ofPattern("EEE d", Locale.FRANCE)
+private const val PREFS_AGENDA = "tdb_agenda"
+private const val HEURE_DEFAUT = 64f
+private const val HEURE_MIN = 40f
+private const val HEURE_MAX = 160f
+private val MARGE = 40.dp
+private val COLONNE_SEMAINE = 104.dp
+private val BLOC_MIN = 24.dp
+private val fmtJour = DateTimeFormatter.ofPattern("EEE", Locale.FRANCE)
 private val fmtLong = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE)
 private val fmtMois = DateTimeFormatter.ofPattern("d MMM", Locale.FRANCE)
 private val fmtHeure = DateTimeFormatter.ofPattern("HH:mm")
@@ -119,8 +145,10 @@ fun EcranAgenda(
 ) {
     val contexte = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
-    var vue by rememberSaveable { mutableStateOf(0) } // 0 semaine, 1 trois jours, 2 jour
-    var debutIso by rememberSaveable { mutableStateOf(LocalDate.now().with(DayOfWeek.MONDAY).toString()) }
+    val prefs = remember { contexte.getSharedPreferences(PREFS_AGENDA, Context.MODE_PRIVATE) }
+    // 0 semaine, 1 trois jours, 2 jour ; 3 jours par défaut, la vue choisie est gardée.
+    var vue by rememberSaveable { mutableStateOf(prefs.getInt("vue", 1).coerceIn(0, 2)) }
+    var debutIso by rememberSaveable { mutableStateOf((if (vue == 0) LocalDate.now().with(DayOfWeek.MONDAY) else LocalDate.now()).toString()) }
     val nbJours = when (vue) { 0 -> 7; 1 -> 3; else -> 1 }
     val debut = LocalDate.parse(debutIso)
     val jours = (0 until nbJours).map { debut.plusDays(it.toLong()) }
@@ -185,6 +213,7 @@ fun EcranAgenda(
         Column(Modifier.fillMaxSize()) {
             OngletsPilules(listOf("Semaine", "3 jours", "Jour"), choisi = vue) { v ->
                 vue = v
+                prefs.edit().putInt("vue", v).apply()
                 debutIso = when {
                     v == 0 -> debut.with(DayOfWeek.MONDAY)
                     LocalDate.now() in jours -> LocalDate.now()
@@ -198,7 +227,7 @@ fun EcranAgenda(
                 Text(
                     if (nbJours == 1) fmtLong.format(debut).replaceFirstChar { it.uppercase() }
                     else fmtMois.format(debut) + " – " + fmtMois.format(jours.last()),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { debutIso = (if (vue == 0) LocalDate.now().with(DayOfWeek.MONDAY) else LocalDate.now()).toString() }) { Text("Aujourd'hui") }
@@ -221,7 +250,10 @@ fun EcranAgenda(
                 enConflit = enConflit.keys,
                 ouvrirBloc = { ouvert = it },
                 ouvrirBandeau = { b -> b.ev?.let { journeeOuverte = it } ?: b.jourIso?.let { ouvrirAgenda(contexte, it) } },
-                creer = { j, h -> edition = Edition(null, "", j.atTime(h, 0), j.atTime(h, 0).plusHours(1), null) },
+                creer = { j, t -> edition = Edition(null, "", j.atTime(t), j.atTime(t).plusHours(1), null) },
+                ouvrirJour = { j -> vue = 2; debutIso = j.toString() },
+                precedent = { debutIso = debut.minusDays(nbJours.toLong()).toString() },
+                suivant = { debutIso = debut.plusDays(nbJours.toLong()).toString() },
             )
         }
         FloatingActionButton(
@@ -249,124 +281,246 @@ private fun GrillePlanning(
     enConflit: Set<String>,
     ouvrirBloc: (BlocPlanning) -> Unit,
     ouvrirBandeau: (Bandeau) -> Unit,
-    creer: (LocalDate, Int) -> Unit,
+    creer: (LocalDate, LocalTime) -> Unit,
+    ouvrirJour: (LocalDate) -> Unit,
+    precedent: () -> Unit,
+    suivant: () -> Unit,
 ) {
+    val contexte = LocalContext.current
+    val prefs = remember { contexte.getSharedPreferences(PREFS_AGENDA, Context.MODE_PRIVATE) }
+    // Hauteur d'une heure : réglable en pinçant la grille, gardée d'une fois sur l'autre.
+    var hauteur by remember { mutableFloatStateOf(prefs.getFloat("heure_dp", HEURE_DEFAUT).coerceIn(HEURE_MIN, HEURE_MAX)) }
+    val heure = hauteur.dp
+    val densite = LocalDensity.current
     val auj = LocalDate.now()
+    val semaine = jours.size == 7
     val visibles = blocs.filter { it.jour in jours }
     // Heures affichées : la journée réglée, élargie aux événements qui en sortent.
     val hDebut = minOf(Semainier.heure(reglages.journeeDebut)?.hour ?: 7, visibles.minOfOrNull { it.debut.hour } ?: 23)
     val hFin = maxOf(Semainier.heure(reglages.journeeFin)?.hour ?: 22, visibles.maxOfOrNull { if (it.fin == LocalTime.MAX) 24 else it.fin.hour + (if (it.fin.minute > 0) 1 else 0) } ?: 0).coerceAtMost(24)
-    val marge = 34.dp
     val couleurs = MaterialTheme.colorScheme
     val travailFond = couleurs.secondaryContainer.copy(alpha = 0.35f)
+    val ligneHeure = couleurs.outlineVariant
+    val ligneDemi = couleurs.outlineVariant.copy(alpha = 0.35f)
+    val maxBandeaux = when (jours.size) { 7 -> 2; 1 -> 8; else -> 3 }
+    val precedentActuel by rememberUpdatedState(precedent)
+    val suivantActuel by rememberUpdatedState(suivant)
 
-    // En-tête des jours et bandeau des journées entières.
-    Row(Modifier.fillMaxWidth()) {
-        Box(Modifier.width(marge))
-        jours.forEach { j ->
-            Column(Modifier.weight(1f).padding(horizontal = 1.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val estAuj = j == auj
-                Text(
-                    fmtJour.format(j),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (estAuj) FontWeight.Bold else FontWeight.Normal,
-                    color = if (estAuj) couleurs.primary else couleurs.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                val bs = bandeaux[j].orEmpty()
-                bs.take(if (jours.size == 7) 3 else 5).forEach { b ->
-                    val fond = when (b.couleur) { 1 -> couleurs.tertiaryContainer; 2 -> couleurs.secondaryContainer; 3 -> couleurs.surfaceContainerHighest; else -> couleurs.primaryContainer }
-                    Text(
-                        b.texte,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp).background(fond, RoundedCornerShape(4.dp))
-                            .clickable { ouvrirBandeau(b) }.padding(horizontal = 3.dp, vertical = 1.dp),
-                    )
-                }
-                if (bs.size > (if (jours.size == 7) 3 else 5)) {
-                    Text("+${bs.size - (if (jours.size == 7) 3 else 5)}", style = MaterialTheme.typography.labelSmall, color = couleurs.onSurfaceVariant)
-                }
-            }
-        }
-    }
-    HorizontalDivider(Modifier.padding(top = 4.dp))
-
-    val defilement = rememberScrollState()
-    // À l'ouverture : vers l'heure qu'il est (ou le début de la journée).
-    LaunchedEffect(jours.first(), defilement.maxValue) {
-        val h = if (auj in jours) (LocalTime.now().hour - 1).coerceAtLeast(hDebut) else hDebut
-        if (defilement.maxValue > 0) defilement.scrollTo(((h - hDebut) * defilement.maxValue / (hFin - hDebut).coerceAtLeast(1)).coerceAtMost(defilement.maxValue))
-    }
     var maintenant by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) { while (true) { delay(60_000); maintenant = LocalTime.now() } }
 
-    Row(Modifier.fillMaxWidth().verticalScroll(defilement).padding(bottom = 88.dp)) {
-        Column(Modifier.width(marge)) {
-            (hDebut until hFin).forEach { h ->
-                Text(
-                    "%02d".format(h),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = couleurs.onSurfaceVariant,
-                    modifier = Modifier.height(HEURE).padding(start = 6.dp),
-                )
-            }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val dispo = maxWidth - MARGE
+        // En semaine, des colonnes lisibles quitte à faire défiler de côté ; sinon, toute la largeur.
+        val col = if (semaine) maxOf(dispo / 7, COLONNE_SEMAINE) else dispo / jours.size
+        val defilH = rememberScrollState()
+        val defilV = rememberScrollState()
+        // À l'ouverture : vers l'heure qu'il est (ou le début de la journée), et vers aujourd'hui en semaine.
+        LaunchedEffect(jours.first(), jours.size) {
+            val h = if (auj in jours) (LocalTime.now().hour - 1).coerceAtLeast(hDebut) else hDebut
+            snapshotFlow { defilV.maxValue }.first { it in 1 until Int.MAX_VALUE }
+            defilV.scrollTo(with(densite) { (heure * (h - hDebut)).roundToPx() })
         }
-        jours.forEach { j ->
-            BoxWithConstraints(Modifier.weight(1f).height(HEURE * (hFin - hDebut))) {
-                val largeur = maxWidth
-                fun y(t: LocalTime): Dp = HEURE * ((t.toSecondOfDay() / 3600f) - hDebut).coerceAtLeast(0f)
-                // Heures de travail (semaine type ou exception).
-                Semainier.travail(reglages, j).plages.forEach { (d, f) ->
-                    Box(Modifier.offset(y = y(d)).fillMaxWidth().height(y(f) - y(d)).background(travailFond))
-                }
-                // Lignes des heures ; toucher une heure vide crée un événement.
-                Column {
-                    (hDebut until hFin).forEach { h ->
-                        Box(
-                            Modifier.fillMaxWidth().height(HEURE).border(0.25.dp, couleurs.outlineVariant.copy(alpha = 0.5f))
-                                .clickable { creer(j, h) },
-                        )
-                    }
-                }
-                Semainier.disposer(visibles.filter { it.jour == j }).forEach { p ->
-                    val b = p.bloc
-                    val haut = y(b.debut)
-                    val fin = if (b.fin == LocalTime.MAX) HEURE * (hFin - hDebut) else y(b.fin)
-                    val h = (fin - haut).coerceAtLeast(18.dp)
-                    val w = largeur / p.colonnes
-                    val conflit = b.id in enConflit
-                    val fond = when {
-                        b.deClaude && !b.parMoi -> couleurs.secondaryContainer
-                        else -> couleurs.primaryContainer
-                    }
-                    Column(
-                        Modifier.offset(x = w * p.colonne, y = haut).width(w).height(h).padding(1.dp)
-                            .background(fond, RoundedCornerShape(5.dp))
-                            .then(if (conflit) Modifier.border(2.dp, couleurs.error, RoundedCornerShape(5.dp)) else Modifier)
-                            .clickable { ouvrirBloc(b) }
-                            .padding(horizontal = 3.dp, vertical = 1.dp),
-                    ) {
-                        Text(
-                            (if (conflit) "⚠ " else "") + (if (b.deClaude && !b.parMoi) "✦ " else "") + b.titre,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                            fontWeight = FontWeight.Medium,
-                            maxLines = if (h > 40.dp) 3 else 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (h > 30.dp && jours.size < 7) {
+        LaunchedEffect(jours.first(), jours.size, col) {
+            if (!semaine || auj !in jours) { defilH.scrollTo(0); return@LaunchedEffect }
+            snapshotFlow { defilH.maxValue }.first { it in 1 until Int.MAX_VALUE }
+            defilH.scrollTo(with(densite) { (col * jours.indexOf(auj)).roundToPx() })
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            // En-tête : jour, date, journées entières.
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.width(MARGE))
+                Row(Modifier.weight(1f).horizontalScroll(defilH, enabled = semaine)) {
+                    jours.forEach { j ->
+                        val estAuj = j == auj
+                        Column(
+                            Modifier.width(col).padding(horizontal = 2.dp)
+                                .then(if (jours.size > 1) Modifier.clip(RoundedCornerShape(8.dp)).clickable { ouvrirJour(j) } else Modifier)
+                                .padding(bottom = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Text(
-                                fmtHeure.format(b.debutReel) + "–" + fmtHeure.format(b.finReelle) + (b.lieu?.let { " · $it" } ?: ""),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                fmtJour.format(j).replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (estAuj) couleurs.primary else couleurs.onSurfaceVariant,
                             )
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).background(if (estAuj) couleurs.primary else Color.Transparent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    j.dayOfMonth.toString(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (estAuj) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (estAuj) couleurs.onPrimary else couleurs.onSurface,
+                                )
+                            }
+                            val bs = bandeaux[j].orEmpty()
+                            bs.take(maxBandeaux).forEach { b ->
+                                val fond = when (b.couleur) { 1 -> couleurs.tertiaryContainer; 2 -> couleurs.secondaryContainer; 3 -> couleurs.surfaceContainerHighest; else -> couleurs.primaryContainer }
+                                Text(
+                                    b.texte,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp).clip(RoundedCornerShape(6.dp)).background(fond)
+                                        .clickable { ouvrirBandeau(b) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            }
+                            if (bs.size > maxBandeaux) {
+                                Text(
+                                    "+${bs.size - maxBandeaux} autre" + (if (bs.size - maxBandeaux > 1) "s" else ""),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = couleurs.primary,
+                                    modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(6.dp))
+                                        .clickable { ouvrirJour(j) }.padding(horizontal = 6.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                     }
                 }
-                if (j == auj && maintenant.hour in hDebut until hFin) {
-                    Box(Modifier.offset(y = y(maintenant)).fillMaxWidth().height(2.dp).background(couleurs.error))
+            }
+            HorizontalDivider()
+
+            Box(
+                Modifier.weight(1f).fillMaxWidth()
+                    // Pincer pour agrandir ou réduire les heures.
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var change = false
+                            do {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                if (ev.changes.count { it.pressed } >= 2) {
+                                    val z = ev.calculateZoom()
+                                    if (z != 1f) {
+                                        hauteur = (hauteur * z).coerceIn(HEURE_MIN, HEURE_MAX)
+                                        change = true
+                                    }
+                                    ev.changes.forEach { it.consume() }
+                                }
+                            } while (ev.changes.any { it.pressed })
+                            if (change) prefs.edit().putFloat("heure_dp", hauteur).apply()
+                        }
+                    }
+                    // Glisser de côté pour passer à la période d'avant ou d'après (la semaine défile, elle).
+                    .then(
+                        if (semaine) Modifier else Modifier.pointerInput(Unit) {
+                            var dx = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dx = 0f },
+                                onDragEnd = {
+                                    val seuil = 72.dp.toPx()
+                                    if (dx > seuil) precedentActuel() else if (dx < -seuil) suivantActuel()
+                                },
+                            ) { c, d -> c.consume(); dx += d }
+                        },
+                    ),
+            ) {
+                Row(Modifier.fillMaxSize().verticalScroll(defilV).padding(bottom = 88.dp)) {
+                    Column(Modifier.width(MARGE)) {
+                        (hDebut until hFin).forEach { h ->
+                            Box(Modifier.height(heure).fillMaxWidth()) {
+                                Text(
+                                    "$h h",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = couleurs.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 6.dp, top = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    Row(Modifier.weight(1f).horizontalScroll(defilH, enabled = semaine)) {
+                        jours.forEach { j ->
+                            fun y(t: LocalTime): Dp = heure * ((t.toSecondOfDay() / 3600f) - hDebut).coerceAtLeast(0f)
+                            Box(
+                                Modifier.width(col).height(heure * (hFin - hDebut))
+                                    .background(if (j == auj) couleurs.primary.copy(alpha = 0.04f) else Color.Transparent)
+                                    .drawBehind {
+                                        val pas = heure.toPx()
+                                        drawLine(ligneHeure, Offset(0f, 0f), Offset(0f, size.height), 1f)
+                                        for (i in 0 until (hFin - hDebut)) {
+                                            drawLine(ligneHeure, Offset(0f, i * pas), Offset(size.width, i * pas), 1f)
+                                            drawLine(ligneDemi, Offset(0f, i * pas + pas / 2), Offset(size.width, i * pas + pas / 2), 1f)
+                                        }
+                                    }
+                                    // Toucher un créneau vide crée un événement à la demi-heure touchée.
+                                    .pointerInput(j, hDebut, hauteur) {
+                                        detectTapGestures { pos ->
+                                            val minutes = (hDebut * 60 + (pos.y / heure.toPx() * 60).toInt()) / 30 * 30
+                                            creer(j, LocalTime.of((minutes / 60).coerceIn(0, 23), minutes % 60))
+                                        }
+                                    },
+                            ) {
+                                // Heures de travail (semaine type ou exception).
+                                Semainier.travail(reglages, j).plages.forEach { (d, f) ->
+                                    Box(Modifier.offset(y = y(d)).fillMaxWidth().height(y(f) - y(d)).background(travailFond))
+                                }
+                                Semainier.disposer(visibles.filter { it.jour == j }).forEach { p ->
+                                    val b = p.bloc
+                                    val haut = y(b.debut)
+                                    val fin = if (b.fin == LocalTime.MAX) heure * (hFin - hDebut) else y(b.fin)
+                                    val h = (fin - haut).coerceAtLeast(BLOC_MIN)
+                                    // Créneaux qui se chevauchent : décalés en cascade plutôt que coupés en bandes étroites.
+                                    val w = if (p.colonnes == 1) col else maxOf(col / p.colonnes, col * 0.7f)
+                                    val x = if (p.colonnes == 1) 0.dp else (col - w) * (p.colonne.toFloat() / (p.colonnes - 1))
+                                    val conflit = b.id in enConflit
+                                    val claude = b.deClaude && !b.parMoi
+                                    val fond = if (claude) couleurs.secondaryContainer else couleurs.primaryContainer
+                                    val texte = if (claude) couleurs.onSecondaryContainer else couleurs.onPrimaryContainer
+                                    val accent = when { conflit -> couleurs.error; claude -> couleurs.secondary; else -> couleurs.primary }
+                                    val forme = RoundedCornerShape(6.dp)
+                                    val titre = (if (conflit && w >= 96.dp) "⚠ " else "") + (if (claude) "✦ " else "") + b.titre
+                                    val horaire = fmtHeure.format(b.debutReel) + "–" + fmtHeure.format(b.finReelle)
+                                    Row(
+                                        Modifier.offset(x = x, y = haut).width(w).height(h).padding(horizontal = 1.5.dp, vertical = 1.dp)
+                                            .clip(forme).background(fond)
+                                            .border(if (conflit) 2.dp else 1.dp, if (conflit) couleurs.error else couleurs.surface, forme)
+                                            .clickable { ouvrirBloc(b) },
+                                    ) {
+                                        Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
+                                        val etroit = w < 90.dp
+                                        val taille = if (etroit) 12.sp else 13.sp
+                                        Column(Modifier.padding(horizontal = if (etroit) 3.dp else 5.dp, vertical = 2.dp)) {
+                                            if (h < 44.dp) {
+                                                // Créneau court : le titre, puis l'heure s'il reste de la place.
+                                                Text(
+                                                    titre + (if (w >= 96.dp) "  " + fmtHeure.format(b.debutReel) else ""),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = taille, lineHeight = 16.sp),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = texte,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            } else {
+                                                val lignes = (((h - 4.dp) / 16.dp).toInt() - 1).coerceIn(1, 4)
+                                                Text(
+                                                    titre,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = taille, lineHeight = 16.sp),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = texte,
+                                                    maxLines = lignes,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    horaire + (b.lieu?.let { " · $it" } ?: ""),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                                                    color = texte.copy(alpha = 0.8f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (j == auj && maintenant.hour in hDebut until hFin) {
+                                    Box(Modifier.offset(y = y(maintenant) - 1.dp).fillMaxWidth().height(2.dp).background(couleurs.error))
+                                    Box(Modifier.offset(x = (-4).dp, y = y(maintenant) - 5.dp).size(10.dp).clip(CircleShape).background(couleurs.error))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

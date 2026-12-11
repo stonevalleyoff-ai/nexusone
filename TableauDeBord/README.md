@@ -180,6 +180,13 @@ L'allure est la même sur tous les téléphones, en clair comme en sombre (l'app
 
 L'onglet Agenda est un planning tiré de Google Agenda, en **semaine**, **3 jours** ou **jour** (flèches pour changer de période, « Aujourd'hui » pour revenir). Les heures de travail sont grisées ; en haut de chaque jour : journées entières, télétravail 🏠, déplacement 🚆, congé 🌴, tâches à échéance ✓. Un trait rouge marque l'heure qu'il est.
 
+- **Lisible sur téléphone** : la vue **3 jours** s'ouvre par défaut, et l'appli garde la dernière vue choisie. En semaine, les colonnes gardent une largeur lisible et la grille défile de côté, calée sur aujourd'hui.
+- **Agrandir** : pince la grille pour grandir ou réduire les heures ; la taille est gardée.
+- **Changer de période** : glisse la grille vers la gauche ou la droite (en 3 jours et en jour), ou utilise les flèches.
+- **Voir un jour en grand** : touche son en-tête, ou « +N autres » quand il y a plus de journées entières que de place.
+- **Ajouter** : touche une case vide, l'événement commence à la demi-heure touchée.
+- **Créneaux** : titre en gras et horaire dessous ; un créneau court tient sur une ligne. Ceux qui se chevauchent sont décalés en cascade au lieu d'être coupés en bandes étroites ; un conflit est entouré de rouge.
+
 - **Claude organise** : au tri du matin (et quand tu le lui demandes : « organise ma semaine », « trouve-moi un créneau pour… »), il place **directement, sans demander**, tes tâches, démarches et rappels dans les trous de la semaine, hors de tes heures de travail ; pendant le travail, seulement de petites choses (15 min au plus, deux par jour au plus, plutôt vers midi). Ses créneaux sont marqués ✦.
 - **Tu modifies comme tu veux** : touche un créneau pour le modifier (titre, jour, heures, lieu), le supprimer ou l'ouvrir dans Google Agenda ; touche une heure vide, ou +, pour ajouter quelque chose. Ce que tu crées, modifies ou supprimes est noté (`planning-moi.json`) : **Claude n'y touche plus jamais**, et ne replace pas une tâche dont tu as supprimé le créneau. Ce que tu changes directement dans Google Agenda est aussi respecté (Claude compare avec ce qu'il avait écrit). La première modification demande l'autorisation Google de modifier ton agenda.
 - **Conflits** : deux choses en même temps sont encadrées en rouge avec ⚠ ; Claude signale aussi les conflits qu'il voit (rendez-vous pendant un congé ou un déplacement) sans rien trancher. Chaque conflit envoie **une notification**, une seule fois (canal « Planning : conflits »), sauf ceux que tu crées toi-même.
