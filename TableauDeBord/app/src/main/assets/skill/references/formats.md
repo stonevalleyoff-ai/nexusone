@@ -123,7 +123,8 @@ Types :
 - `le` d'un rappel : date-heure ISO **avec fuseau**. `le` d'une note, `ajoute_le`, `expire_le` : `"AAAA-MM-JJ"` ou `null`.
 - `sens` : `"info"`, `"surveiller"`, `"bon"` ou `"alerte"`. `icone` : `projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif`, `info`, `liste` ou `note`.
 - `fait`, `epinglee` : `true`/`false`. `avancement` : entier 0 à 100, ou absent.
-- `liens[].type` : `"tache"`, `"document"` (id = drive_id) ou `"agenda"`.
+- `liens[].type` : `"tache"`, `"document"` (id = drive_id), `"agenda"` ou `"web"` (id = adresse `https://…`, ouverte dans le navigateur).
+- `pour` (dossier du couple seulement) : `"romain"` ou `"deux"` pour ne montrer la carte que sur ce téléphone.
 - Identifiants : `cl-k-<sujet>` (cartes, **stable** d'une mise à jour à l'autre), `cl-k-liste-<nom>` et `cl-k-notes-<carnet>` (listes et carnets), `cl-l-…` et `cl-n-…` (leurs lignes).
 - Une ligne avec un `id` se coche dans l'appli : son id arrive dans `retours.json` (`fait`, ou `a_faire` si elle est décochée). Les cartes de liste et de notes passent hors du maximum, 60 lignes au plus.
 - L'appli affiche 12 cartes au plus et 20 lignes par carte ; les cartes épinglées d'abord, puis `alerte`, `surveiller`, `info`, `bon`.

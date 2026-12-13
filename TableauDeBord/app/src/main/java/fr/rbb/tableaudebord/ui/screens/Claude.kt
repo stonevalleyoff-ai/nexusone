@@ -169,11 +169,13 @@ private fun CarteDeClaude(
                 }
             }
             if (c.liens.isNotEmpty()) {
+                val navigateur = androidx.compose.ui.platform.LocalUriHandler.current
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    c.liens.take(3).forEach { l ->
-                        val titre = l.titre ?: when (l.type) { "document" -> "Document"; "agenda" -> "Agenda"; else -> "Tâche" }
+                    c.liens.filter { it.type != "web" || it.id.startsWith("https://") }.take(3).forEach { l ->
+                        val titre = l.titre ?: when (l.type) { "document" -> "Document"; "agenda" -> "Agenda"; "web" -> "Ouvrir"; else -> "Tâche" }
                         TextButton(onClick = {
                             when (l.type) {
+                                "web" -> runCatching { navigateur.openUri(l.id) }
                                 "document" -> ouvrirDocument(l.id, titre)
                                 "agenda" -> versAgenda()
                                 else -> versTaches()

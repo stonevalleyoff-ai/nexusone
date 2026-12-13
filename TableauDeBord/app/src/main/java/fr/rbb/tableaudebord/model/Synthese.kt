@@ -141,6 +141,8 @@ data class Carte(
     /** Renvois vers une tâche, un document Drive ou un rendez-vous de l'appli. */
     val liens: List<LienCarte> = emptyList(),
     val epinglee: Boolean = false,
+    /** Dans le dossier du couple : « romain » ou « deux » pour ne la montrer que sur ce téléphone ; null = aux deux. */
+    val pour: String? = null,
     /** La carte disparaît d'elle-même après ce jour (AAAA-MM-JJ). */
     @SerialName("expire_le") val expireLe: String? = null,
     @SerialName("maj_le") val majLe: String? = null,
@@ -156,7 +158,7 @@ data class LigneCarte(
 
 @Serializable
 data class LienCarte(
-    /** « tache », « document » ou « agenda ». */
+    /** « tache », « document », « agenda » ou « web » (id = adresse https, ouverte dans le navigateur). */
     val type: String,
     val id: String,
     val titre: String? = null,

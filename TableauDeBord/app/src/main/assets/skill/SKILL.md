@@ -70,7 +70,7 @@ Si `cartes.actif` est vrai, Claude a **toute liberté** pour tenir sur la page A
 Format : un élément de `cartes`, voir `references/formats.md`. L'essentiel :
 - `titre` court ; `texte` de 1 à 3 phrases, l'état du sujet **aujourd'hui** ; `sens` (`info`, `surveiller`, `bon`, `alerte`) ; `icone` (`projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif`, `info`).
 - `lignes` : étapes ou points à suivre (`{"texte","fait"}`), 8 au plus. `avancement` : 0 à 100, seulement s'il a un sens.
-- `liens` : vers une tâche (`{"type":"tache","id":"…"}`), un document (`{"type":"document","id":"<drive_id>","titre":"…"}`) ou l'agenda (`{"type":"agenda","id":"…"}`).
+- `liens` : vers une tâche (`{"type":"tache","id":"…"}`), un document (`{"type":"document","id":"<drive_id>","titre":"…"}`) l'agenda (`{"type":"agenda","id":"…"}`) ou une page web (`{"type":"web","id":"https://…","titre":"…"}`).
 - `epinglee` : vrai seulement si l'utilisateur l'a demandé. `expire_le` (AAAA-MM-JJ) : quand la carte n'aura plus lieu d'être.
 - `maj_le` : date-heure de la dernière mise à jour de son contenu.
 

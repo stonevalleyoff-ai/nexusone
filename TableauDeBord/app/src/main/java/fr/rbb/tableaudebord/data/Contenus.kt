@@ -49,6 +49,7 @@ object Contenus {
         termines: Set<String>,
         aujourdhui: LocalDate = LocalDate.now(),
         zone: ZoneId = ZoneId.systemDefault(),
+        profil: String = fr.rbb.tableaudebord.Config.PROFIL,
     ): ContenusClaude {
         val rappels = syntheses.flatMap { (boite, s) ->
             s.rappels.filter { it.id !in termines }.mapNotNull { r -> heure(r.le, zone)?.let { RappelVue(r, it, boite) } }
@@ -70,7 +71,7 @@ object Contenus {
 
         // Une même carte peut venir de deux fichiers (tri du matin, conversation) : la plus récente l'emporte.
         val reelles = syntheses.flatMap { (_, s) -> s.cartes.map { it to (it.majLe ?: s.genereLe ?: "") } }
-            .filter { (c, _) -> c.id !in termines && c.titre.isNotBlank() }
+            .filter { (c, _) -> c.id !in termines && c.titre.isNotBlank() && (c.pour.isNullOrBlank() || c.pour == profil) }
             .filter { (c, _) -> c.expireLe?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }?.isBefore(aujourdhui) != true }
             .groupBy { it.first.id }
             .map { (_, versions) -> versions.maxBy { it.second }.first }

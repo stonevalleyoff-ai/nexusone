@@ -83,4 +83,17 @@ class CommunTest {
         assertEquals(null, Commun.agendaPartage("illisible"))
         assertEquals(null, Commun.agendaPartage("{}"))
     }
+
+    @Test
+    fun carteReserveeAUnTelephone() {
+        val json = """{"version":1,"boite":"commun-romain","genere_le":"2026-12-13T09:00:00+01:00","cartes":[
+            {"id":"cm-k-a","titre":"Pour l'autre","pour":"deux","liens":[{"type":"web","id":"https://exemple.org/a.apk","titre":"Télécharger"}]},
+            {"id":"cm-k-b","titre":"Pour les deux"}]}"""
+        val s = JsonTdb.decodeFromString(Synthese.serializer(), json)
+        val chezRomain = Contenus.extraire(listOf("commun-romain" to s), emptySet(), profil = "romain").cartes.map { it.id }
+        val chezDeux = Contenus.extraire(listOf("commun-romain" to s), emptySet(), profil = "deux").cartes.map { it.id }
+        assertEquals(listOf("cm-k-b"), chezRomain)
+        assertEquals(setOf("cm-k-a", "cm-k-b"), chezDeux.toSet())
+        assertEquals("web", s.cartes.first().liens.first().type)
+    }
 }
