@@ -74,4 +74,13 @@ class CommunTest {
         val refus = ValidationReglages.valider(Reglages(commun = ReglagesCommun(dossier = "pas un id !")), actuel)
         assertEquals(listOf("Couple : id de dossier invalide"), refus.refus)
     }
+
+    @Test
+    fun agendaDuDossierCommun() {
+        assertEquals("abc123@group.calendar.google.com", Commun.agendaPartage("""{"agenda": " abc123@group.calendar.google.com "}"""))
+        assertEquals(null, Commun.agendaPartage("""{"agenda": "pas un id !"}"""))
+        assertEquals(null, Commun.agendaPartage("""{"agenda": 12}"""))
+        assertEquals(null, Commun.agendaPartage("illisible"))
+        assertEquals(null, Commun.agendaPartage("{}"))
+    }
 }

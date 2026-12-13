@@ -305,6 +305,7 @@ Section `commun` (dossier du couple, jamais de finance) : `{"actif": true, "doss
 |---|---|
 | `commun-romain-AAAA-MM-JJ.json`, `commun-deux-AAAA-MM-JJ.json` | le Claude de chacun, format `synthese-claude` avec `"boite":"commun-<appli>"` |
 | `commun-etats-romain.json`, `commun-etats-deux.json` | l'appli de chacun (lecture seule) |
+| `commun-reglages.json` | Claude, une fois : `{"agenda": "<ID de l'agenda Google « Couple »>"}` ; les deux applis le prennent si leur propre réglage `commun.agenda` est vide |
 
 ```json
 {"version":1,"boite":"commun-romain","genere_le":"2026-12-13T10:00:00+01:00",

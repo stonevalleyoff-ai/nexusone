@@ -414,7 +414,7 @@ Pendant la sonnerie, l'appli se synchronise (Drive, agenda, Tempo), puis lit le 
 Les deux applis (« Tableau de bord » et « Tableau de bord 2 ») peuvent partager des tâches, des rendez-vous, des listes et des sujets suivis. **La finance n'est jamais partagée.**
 
 1. Dans Google Drive, l'un de vous crée un dossier nommé exactement **« Tableau de bord - Couple »** et le partage **en modification** avec l'autre. L'appli le trouve toute seule par son nom (elle ne le crée jamais).
-2. Facultatif : dans Google Agenda, créer un agenda « Couple » et le partager avec l'autre, puis demander à Claude de le brancher (« branche l'agenda Couple sur l'appli »). Ses événements s'affichent chez les deux avec 👫 ; on les modifie dans Google Agenda.
+2. Facultatif : dans Google Agenda (sur le site, l'appli mobile ne sait pas le faire), créer un agenda « Couple » et le partager avec l'autre, puis demander à Claude de le brancher (« branche l'agenda Couple sur l'appli ») : il écrit son ID dans `commun-reglages.json` du dossier commun, et les deux téléphones le prennent. Ses événements s'affichent chez les deux avec 👫 ; on les modifie dans Google Agenda.
 3. Ce qui est commun porte 👫 : tâches, cartes de suivi, listes (Courses…), notes, rendez-vous. Cocher une ligne d'une liste commune la coche chez l'autre à sa prochaine synchronisation ; la toucher de nouveau la décoche chez les deux.
 
 Fichiers du dossier commun :

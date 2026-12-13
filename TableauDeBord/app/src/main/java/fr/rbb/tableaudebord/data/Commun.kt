@@ -50,6 +50,16 @@ object Commun {
     }
 
     /** Mes états des éléments communs, à publier pour l'autre. */
+    /** Réglages communs déposés dans le dossier partagé, pour que les deux téléphones les prennent sans rien régler. */
+    const val FICHIER_REGLAGES = "commun-reglages.json"
+    private val ID_AGENDA = Regex("[A-Za-z0-9_.@-]{3,200}")
+
+    /** L'id d'agenda de « commun-reglages.json » s'il est lisible et valide, sinon null. */
+    fun agendaPartage(json: String): String? = runCatching {
+        kotlinx.serialization.json.Json.parseToJsonElement(json).let { it as? kotlinx.serialization.json.JsonObject }
+            ?.get("agenda")?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.takeIf { it.isString }?.content
+    }.getOrNull()?.trim()?.takeIf { ID_AGENDA.matches(it) }
+
     fun etatsAPublier(locaux: List<EtatTacheEntite>, iso: (Long) -> String): Retours = Retours(
         majLe = OffsetDateTime.now().toString(),
         taches = locaux.filter { estCommun(it.id) }.map { RetourTache(it.id, it.statut, it.nouvelleEcheance, it.note, iso(it.le)) },
@@ -72,8 +82,15 @@ class DepotCommun(context: Context) {
                 .remove("essai").apply { if (change) remove("trouve") }.apply()
         }
 
-    /** L'agenda partagé du couple, s'il est réglé et le dossier commun actif. */
-    val agendaActuel: String? get() = reglages.takeIf { it.actif }?.agenda?.takeIf { it.isNotBlank() }
+    /** L'agenda partagé du couple : celui réglé sur ce téléphone, sinon celui annoncé dans le dossier commun. */
+    val agendaActuel: String? get() = reglages.takeIf { it.actif }?.let { r ->
+        r.agenda?.takeIf { it.isNotBlank() } ?: prefs.getString("agenda_partage", null)
+    }
+
+    /** Agenda annoncé dans « commun-reglages.json » du dossier commun (null = aucun). */
+    fun noterAgendaPartage(cle: String, agenda: String?) =
+        prefs.edit().putString("reglages_partages_lus", cle).putString("agenda_partage", agenda).apply()
+    val reglagesPartagesLus: String? get() = prefs.getString("reglages_partages_lus", null)
 
     /** Le dossier utilisé en ce moment (réglé, sinon trouvé par son nom), ou null. */
     val dossierActuel: String? get() = reglages.takeIf { it.actif }?.let { it.dossier ?: prefs.getString("trouve", null) }

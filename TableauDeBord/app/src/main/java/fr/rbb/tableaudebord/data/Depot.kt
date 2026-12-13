@@ -224,6 +224,13 @@ class Depot(private val context: Context, private val dao: TdbDao, private val c
             dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
             nouvelles += boite
         }
+        // Réglages communs (agenda du couple), déposés une fois pour les deux téléphones.
+        val partages = fichiers.firstOrNull { it.name == Commun.FICHIER_REGLAGES }
+        val clePartages = partages?.let { it.id + "#" + it.modifiedTime.orEmpty() }
+        if (clePartages != commun.reglagesPartagesLus) {
+            val agenda = partages?.let { runCatching { Commun.agendaPartage(api.telechargerTexte(it.id)) }.getOrNull() }
+            commun.noterAgendaPartage(clePartages.orEmpty(), agenda)
+        }
         // Les coches de l'autre.
         for (p in Commun.PROFILS - Config.PROFIL) {
             val f = fichiers.firstOrNull { it.name == Commun.fichierEtats(p) } ?: continue

@@ -202,7 +202,7 @@ L'utilisateur et son ou sa partenaire ont chacun leur appli (`appli` vaut `romai
 - Ce qui est coché : `commun-etats-romain.json` et `commun-etats-deux.json`, écrits par les applis (lecture seule), au format de `retours.json`. Un id `fait`/`ignore` dans l'un ou l'autre est fait pour les deux ; `a_faire` veut dire décoché de nouveau (le garder).
 - Écrire comme pour `synthese-claude` (étapes ci-dessous), avec `parentId` = le dossier du couple et le titre `commun-<appli>-<date du jour>.json`. Ne jamais toucher au fichier de l'autre, ni aux `commun-etats-*`.
 
-**Rendez-vous communs** : dans l'agenda Google partagé dont l'ID est `reglages.commun.agenda` (sinon l'agenda principal, et le dire). L'appli l'affiche avec 👫 chez les deux.
+**Rendez-vous communs** : dans l'agenda Google partagé « Couple », dont l'ID est `reglages.commun.agenda` ou, à défaut, `agenda` de `commun-reglages.json` dans le dossier du couple (sinon l'agenda principal, et le dire). L'appli l'affiche avec 👫 chez les deux.
 
 **Brancher ou couper** : une demande `reglages-claude` avec la section `commun` (voir `references/formats.md`), par exemple pour donner l'ID de l'agenda « Couple » trouvé avec `list_calendars`.
 

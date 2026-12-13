@@ -377,7 +377,7 @@ class DepotReglages(private val app: TdbApp) {
             foyer = app.energie.etat.value.foyer,
             factures = app.factures.etat.value.reglages,
             planning = app.planning.reglages.value,
-            commun = app.commun.reglages.let { it.copy(dossier = it.dossier ?: app.commun.dossierActuel) },
+            commun = app.commun.reglages.let { it.copy(dossier = it.dossier ?: app.commun.dossierActuel, agenda = it.agenda ?: app.commun.agendaActuel) },
         )
     }
 
