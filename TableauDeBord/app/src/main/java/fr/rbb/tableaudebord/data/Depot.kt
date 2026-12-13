@@ -68,7 +68,7 @@ data class VueTableau(
     val aTraiter: List<TacheVue> get() = taches.filterNot { it.terminee }
 }
 
-class Depot(private val context: Context, private val dao: TdbDao) {
+class Depot(private val context: Context, private val dao: TdbDao, private val commun: DepotCommun) {
 
     private val prefs = context.getSharedPreferences("tdb_prefs", Context.MODE_PRIVATE)
 
@@ -174,6 +174,14 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             oublierEtatsDepasses()
             runCatching { apresNouvelleSynthese?.invoke() }
         }
+        // Dossier du couple : jamais bloquant pour le reste.
+        try {
+            nouvelles += synchroniserCommun(api, illisibles)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is ErreurApi && e.code == 404) commun.oublierTrouve() else if (erreur == null && e !is ErreurApi) erreur = e
+        }
         runCatching { nettoyerDepots(api) } // jamais bloquant pour la synchro
         val envoyes = if (prefs.getBoolean(CLE_RETOURS_SALES, false)) {
             envoyerRetours(api)
@@ -184,6 +192,64 @@ class Depot(private val context: Context, private val dao: TdbDao) {
         erreur?.let { throw it }
         prefs.edit().putLong(CLE_DERNIERE_SYNCHRO, System.currentTimeMillis()).apply()
         return BilanSynchro(nouvelles, envoyes, illisibles)
+    }
+
+    /**
+     * Dossier du couple : lit les fichiers des deux Claude (commun-<profil>-*.json), reprend les coches de l'autre
+     * (commun-etats-<profil>.json) et publie les miennes. Renvoie les boîtes communes mises à jour.
+     */
+    private suspend fun synchroniserCommun(api: GoogleApi, illisibles: MutableMap<String, String>): List<String> {
+        val dossier = commun.dossier(api)
+        if (dossier == null) {
+            // Dossier désactivé ou pas encore partagé : rien de commun à montrer.
+            Commun.PROFILS.forEach { p -> if (dao.synthesesMaintenant().any { it.boite == Commun.boite(p) }) dao.effacerSynthese(Commun.boite(p)) }
+            return emptyList()
+        }
+        val actuelles = dao.synthesesMaintenant().associateBy { it.boite }
+        val nouvelles = mutableListOf<String>()
+        val fichiers = api.listerDrive("'$dossier' in parents and name contains 'commun-' and trashed = false", "name desc")
+        for (p in Commun.PROFILS) {
+            val boite = Commun.boite(p)
+            val prefixe = Commun.prefixeFichier(p)
+            val dernier = fichiers.filter { it.name.startsWith(prefixe) && it.name.endsWith(".json") && !it.name.startsWith("commun-etats-") }
+                .maxWithOrNull(compareBy<DriveFichier> { it.name }.thenBy { it.modifiedTime.orEmpty() }) ?: continue
+            val cle = dernier.name + "#" + dernier.id + "#" + dernier.modifiedTime.orEmpty()
+            if (actuelles[boite]?.nomFichier == cle) continue
+            val json = api.telechargerTexte(dernier.id)
+            val lecture = runCatching { JsonTdb.decodeFromString(Synthese.serializer(), json) }
+            if (lecture.isFailure) {
+                illisibles[boite] = (lecture.exceptionOrNull()?.message ?: "format inattendu").lineSequence().first().take(160)
+                continue
+            }
+            dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
+            nouvelles += boite
+        }
+        // Les coches de l'autre.
+        for (p in Commun.PROFILS - Config.PROFIL) {
+            val f = fichiers.firstOrNull { it.name == Commun.fichierEtats(p) } ?: continue
+            val cle = f.id + "#" + f.modifiedTime.orEmpty()
+            if (commun.etatsLus(p) == cle) continue
+            val retours = runCatching { JsonTdb.decodeFromString(Retours.serializer(), api.telechargerTexte(f.id)) }.getOrNull()
+            if (retours != null) {
+                val importes = Commun.aImporter(dao.etatsMaintenant(), retours.taches)
+                importes.forEach { dao.enregistrerEtat(it) }
+                // Mon Claude doit aussi les voir (retours.json).
+                if (importes.isNotEmpty()) marquerSale()
+            }
+            commun.noterEtatsLus(p, cle)
+        }
+        // Mes coches.
+        if (commun.etatsSales) {
+            commun.etatsSales = false
+            try {
+                val contenu = JsonTdb.encodeToString(Retours.serializer(), Commun.etatsAPublier(dao.etatsMaintenant(), ::iso))
+                commun.idEtats = ecrireJsonAppli(api, dossier, Commun.fichierEtats(Config.PROFIL), commun.idEtats, contenu)
+            } catch (e: Throwable) {
+                commun.etatsSales = true
+                throw e
+            }
+        }
+        return nouvelles
     }
 
     /** Ids des rappels, notes, éléments de liste et cartes encore écrits par Claude : leur coche reste à envoyer. */
@@ -317,10 +383,17 @@ class Depot(private val context: Context, private val dao: TdbDao) {
             ),
         )
         marquerSale()
+        if (Commun.estCommun(id)) commun.etatsSales = true
     }
 
     suspend fun annuler(id: String) {
-        dao.effacerEtat(id)
+        if (Commun.estCommun(id)) {
+            // Élément commun : « rouvert » est noté (et non effacé) pour que l'autre le voie rouvert aussi.
+            dao.enregistrerEtat(EtatTacheEntite(id, STATUT_ROUVERT, null, null, System.currentTimeMillis()))
+            commun.etatsSales = true
+        } else {
+            dao.effacerEtat(id)
+        }
         marquerSale()
     }
 
@@ -376,6 +449,8 @@ class Depot(private val context: Context, private val dao: TdbDao) {
                 ?: runCatching { LocalDateTime.parse(texte).atZone(zone).toOffsetDateTime() }.getOrNull()
                 ?: runCatching { Instant.parse(texte).atZone(zone).toOffsetDateTime() }.getOrNull()
 
+        /** Élément commun décoché : il revient chez les deux. */
+        const val STATUT_ROUVERT = "a_faire"
         private const val CLE_RETOURS_ID = "retours_id"
         private const val CLE_RETOURS_SALES = "retours_sales"
         private const val CLE_DERNIERE_SYNCHRO = "derniere_synchro"

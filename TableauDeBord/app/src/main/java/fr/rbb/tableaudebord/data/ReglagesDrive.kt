@@ -78,6 +78,8 @@ data class Reglages(
     val factures: ReglagesFactures? = null,
     /** Planning (Agenda) : horaires de travail, exceptions (télétravail, déplacement, congé), Claude place ou non. */
     val planning: ReglagesPlanning? = null,
+    /** Dossier du couple : actif, dossier partagé, agenda partagé. */
+    val commun: ReglagesCommun? = null,
 )
 
 @Serializable
@@ -299,6 +301,22 @@ object ValidationReglages {
             )
         }
 
+        d.commun?.let { c ->
+            val idDrive = Regex("[A-Za-z0-9_-]{10,200}")
+            val idAgenda = Regex("[A-Za-z0-9_.@-]{3,200}")
+            when {
+                c.dossier != null && !idDrive.matches(c.dossier) -> refus += "Couple : id de dossier invalide"
+                c.agenda != null && !idAgenda.matches(c.agenda) -> refus += "Couple : id d'agenda invalide"
+                c != actuel.commun -> {
+                    sortie = sortie.copy(commun = c)
+                    changements += "Couple : " + if (!c.actif) "dossier commun désactivé" else listOf(
+                        if (c.dossier != null) "dossier réglé" else "dossier cherché par son nom",
+                        if (c.agenda != null) "agenda du couple réglé" else "sans agenda commun",
+                    ).joinToString(", ")
+                }
+            }
+        }
+
         return Verdict(sortie, changements, refus)
     }
 
@@ -359,6 +377,7 @@ class DepotReglages(private val app: TdbApp) {
             foyer = app.energie.etat.value.foyer,
             factures = app.factures.etat.value.reglages,
             planning = app.planning.reglages.value,
+            commun = app.commun.reglages.let { it.copy(dossier = it.dossier ?: app.commun.dossierActuel) },
         )
     }
 
@@ -395,6 +414,7 @@ class DepotReglages(private val app: TdbApp) {
         r.foyer?.let { app.energie.changerFoyer(it) }
         r.factures?.let { app.factures.changerReglages(it) }
         r.planning?.let { app.planning.changer(it) }
+        r.commun?.let { app.commun.reglages = it }
         app.reprogrammer()
         return refus
     }
@@ -485,6 +505,7 @@ class DepotReglages(private val app: TdbApp) {
             foyer = (a.foyer ?: Foyer()).takeIf { "Foyer" in noms },
             factures = (a.factures ?: ReglagesFactures()).takeIf { "Factures" in noms },
             planning = (a.planning ?: ReglagesPlanning()).takeIf { "Planning" in noms },
+            commun = (a.commun ?: ReglagesCommun()).takeIf { "Couple" in noms },
         )
         appliquer(touche)
         ecrireJournal(j.mapIndexed { i, x -> if (i == index) x.copy(retabli = true) else x })

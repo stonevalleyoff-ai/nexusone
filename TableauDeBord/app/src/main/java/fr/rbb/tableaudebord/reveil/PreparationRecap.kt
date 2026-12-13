@@ -29,7 +29,7 @@ object PreparationRecap {
                 agenda = runCatching {
                     val debut = jour.atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime()
                     val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
-                    app.api.evenements(f.format(debut), f.format(debut.plusDays(1)))
+                    app.api.evenementsAvecCommun(f.format(debut), f.format(debut.plusDays(1)), app.commun.agendaActuel)
                 }.getOrNull()
                 claude = runCatching { recapClaude(app, jour) }.getOrNull()
             }

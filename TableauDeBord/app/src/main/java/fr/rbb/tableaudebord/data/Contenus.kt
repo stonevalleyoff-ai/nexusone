@@ -110,7 +110,9 @@ object Contenus {
     const val PREFIXE_LISTE = "cl-k-liste-"
     const val PREFIXE_NOTES = "cl-k-notes-"
 
-    fun estPratique(id: String) = id.startsWith(PREFIXE_LISTE) || id.startsWith(PREFIXE_NOTES)
+    /** Listes et notes, perso (« cl-k-… ») ou du couple (« cm-k-… »). */
+    fun estPratique(id: String) = id.startsWith(PREFIXE_LISTE) || id.startsWith(PREFIXE_NOTES) ||
+        id.startsWith("cm-k-liste-") || id.startsWith("cm-k-notes-")
 
     /** « Courses » → « courses », « Idées cadeaux » → « idees-cadeaux ». */
     fun slug(nom: String): String = java.text.Normalizer.normalize(nom.trim().lowercase(), java.text.Normalizer.Form.NFD)

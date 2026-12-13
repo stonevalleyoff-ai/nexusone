@@ -24,6 +24,7 @@ Dossier Drive « Tableau de bord » : ID `{{DOSSIER_TDB}}`.
 | `retours.json` | l'appli (tâches cochées, rappels faits, notes supprimées, cartes masquées, questions) | **lire seulement, jamais modifier** |
 | `envois-modifies.json` | l'appli (mails préparés que l'utilisateur a modifiés) | **lire seulement** |
 | sous-dossiers « À trier », « Relais mails » | l'appli | ne pas toucher |
+| dossier « Tableau de bord - Couple » | les deux applis et les deux Claude du couple | voir « Dossier du couple » |
 
 Documents rangés : dossier « Pièces jointes Gmail » (ID `{{DOSSIER_PJ}}`), un sous-dossier par mois nommé exactement `AAAA-MM`.
 
@@ -189,6 +190,21 @@ Ajouter le sujet à `centres_interet` (1 à 4 mots utilisables comme recherche G
 - **Finance** : les comptes du mois sont dans une base chiffrée **sur le téléphone**, pas dans Drive.
 - Cocher une tâche des tris, poser une question au tri du matin, relever la boîte La Poste : ça se fait **dans l'appli**. Les réglages, eux, passent par `reglages-claude-*.json` (voir plus haut).
 - Ne jamais modifier `reglages.json`, `skills.json`, `retours.json`, les synthèses Gmail/La Poste, ni les dossiers « À trier » et « Relais mails ».
+
+## Dossier du couple
+
+L'utilisateur et son ou sa partenaire ont chacun leur appli (`appli` vaut `romain` ou `deux` dans `reglages.json`). Ce qui est commun passe par un dossier Drive partagé entre eux, « Tableau de bord - Couple » : son ID est dans `reglages.json` → `reglages.commun.dossier` ; sinon le chercher par son nom exact (`title = 'Tableau de bord - Couple' and mimeType = 'application/vnd.google-apps.folder'`, partagé avec moi compris). S'il n'existe pas, ou si `commun.actif` est faux, ne rien écrire de commun et le dire.
+
+**Quand écrire dans le commun** : seulement quand l'utilisateur parle pour le couple (« nous », « nos », « pour nous deux », « commun », « avec ma femme / mon mari… ») ou pour le foyer (courses de la maison, travaux, vacances ensemble, rendez-vous à deux, factures du logement). En cas de doute, demander. **Jamais de finance** dans le commun (comptes, relevés, salaires, prélèvements, budget) : elle reste personnelle.
+
+**Ce qu'on y écrit** : `commun-<appli>-AAAA-MM-JJ.json`, **au même format que `synthese-claude`** (`"boite":"commun-<appli>"`), avec seulement des tâches, des échéances, des cartes (suivi, liste, notes) et des conseils. Tous les ids commencent par `cm-` : tâches `cm-AAAAMMJJ-HHMMSS`, cartes `cm-k-…` (listes `cm-k-liste-<nom>`, notes `cm-k-notes-<carnet>`), lignes `cm-l-…` / `cm-n-…`, conseils `cm-c-…`. Si une tâche commune revient à l'un de vous deux, le dire dans son `action` (« Romain : appeler le plombier »).
+- Lire d'abord **les deux** fichiers les plus récents, `commun-romain-*` et `commun-deux-*`, pour ne pas créer de doublon : une liste « Courses » commune ne doit exister qu'une fois. Ajouter une ligne à la liste existante, même si c'est l'autre Claude qui l'a créée : réécrire alors la carte entière dans **son propre** fichier, avec le même id (l'appli fusionne les deux fichiers ; pour un même id, le fichier le plus récent l'emporte).
+- Ce qui est coché : `commun-etats-romain.json` et `commun-etats-deux.json`, écrits par les applis (lecture seule), au format de `retours.json`. Un id `fait`/`ignore` dans l'un ou l'autre est fait pour les deux ; `a_faire` veut dire décoché de nouveau (le garder).
+- Écrire comme pour `synthese-claude` (étapes ci-dessous), avec `parentId` = le dossier du couple et le titre `commun-<appli>-<date du jour>.json`. Ne jamais toucher au fichier de l'autre, ni aux `commun-etats-*`.
+
+**Rendez-vous communs** : dans l'agenda Google partagé dont l'ID est `reglages.commun.agenda` (sinon l'agenda principal, et le dire). L'appli l'affiche avec 👫 chez les deux.
+
+**Brancher ou couper** : une demande `reglages-claude` avec la section `commun` (voir `references/formats.md`), par exemple pour donner l'ID de l'agenda « Couple » trouvé avec `list_calendars`.
 
 ## Écrire synthese-claude
 

@@ -63,6 +63,8 @@ data class EvenementAgenda(
     val transparency: String? = null,
     val status: String? = null,
     val extendedProperties: ProprietesAgenda? = null,
+    /** Événement de l'agenda partagé du couple : affiché, pas modifiable depuis l'appli. */
+    @kotlinx.serialization.Transient val commun: Boolean = false,
 )
 
 @Serializable
@@ -259,11 +261,11 @@ class GoogleApi(private val jeton: () -> String?) {
 
     // ---------- Agenda ----------
 
-    suspend fun evenements(debutIso: String, finIso: String): List<EvenementAgenda> {
+    suspend fun evenements(debutIso: String, finIso: String, agenda: String = "primary"): List<EvenementAgenda> {
         val resultat = mutableListOf<EvenementAgenda>()
         var page: String? = null
         do {
-            val url = "https://www.googleapis.com/calendar/v3/calendars/primary/events".toHttpUrl().newBuilder()
+            val url = ("https://www.googleapis.com/calendar/v3/calendars/" + java.net.URLEncoder.encode(agenda, "UTF-8") + "/events").toHttpUrl().newBuilder()
                 .addQueryParameter("timeMin", debutIso)
                 .addQueryParameter("timeMax", finIso)
                 .addQueryParameter("singleEvents", "true")
@@ -277,6 +279,15 @@ class GoogleApi(private val jeton: () -> String?) {
             page = liste.nextPageToken
         } while (page != null && resultat.size < 1000)
         return resultat
+    }
+
+    /** Mon agenda, plus l'agenda partagé du couple s'il est réglé (ses événements marqués « commun »). */
+    suspend fun evenementsAvecCommun(debutIso: String, finIso: String, agendaCommun: String?): List<EvenementAgenda> {
+        val miens = evenements(debutIso, finIso)
+        if (agendaCommun.isNullOrBlank()) return miens
+        val communs = runCatching { evenements(debutIso, finIso, agendaCommun) }.getOrDefault(emptyList())
+            .map { it.copy(id = "cm-agenda-" + it.id, commun = true) }
+        return miens + communs
     }
 
     /** Crée un événement dans l'agenda principal (droit calendar.events). Renvoie l'événement créé. */

@@ -20,8 +20,9 @@ class TdbApp : Application() {
     val auth: GoogleAuth by lazy { GoogleAuth().also { it.ecritureAgenda = planning.ecritureAutorisee } }
     val api: GoogleApi by lazy { GoogleApi { auth.jeton } }
     private val base: TdbBase by lazy { TdbBase.ouvrir(this) }
+    val commun: fr.rbb.tableaudebord.data.DepotCommun by lazy { fr.rbb.tableaudebord.data.DepotCommun(this) }
     val depot: Depot by lazy {
-        Depot(this, base.dao()).also {
+        Depot(this, base.dao(), commun).also {
             // Une synthèse arrivée en arrière-plan (résumé du matin, relève, réveil) redessine aussi le widget.
             it.apresNouvelleSynthese = { fr.rbb.tableaudebord.widget.TdbWidget().updateAll(this) }
         }

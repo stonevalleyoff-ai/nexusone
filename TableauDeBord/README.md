@@ -409,6 +409,20 @@ Pendant la sonnerie, l'appli se synchronise (Drive, agenda, Tempo), puis lit le 
   - *Reclasser* choisit un autre dossier.
   - Ces corrections partent dans `archives_corrections.json` et sont appliquées au prochain archivage.
 
+## Couple : ce qui est commun aux deux applis (page Plus → Couple)
+
+Les deux applis (« Tableau de bord » et « Tableau de bord 2 ») peuvent partager des tâches, des rendez-vous, des listes et des sujets suivis. **La finance n'est jamais partagée.**
+
+1. Dans Google Drive, l'un de vous crée un dossier nommé exactement **« Tableau de bord - Couple »** et le partage **en modification** avec l'autre. L'appli le trouve toute seule par son nom (elle ne le crée jamais).
+2. Facultatif : dans Google Agenda, créer un agenda « Couple » et le partager avec l'autre, puis demander à Claude de le brancher (« branche l'agenda Couple sur l'appli »). Ses événements s'affichent chez les deux avec 👫 ; on les modifie dans Google Agenda.
+3. Ce qui est commun porte 👫 : tâches, cartes de suivi, listes (Courses…), notes, rendez-vous. Cocher une ligne d'une liste commune la coche chez l'autre à sa prochaine synchronisation ; la toucher de nouveau la décoche chez les deux.
+
+Fichiers du dossier commun :
+- `commun-romain-AAAA-MM-JJ.json` et `commun-deux-AAAA-MM-JJ.json` : écrits par le Claude de chacun (même format que `synthese-claude`, ids commençant par `cm-`) ;
+- `commun-etats-romain.json` et `commun-etats-deux.json` : écrits par chaque appli (ce qui a été coché ou décoché) ; pour un même élément, le plus récent l'emporte.
+
+Claude écrit dans le commun quand on lui parle au pluriel (« ajoute du lait à nos courses », « rappelle-nous… », « suis les travaux pour nous deux ») ; le tri du matin y range ce qui concerne clairement le foyer (logement, travaux, vacances, invitations). La page Plus → Couple permet de masquer le commun sur un téléphone ; Claude peut aussi le régler (section `commun` de `reglages-claude`).
+
 ## Deuxième appli : « Tableau de bord 2 »
 
 Le même code compile deux applis (variantes Gradle `romain` et `deux`) : `app-romain-release.apk`

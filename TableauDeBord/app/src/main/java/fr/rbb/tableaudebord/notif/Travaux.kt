@@ -49,7 +49,7 @@ object Travaux {
                 val debut = LocalDate.now().atStartOfDay(zone).toOffsetDateTime()
                 val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
                 // Une semaine : le résumé n'en prend que le jour, les conflits du planning la semaine entière.
-                app.api.evenements(f.format(debut), f.format(debut.plusDays(8)))
+                app.api.evenementsAvecCommun(f.format(debut), f.format(debut.plusDays(8)), app.commun.agendaActuel)
             }.getOrDefault(emptyList())
             runCatching { app.planning.synchroniser(app.api) }
             runCatching { app.nouveautes.verifier() }

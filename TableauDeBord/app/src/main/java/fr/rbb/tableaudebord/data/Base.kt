@@ -74,6 +74,9 @@ interface TdbDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enregistrerEtat(e: EtatTacheEntite)
 
+    @Query("DELETE FROM synthese WHERE boite = :boite")
+    suspend fun effacerSynthese(boite: String)
+
     @Query("DELETE FROM etat_tache WHERE id = :id")
     suspend fun effacerEtat(id: String)
 

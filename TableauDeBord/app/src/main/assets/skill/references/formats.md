@@ -297,6 +297,25 @@ Les champs absents prennent ces valeurs par défaut ; un genre inconnu se traite
 
 Règles de l'appli : heures « HH:mm » ; jours 1 (lundi) à 7 (dimanche) ; 20 tâches planifiées et 20 skills au plus ; `perso` sans consigne refusé ; vitesse 0,5 à 2 ; répétition 0 à 60 minutes ; prix entre 0 et 5 €/kWh. Une section invalide est refusée en entier (sauf les tâches planifiées, vérifiées une par une) ; le reste de la demande s'applique.
 
+Section `commun` (dossier du couple, jamais de finance) : `{"actif": true, "dossier": "<ID du dossier « Tableau de bord - Couple »>" ou null, "agenda": "<ID de l'agenda Google « Couple »>" ou null}`. `dossier` null : l'appli cherche le dossier par son nom. `actif` faux : rien de commun n'est affiché ni publié.
+
+## Dossier du couple (« Tableau de bord - Couple », partagé)
+
+| Fichier | Écrit par |
+|---|---|
+| `commun-romain-AAAA-MM-JJ.json`, `commun-deux-AAAA-MM-JJ.json` | le Claude de chacun, format `synthese-claude` avec `"boite":"commun-<appli>"` |
+| `commun-etats-romain.json`, `commun-etats-deux.json` | l'appli de chacun (lecture seule) |
+
+```json
+{"version":1,"boite":"commun-romain","genere_le":"2026-12-13T10:00:00+01:00",
+ "taches":[{"id":"cm-20261213-100000","titre":"Réserver le gîte de février","action":"Comparer les 3 annonces et réserver","echeance":"2026-12-20","priorite":"moyenne","statut":"a_faire",
+            "source":{"expediteur":"Conversation avec Claude","objet":"Vacances","date":"2026-12-13"}}],
+ "cartes":[{"id":"cm-k-liste-courses","titre":"Courses","icone":"liste","sens":"info",
+            "lignes":[{"id":"cm-l-20261213-100000-1","texte":"Lait","fait":false}]}]}
+```
+
+`commun-etats-<appli>.json` : `{"version":1,"maj_le":"…","taches":[{"id":"cm-l-20261213-100000-1","statut":"fait","le":"…"}]}`. Statuts : `fait`, `ignore`, `a_faire` (décoché de nouveau). Pour un même id, l'état le plus récent des deux fichiers l'emporte.
+
 ## planning-claude.json (écrit par Claude) et planning-moi.json (écrit par l'appli, lecture seule)
 
 `planning-claude.json`, le registre de Claude dans « Tableau de bord » (titre fixe ; nouveau fichier puis l'ancien à la corbeille) :

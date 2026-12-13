@@ -44,8 +44,8 @@ object Nouveautes {
             val x = t.tache
             l += Element(
                 "t:" + x.id, (x.titre + "|" + x.echeance + "|" + x.priorite),
-                "✅ Nouvelle tâche : " + x.titre + (jour(x.echeance)?.let { " (pour $it)" } ?: ""),
-                "✅ Tâche modifiée : " + x.titre + (jour(x.echeance)?.let { " (pour $it)" } ?: ""),
+                (if (Commun.estCommun(x.id)) "👫 Nouvelle tâche commune : " else "✅ Nouvelle tâche : ") + x.titre + (jour(x.echeance)?.let { " (pour $it)" } ?: ""),
+                (if (Commun.estCommun(x.id)) "👫 Tâche commune modifiée : " else "✅ Tâche modifiée : ") + x.titre + (jour(x.echeance)?.let { " (pour $it)" } ?: ""),
             )
         }
         vue.echeances.map { it.first }.forEach { e ->
@@ -59,7 +59,8 @@ object Nouveautes {
         }
         vue.contenus.cartes.forEach { k ->
             val sig = k.majLe ?: (k.titre + "|" + k.texte + "|" + k.lignes.joinToString { it.texte } + "|" + k.avancement)
-            l += Element("k:" + k.id, sig, "🗂 Nouveau suivi : " + k.titre, "🗂 Mis à jour : " + k.titre + (k.avancement?.let { " ($it %)" } ?: ""))
+            val nom = (if (Commun.estCommun(k.id)) "👫 " else "") + k.titre
+            l += Element("k:" + k.id, sig, "🗂 Nouveau suivi : " + nom, "🗂 Mis à jour : " + nom + (k.avancement?.let { " ($it %)" } ?: ""))
         }
         vue.contenus.energie?.let { a ->
             l += Element("en", a.majLe ?: a.resume.orEmpty(), "⚡ Avis de Claude sur ta consommation", "⚡ Nouvel avis de Claude sur ta consommation")

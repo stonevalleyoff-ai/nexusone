@@ -176,7 +176,7 @@ fun EcranAgenda(
             Semainier.travail(reglages, j).exception?.let { e -> m[j]!! += Bandeau(Semainier.emoji(e.type) + " " + (e.lieu ?: Semainier.nomType(e.type)), 1) }
         }
         Semainier.journees(evenements.orEmpty(), places).forEach { je ->
-            je.jours.forEach { j -> m[j]?.add(Bandeau(je.titre, if (je.deClaude) 2 else 0, ev = je.ev)) }
+            je.jours.forEach { j -> m[j]?.add(Bandeau((if (je.ev.commun) "👫 " else "") + je.titre, if (je.ev.commun) 1 else if (je.deClaude) 2 else 0, ev = je.ev)) }
         }
         taches.filterNot { it.terminee }.forEach { t ->
             val j = t.echeanceEffective?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return@forEach
@@ -467,11 +467,12 @@ private fun GrillePlanning(
                                     val x = if (p.colonnes == 1) 0.dp else (col - w) * (p.colonne.toFloat() / (p.colonnes - 1))
                                     val conflit = b.id in enConflit
                                     val claude = b.deClaude && !b.parMoi
-                                    val fond = if (claude) couleurs.secondaryContainer else couleurs.primaryContainer
-                                    val texte = if (claude) couleurs.onSecondaryContainer else couleurs.onPrimaryContainer
-                                    val accent = when { conflit -> couleurs.error; claude -> couleurs.secondary; else -> couleurs.primary }
+                                    val couple = b.ev.commun
+                                    val fond = when { couple -> couleurs.tertiaryContainer; claude -> couleurs.secondaryContainer; else -> couleurs.primaryContainer }
+                                    val texte = when { couple -> couleurs.onTertiaryContainer; claude -> couleurs.onSecondaryContainer; else -> couleurs.onPrimaryContainer }
+                                    val accent = when { conflit -> couleurs.error; couple -> couleurs.tertiary; claude -> couleurs.secondary; else -> couleurs.primary }
                                     val forme = RoundedCornerShape(6.dp)
-                                    val titre = (if (conflit && w >= 96.dp) "⚠ " else "") + (if (claude) "✦ " else "") + b.titre
+                                    val titre = (if (conflit && w >= 96.dp) "⚠ " else "") + (if (couple) "👫 " else if (claude) "✦ " else "") + b.titre
                                     val horaire = fmtHeure.format(b.debutReel) + "–" + fmtHeure.format(b.finReelle)
                                     Row(
                                         Modifier.offset(x = x, y = haut).width(w).height(h).padding(horizontal = 1.5.dp, vertical = 1.dp)
@@ -540,6 +541,7 @@ private fun FicheEvenement(
     supprimer: () -> Unit,
     ouvrir: () -> Unit,
 ) {
+    val commun = ev.commun
     var confirmer by remember { mutableStateOf(false) }
     if (confirmer) {
         AlertDialog(
@@ -564,6 +566,7 @@ private fun FicheEvenement(
             Semainier.descriptionPropre(ev)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = TextOverflow.Ellipsis) }
             Text(
                 when {
+                    commun -> "👫 Agenda du couple : à modifier dans Google Agenda."
                     parMoi -> "Modifié par toi : Claude n'y touche plus."
                     deClaude -> "✦ Placé par Claude. Si tu le modifies ou le supprimes, il n'y touchera plus."
                     else -> "Dans ton agenda : Claude n'y touche pas."
@@ -573,8 +576,10 @@ private fun FicheEvenement(
             )
             conflit?.let { Text("⚠️ $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                modifier?.let { OutlinedButton(onClick = it, enabled = !ecriture) { Text("Modifier") } }
-                OutlinedButton(onClick = { confirmer = true }, enabled = !ecriture) { Text("Supprimer") }
+                if (!commun) {
+                    modifier?.let { OutlinedButton(onClick = it, enabled = !ecriture) { Text("Modifier") } }
+                    OutlinedButton(onClick = { confirmer = true }, enabled = !ecriture) { Text("Supprimer") }
+                }
                 TextButton(onClick = ouvrir) { Text("Google Agenda") }
             }
         }

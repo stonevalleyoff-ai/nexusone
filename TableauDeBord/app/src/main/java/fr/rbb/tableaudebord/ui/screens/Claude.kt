@@ -130,7 +130,10 @@ private fun CarteDeClaude(
             PastilleEmoji(EMOJIS[c.icone] ?: "✦", teinte = teinte, taille = 36.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(c.titre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(
+                    (if (fr.rbb.tableaudebord.data.Commun.estCommun(c.id)) "👫 " else "") + c.titre,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                )
                 c.majLe?.takeIf { it.length >= 10 }?.let {
                     Text("Mis à jour " + fr.rbb.tableaudebord.ui.jourLisible(it), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

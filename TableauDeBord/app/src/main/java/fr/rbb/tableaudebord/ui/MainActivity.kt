@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Today
@@ -308,6 +309,17 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
         )
     }
     if (reglageReveil) fr.rbb.tableaudebord.ui.screens.DialogueReveil(fermer = { reglageReveil = false })
+    var reglageCouple by remember { mutableStateOf(false) }
+    val appCouple = contexte.applicationContext as fr.rbb.tableaudebord.TdbApp
+    var versionCouple by remember { mutableStateOf(0) }
+    if (reglageCouple) {
+        fr.rbb.tableaudebord.ui.screens.DialogueCouple(
+            reglages = appCouple.commun.reglages,
+            dossier = appCouple.commun.dossierActuel,
+            fermer = { reglageCouple = false },
+            valider = { appCouple.commun.reglages = it; versionCouple++; reglageCouple = false; vm.synchroniserCouple() },
+        )
+    }
     val notifs by vm.notifs.collectAsStateWithLifecycle()
     val tempo by vm.tempo.collectAsStateWithLifecycle()
 
@@ -547,6 +559,15 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     teinte = caramel,
                                     etiquette = vueMaison.etat?.propositions?.size?.takeIf { it > 0 }?.toString(),
                                     onClick = { nav.navigate(ROUTE_MAISON) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.People,
+                                    "Couple",
+                                    remember(versionCouple, vue) {
+                                        fr.rbb.tableaudebord.ui.screens.resumeCouple(appCouple.commun.reglages, appCouple.commun.dossierActuel)
+                                    },
+                                    teinte = caramel,
+                                    onClick = { reglageCouple = true },
                                 ),
                                 fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.Alarm, "Réveil parlant", reveil, teinte = caramel,

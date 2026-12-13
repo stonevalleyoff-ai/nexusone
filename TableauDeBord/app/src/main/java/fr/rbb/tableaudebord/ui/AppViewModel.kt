@@ -234,7 +234,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun lireAgenda(du: LocalDate, au: LocalDate): List<EvenementAgenda> {
         val zone = ZoneId.systemDefault()
         val f = DateTimeFormatter.ISO_OFFSET_DATE_TIME
-        return api.evenements(f.format(du.atStartOfDay(zone).toOffsetDateTime()), f.format(au.atStartOfDay(zone).toOffsetDateTime()))
+        return api.evenementsAvecCommun(
+            f.format(du.atStartOfDay(zone).toOffsetDateTime()), f.format(au.atStartOfDay(zone).toOffsetDateTime()), app.commun.agendaActuel,
+        )
     }
 
     /** L'agenda des 30 prochains jours (Aujourd'hui, résumé) est tiré du planning chargé. */
@@ -541,6 +543,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             is GoogleAuth.Resultat.ConsentementRequis -> _consentement.value = r.pendingIntent
         }
+    }
+
+    /** Après un changement du dossier du couple : relit tout de suite, sans relancer de tri. */
+    fun synchroniserCouple() {
+        viewModelScope.launch { runCatching { faireSynchro() } }
     }
 
     private suspend fun faireSynchro() {
@@ -1093,7 +1100,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             "gmail" -> "Gmail"
             "laposte" -> "La Poste"
             Config.BOITE_CLAUDE -> "Claude"
-            else -> b
+            else -> if (fr.rbb.tableaudebord.data.Commun.estBoiteCommune(b)) "👫 Commun" else b
         }
     }
 }
