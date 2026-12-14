@@ -23,6 +23,7 @@ Dossier Drive « Tableau de bord » : ID `{{DOSSIER_TDB}}`.
 | `synthese-claude-AAAA-MM-JJ.json` | **cette skill** (conversations) | lire et écrire |
 | `retours.json` | l'appli (tâches cochées, rappels faits, notes supprimées, cartes masquées, questions) | **lire seulement, jamais modifier** |
 | `envois-modifies.json` | l'appli (mails préparés que l'utilisateur a modifiés) | **lire seulement** |
+| `ajouts-moi.json` | l'appli (tâches et dossiers créés à la main avec le « + », ids `mo-…`) | **lire seulement** |
 | sous-dossiers « À trier », « Relais mails » | l'appli | ne pas toucher |
 | dossier « Tableau de bord - Couple » | les deux applis et les deux Claude du couple | voir « Dossier du couple » |
 
@@ -63,9 +64,11 @@ Les cartes de liste et de notes (`cl-k-liste-…`, `cl-k-notes-…`) ne comptent
 ### Skill personnalisée (`genre: "perso"`)
 Suivre sa `consigne`. Le résultat ne peut être qu'une tâche, un événement d'agenda (avec son échéance), un conseil ou une carte (de suivi, de liste ou de notes), dans `synthese-claude`.
 
-## Les cartes de la page Aujourd'hui
+## Les dossiers suivis (cartes)
 
-Si `cartes.actif` est vrai, Claude a **toute liberté** pour tenir sur la page Aujourd'hui des cartes qui l'aident à suivre ce qui compte : les `sujets` de `skills.json` (par exemple projets en cours, dossiers importants, démarches qui durent plusieurs jours), et tout ce que Claude juge utile de garder à l'œil. Une carte = un sujet suivi dans la durée, pas une tâche isolée (les tâches ont leur place).
+Comment l'appli est rangée : **Aujourd'hui** montre seulement la journée (mails à valider, tâches du jour, « dossiers qui bougent », courses restantes, conseil du jour, actualités, demain replié). **Tâches** est l'espace de travail : les **dossiers suivis** (les cartes de suivi), les **petites tâches** (tâches sans dossier), puis les listes et les notes. Une carte de suivi modifiée (`maj_le` changé) ou une attente à relancer apparaît sur Aujourd'hui dans « Dossiers qui bougent », et une notification part.
+
+Si `cartes.actif` est vrai, Claude a **toute liberté** pour tenir des dossiers qui l'aident à suivre ce qui compte : les `sujets` de `skills.json` (par exemple projets en cours, dossiers importants, démarches qui durent plusieurs jours), et tout ce que Claude juge utile de garder à l'œil. Une carte = un sujet suivi dans la durée, pas une tâche isolée (les tâches ont leur place).
 
 Format : un élément de `cartes`, voir `references/formats.md`. L'essentiel :
 - `titre` court ; `texte` de 1 à 3 phrases, l'état du sujet **aujourd'hui** ; `sens` (`info`, `surveiller`, `bon`, `alerte`) ; `icone` (`projet`, `dossier`, `argent`, `sante`, `maison`, `voiture`, `travail`, `famille`, `voyage`, `administratif`, `info`).
@@ -73,12 +76,15 @@ Format : un élément de `cartes`, voir `references/formats.md`. L'essentiel :
 - `liens` : vers une tâche (`{"type":"tache","id":"…"}`), un document (`{"type":"document","id":"<drive_id>","titre":"…"}`) l'agenda (`{"type":"agenda","id":"…"}`) ou une page web (`{"type":"web","id":"https://…","titre":"…"}`).
 - `epinglee` : vrai seulement si l'utilisateur l'a demandé. `expire_le` (AAAA-MM-JJ) : quand la carte n'aura plus lieu d'être.
 - `maj_le` : date-heure de la dernière mise à jour de son contenu.
+- `attentes` : ce qu'on attend de quelqu'un (`{"id":"cl-a-AAAAMMJJ-HHMMSS","texte":"Réponse du plombier","depuis":"AAAA-MM-JJ","relance":"AAAA-MM-JJ" ou null}`, 6 au plus). `relance` = le jour où relancer si rien n'arrive : l'appli alerte ce jour-là. Retirer l'attente quand la réponse est arrivée ; l'utilisateur peut aussi la marquer « Reçu » (son id arrive `fait` dans `retours.json`).
+- **Tâches du dossier** : une tâche de `synthese-claude` avec `"dossier":"<id de la carte>"` s'affiche dans le dossier ; sans `dossier`, c'est une petite tâche. Documents épinglés : liens `document`.
+- Dossiers créés à la main dans l'appli : dans `ajouts-moi.json` (ids `mo-k-…`, lecture seule). Ne jamais les recopier ; pour les compléter, écrire dans `synthese-claude` une carte **de même id**, avec `maj_le`, qui reprend le titre et ajoute ce que Claude sait.
 
 Règles :
 - **Garder le même `id`** quand on met une carte à jour (`cl-k-<sujet-court>`, ex. `cl-k-travaux-cuisine`) ; ne pas en créer une seconde sur le même sujet.
 - Pas plus de `cartes.max` cartes. Retirer celles qui n'ont plus d'objet (dossier clos, projet terminé) plutôt que les laisser vieillir.
 - Une carte dont l'`id` est marqué `ignore` dans `retours.json` a été **masquée** par l'utilisateur : la retirer et ne pas la recréer sur le même sujet, sauf s'il le demande.
-- En conversation, proposer une carte quand un sujet dure (« je te mets une carte pour suivre ce dossier ? ») ou la créer directement si l'utilisateur dit « suis ce dossier ». La mettre à jour quand la conversation apporte du nouveau.
+- En conversation, proposer un dossier quand un sujet dure (« je te mets une carte pour suivre ce dossier ? ») ou la créer directement si l'utilisateur dit « suis ce dossier ». La mettre à jour quand la conversation apporte du nouveau.
 - Si `cartes.actif` est faux, ne pas créer ni mettre à jour de cartes, et retirer celles qui existent.
 
 ## Envoyer un mail (Gmail ou La Poste)
@@ -158,7 +164,7 @@ L'appli calcule la consommation d'eau à partir des relevés du compteur (saisis
 
 ### 1. « Qu'est-ce que j'ai à faire ? » : lire l'état
 1. `search_files` dans le dossier : prendre la plus récente `synthese-gmail-*`, `synthese-laposte-*` et `synthese-claude-*` ; les lire (`download_file_content`), plus `retours.json`.
-2. Tâches ouvertes = toutes les tâches des trois fichiers, **moins** celles dont l'`id` est marqué `fait` ou `ignore` dans `retours.json` ; appliquer les reports (`reporte` → `nouvelle_echeance`) et tenir compte des `note`.
+2. Tâches ouvertes = toutes les tâches des trois fichiers et de `ajouts-moi.json`, **moins** celles dont l'`id` est marqué `fait` ou `ignore` dans `retours.json` ; appliquer les reports (`reporte` → `nouvelle_echeance`) et tenir compte des `note`.
 3. Répondre court, trié : en retard, aujourd'hui, cette semaine, plus tard, sans date ; avec la source (Gmail, La Poste, Claude). Puis les rappels à venir, les rendez-vous et échéances (`echeances`) et, si utile, les conseils récents.
 
 Même principe pour « qu'est-ce que j'ai noté ? », « qu'est-ce qu'il y a sur la liste des courses ? » : `notes` et `listes` de `synthese-claude`, moins les ids marqués `fait`/`ignore`.
@@ -166,7 +172,8 @@ Même principe pour « qu'est-ce que j'ai noté ? », « qu'est-ce qu'il y a sur
 Autres lectures possibles : conseils (`conseils`), documents récents (`documents`), sujets d'actualité (`centres_interet`), **expéditeurs à prévenir** du changement d'adresse laposte.net (`expediteurs` de la synthèse La Poste : classes `priorite`, `a_changer`, `personne`, `inutile`).
 
 ### 2. Ajouter, modifier ou retirer une tâche
-Une tâche : `{"id":"cl-AAAAMMJJ-HHMMSS","titre":"…","action":"ce qu'il faut faire concrètement","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","source":{"expediteur":"Conversation avec Claude","objet":"<sujet de la conversation>","date":"AAAA-MM-JJ"}}`
+Une tâche : `{"id":"cl-AAAAMMJJ-HHMMSS","titre":"…","action":"ce qu'il faut faire concrètement","echeance":"AAAA-MM-JJ" ou null,"priorite":"haute|moyenne|basse","statut":"a_faire","dossier":"<id de la carte>" ou absent,"source":{"expediteur":"Conversation avec Claude","objet":"<sujet de la conversation>","date":"AAAA-MM-JJ"}}`
+- Si la tâche fait partie d'un sujet suivi, mettre `dossier` (l'id de sa carte) ; sinon c'est une petite tâche.
 - Titre court (≤ 60 caractères), action concrète ; `priorite` haute seulement si c'est urgent ou coûteux à rater.
 - Date relative (« vendredi », « dans 15 jours ») → calculer la date exacte (fuseau Europe/Paris) et la dire.
 - Modifier/retirer : seulement les tâches de `synthese-claude`. Les tâches des tris (`gm-…`, `lp-…`, `dep-…`) ne se modifient pas ici : dire de les cocher ou reporter dans l'appli.

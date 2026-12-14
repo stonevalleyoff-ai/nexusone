@@ -128,6 +128,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _ongletDemande.value = ONGLET_ANALYSE
     }
 
+    /** Ouvre un onglet de Finance (depuis une notification). */
+    fun ouvrirOnglet(n: Int) {
+        _ongletDemande.value = n
+    }
+
     fun ongletOuvert() {
         _ongletDemande.value = null
     }

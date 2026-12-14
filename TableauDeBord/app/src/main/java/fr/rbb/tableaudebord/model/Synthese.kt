@@ -138,8 +138,10 @@ data class Carte(
     val lignes: List<LigneCarte> = emptyList(),
     /** Avancement en pourcentage (0 à 100), facultatif. */
     val avancement: Int? = null,
-    /** Renvois vers une tâche, un document Drive ou un rendez-vous de l'appli. */
+    /** Renvois vers une tâche, un document Drive ou un rendez-vous de l'appli (les documents sont « épinglés » au dossier). */
     val liens: List<LienCarte> = emptyList(),
+    /** Ce que le dossier attend : un mail, un retour, une réponse ; [Attente.relance] = jour où relancer sans nouvelles. */
+    val attentes: List<Attente> = emptyList(),
     val epinglee: Boolean = false,
     /** Dans le dossier du couple : « romain » ou « deux » pour ne la montrer que sur ce téléphone ; null = aux deux. */
     val pour: String? = null,
@@ -154,6 +156,17 @@ data class LigneCarte(
     val fait: Boolean = false,
     /** Ligne à cocher dans l'appli (liste, note) : son id part dans les retours quand elle est cochée. */
     val id: String? = null,
+)
+
+@Serializable
+data class Attente(
+    val id: String,
+    val texte: String,
+    /** Depuis quand on attend (AAAA-MM-JJ). */
+    val depuis: String? = null,
+    /** Jour où relancer si rien n'est arrivé (AAAA-MM-JJ). */
+    val relance: String? = null,
+    val fait: Boolean = false,
 )
 
 @Serializable
@@ -208,6 +221,8 @@ data class Tache(
     val priorite: String? = null,
     val statut: String? = null,
     val source: Source? = null,
+    /** Id de la carte (dossier suivi) à laquelle la tâche appartient ; null = petite tâche. */
+    val dossier: String? = null,
 )
 
 @Serializable

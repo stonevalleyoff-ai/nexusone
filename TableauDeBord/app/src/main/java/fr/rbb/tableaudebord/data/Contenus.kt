@@ -91,6 +91,8 @@ object Contenus {
                     // Une ligne cochée dans l'appli (son id « fait » dans les retours) reste visible, barrée, jusqu'au passage de Claude.
                     lignes = c.lignes.map { l -> if (l.id != null && l.id in termines) l.copy(fait = true) else l }
                         .take(if (estPratique(c.id)) 60 else 20),
+                    // Une attente cochée (« c'est arrivé ») disparaît ; Claude la retire de son fichier ensuite.
+                    attentes = c.attentes.filter { a -> !a.fait && a.id !in termines }.take(20),
                 )
             }
 

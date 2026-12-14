@@ -33,7 +33,6 @@ import fr.rbb.tableaudebord.model.Tache
 import fr.rbb.tableaudebord.net.EvenementAgenda
 import fr.rbb.tableaudebord.net.MomentAgenda
 import fr.rbb.tableaudebord.tempo.EtatTempo
-import fr.rbb.tableaudebord.ui.screens.EcranAgenda
 import fr.rbb.tableaudebord.ui.screens.EcranAujourdhui
 import fr.rbb.tableaudebord.ui.screens.EcranPlus
 import fr.rbb.tableaudebord.ui.screens.EcranTaches
@@ -62,6 +61,28 @@ object Exemples {
             tache("4", "Comparer les offres de box internet", null, null, exp = "Opérateur", objet = "Fin de votre promotion"),
             tache("5", "Mettre à jour le RIB de la mutuelle", "Espace adhérent → Mes coordonnées", 20),
             TacheVue(Tache("6", "Confirmer la réservation du gîte", "Fait par téléphone"), "gmail", EtatTacheEntite("6", "fait", null, "appelé lundi", 0L)),
+            TacheVue(Tache("7", "Choisir le carrelage", "Passer au magasin avec les mesures", j(0), dossier = "cl-k-travaux"), "claude", null),
+            TacheVue(Tache("8", "Relire le devis de l'électricien", null, null, dossier = "cl-k-travaux"), "claude", null),
+        ),
+        contenus = fr.rbb.tableaudebord.data.ContenusClaude(
+            cartes = listOf(
+                fr.rbb.tableaudebord.model.Carte(
+                    id = "cl-k-travaux", titre = "Travaux de la cuisine", texte = "Devis de l'électricien reçu, celui du plombier attendu. Début prévu fin janvier.",
+                    sens = "surveiller", icone = "maison", avancement = 30, majLe = h(0, "06:50"),
+                    lignes = listOf(fr.rbb.tableaudebord.model.LigneCarte("Devis électricien", true), fr.rbb.tableaudebord.model.LigneCarte("Devis plombier", false)),
+                    attentes = listOf(fr.rbb.tableaudebord.model.Attente("a1", "Devis du plombier", depuis = j(-6), relance = j(0))),
+                    liens = listOf(fr.rbb.tableaudebord.model.LienCarte("document", "doc1", "Devis électricien.pdf")),
+                ),
+                fr.rbb.tableaudebord.model.Carte(id = "cl-k-voiture", titre = "Changement de voiture", texte = "Deux offres de reprise reçues ; essai prévu samedi.", sens = "info", icone = "voiture", majLe = h(-1, "07:00")),
+                fr.rbb.tableaudebord.model.Carte(
+                    id = "cl-k-liste-courses", titre = "Courses", icone = "liste",
+                    lignes = listOf(fr.rbb.tableaudebord.model.LigneCarte("Lait", false, "l1"), fr.rbb.tableaudebord.model.LigneCarte("Pain", false, "l2"), fr.rbb.tableaudebord.model.LigneCarte("Café", false, "l3")),
+                ),
+            ),
+        ),
+        actualites = listOf(
+            fr.rbb.tableaudebord.model.ArticleClaude("Les tarifs de l'électricité baissent en février", "La part fixe de l'abonnement reste stable, le prix du kWh recule légèrement.", "https://example.org/a", "Lettre de l'énergie"),
+            fr.rbb.tableaudebord.model.ArticleClaude("Nouveau service de covoiturage en ville", null, null, "Infos de la métropole"),
         ),
         echeances = listOf(Echeance("⏰ Fin de la période d'essai du contrat d'énergie", date = j(3)) to "gmail"),
         documents = listOf(DocumentLie("Facture d'eau novembre.pdf", "abc", "Facture", j(0)) to "gmail"),
@@ -105,6 +126,8 @@ object Exemples {
     fun Aujourdhui() = EcranAujourdhui(
         vue = vue, agenda = agenda, finance = finance, tempo = tempo, questions = emptyList(), retoursEnAttente = false,
         versTaches = {}, versFinance = {}, ouvrirDocument = { _, _ -> }, poser = { _, _ -> }, extra = extra, meteo = meteo,
+        alertesDossiers = fr.rbb.tableaudebord.data.Organisation.alertes(vue.contenus.cartes, emptyMap(), auj.toString()),
+        cocherTache = {}, reporterTache = {},
     )
 
     @Composable
@@ -114,10 +137,7 @@ object Exemples {
     )
 
     @Composable
-    fun Taches() = EcranTaches(vue.taches, marquer = { _, _, _, _ -> }, annuler = {})
-
-    @Composable
-    fun Agenda() = EcranAgenda(agenda, vue.echeances.map { it.first })
+    fun Taches() = EcranTaches(vue, marquer = { _, _, _, _ -> }, annuler = {}, focus = "dossier:cl-k-travaux")
 
     @Composable
     fun Plus() {
@@ -236,9 +256,6 @@ object Exemples2 {
 
     @Composable
     fun FinanceAnnee() = fr.rbb.tableaudebord.ui.screens.VueAnnee(historique(), auj.year)
-
-    @Composable
-    fun FinancePrelevements() = fr.rbb.tableaudebord.ui.screens.VuePrelevements(historique())
 
     @Composable
     fun Energie() {

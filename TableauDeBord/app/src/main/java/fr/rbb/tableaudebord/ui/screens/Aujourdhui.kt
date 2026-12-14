@@ -16,6 +16,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.LocalUriHandler
+import fr.rbb.tableaudebord.data.AlerteDossier
+import fr.rbb.tableaudebord.data.Commun
+import fr.rbb.tableaudebord.data.Contenus
+import fr.rbb.tableaudebord.data.Organisation
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
@@ -153,26 +162,24 @@ private fun construireFil(
         if (dem in alerte) fil += Entree.Tempo(dem, Groupe.Demain, tempo.restants(dem))
     }
 
-    // Tâches : en retard, urgentes ou dues aujourd'hui en tête ; les autres selon leur date.
-    val sansDate = mutableListOf<Entree.Tache>()
+    // Tâches : seulement ce qui tombe aujourd'hui (en retard, prioritaire, due aujourd'hui) et demain ;
+    // le reste vit dans l'onglet Tâches.
     vue.aTraiter.forEach { t ->
         val restants = joursRestants(t.echeanceEffective)
-        val urgent = t.tache.priorite == "haute" || (restants != null && restants <= 1)
-        val g = groupeDuJour(t.echeanceEffective)
-        when {
-            urgent && (g == null || g == Groupe.Aujourdhui) -> fil += Entree.Tache(t, true, Groupe.Aujourdhui)
-            g != null -> fil += Entree.Tache(t, urgent, g)
-            else -> sansDate += Entree.Tache(t, false, Groupe.SansDate)
+        val urgent = t.tache.priorite == "haute" || (restants != null && restants <= 0)
+        when (groupeDuJour(t.echeanceEffective)) {
+            Groupe.Aujourdhui -> fil += Entree.Tache(t, true, Groupe.Aujourdhui)
+            Groupe.Demain -> fil += Entree.Tache(t, urgent, Groupe.Demain)
+            else -> if (t.tache.priorite == "haute" && t.echeanceEffective == null) fil += Entree.Tache(t, true, Groupe.Aujourdhui)
         }
     }
-    fil += sansDate
 
     // Rendez-vous : l'agenda Google, plus les échéances de Claude qui n'y sont pas encore.
     val idsAgenda = mutableSetOf<String>()
     agenda.orEmpty().forEach { e ->
         // Un événement de plusieurs jours déjà commencé (vacances…) compte pour aujourd'hui.
         val jour = jourEvenement(e) ?: return@forEach
-        val g = groupeDuJour(jour) ?: return@forEach
+        val g = groupeDuJour(jour)?.takeIf { it == Groupe.Aujourdhui || it == Groupe.Demain } ?: return@forEach
         val commenceCeJour = jour == (e.start?.dateHeure ?: e.start?.date)?.take(10)
         idsAgenda += e.id
         fil += Entree.Evenement(
@@ -187,27 +194,20 @@ private fun construireFil(
     }
     vue.echeances.forEach { (e, _) ->
         if (e.agendaId != null && e.agendaId in idsAgenda) return@forEach
-        val g = groupeDuJour(e.jour) ?: return@forEach
+        val g = groupeDuJour(e.jour)?.takeIf { it == Groupe.Aujourdhui || it == Groupe.Demain } ?: return@forEach
         fil += Entree.Evenement(e.titre, e.jour, heureLisible(e.debut), null, g, e.debut ?: (e.jour + "T00"), "s" + e.titre + e.jour)
     }
 
-    // Documents reçus hier ou aujourd'hui.
-    vue.documents.filter { (d, _) -> (joursRestants(d.date) ?: -99) >= -1 }.take(3).forEach { (d, b) -> fil += Entree.Document(d, b) }
-
-    finance?.let { fil += Entree.Finance(it) }
-
-    // Alertes de l'analyse des relevés (non lues), un conseil d'économie, documents à classer.
-    extra.alertes.take(3).forEach { fil += Entree.AlerteFin(it) }
-    if (extra.alertes.size > 3) fil += Entree.AutresAlertes(extra.alertes.size - 3)
-    extra.conseils.firstOrNull()?.let { fil += Entree.ConseilFin(it) }
+    // Alertes de l'analyse des relevés (non lues), documents à classer, nouveau bulletin.
+    extra.alertes.take(2).forEach { fil += Entree.AlerteFin(it) }
+    if (extra.alertes.size > 2) fil += Entree.AutresAlertes(extra.alertes.size - 2)
     if (extra.aClasser > 0) fil += Entree.AClasserDocs(extra.aClasser)
     extra.bulletin?.let { fil += Entree.NouveauBulletin(it, extra.variationBulletin) }
-    // À anticiper (suivi administratif) : à sa date limite, sinon aujourd'hui.
-    extra.rappels.forEach { r -> fil += Entree.Rappel(r, groupeDuJour(r.date)?.takeIf { it != Groupe.SansDate } ?: Groupe.Aujourdhui) }
-
-    // Les réponses à tes questions d'abord (de Claude, les plus récentes en premier), puis deux autres conseils.
-    val (reponses, autres) = vue.conseils.partition { it.first.titre.startsWith("Réponse", ignoreCase = true) }
-    (reponses.reversed().take(3) + autres.take(2)).forEach { (c, b) -> fil += Entree.Avis(c, b) }
+    // À anticiper (suivi administratif) : le jour même, la veille, ou sans date.
+    extra.rappels.forEach { r ->
+        val g = if (r.date == null) Groupe.Aujourdhui else groupeDuJour(r.date)?.takeIf { it == Groupe.Aujourdhui || it == Groupe.Demain }
+        if (g != null) fil += Entree.Rappel(r, g)
+    }
 
     return fil.sortedWith(compareBy<Entree>({ it.groupe.ordinal }, { it.rang }, { it.tri }))
 }
@@ -245,11 +245,23 @@ fun EcranAujourdhui(
     mailsModifies: Set<String> = emptySet(),
     modifierMail: (fr.rbb.tableaudebord.model.EnvoiMail) -> Unit = {},
     retablirMail: (String) -> Unit = {},
+    /** Dossiers nouveaux, modifiés ou à relancer depuis la dernière fois qu'on les a regardés. */
+    alertesDossiers: List<AlerteDossier> = emptyList(),
+    alerteVue: (AlerteDossier) -> Unit = {},
+    /** Ouvre un endroit précis : « tache:<id> », « dossier:<id> », « liste:<id> »… */
+    ouvrir: (String) -> Unit = { versTaches() },
+    cocherTache: ((String) -> Unit)? = null,
+    reporterTache: ((String) -> Unit)? = null,
 ) {
     val mails = envois ?: vue.contenus.envois
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
     var demander by rememberSaveable { mutableStateOf(false) }
-    val sansDate = fil.count { it.groupe == Groupe.SansDate }
+    var demainOuvert by rememberSaveable { mutableStateOf(false) }
+    val courses = remember(vue) { Organisation.aAcheter(vue.contenus.cartes.filter { Contenus.estPratique(it.id) }) }
+    val conseil = remember(vue) {
+        vue.conseils.lastOrNull { it.first.titre.startsWith("Réponse", ignoreCase = true) } ?: vue.conseils.firstOrNull()
+    }
+    val uri = LocalUriHandler.current
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -263,39 +275,128 @@ fun EcranAujourdhui(
             if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
             if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }
             if (vue.contenus.rappels.isNotEmpty()) item(key = "rappels") { RappelsProches(vue.contenus.rappels, rappelFait) }
-            if (vue.contenus.cartes.isNotEmpty()) item(key = "cartes") {
-                CartesDeClaude(vue.contenus.cartes, masquerCarte, versTaches, ouvrirDocument, versAgenda, cocherLigne)
-            }
 
-            if (fil.none { it.groupe != Groupe.SansDate }) {
-                item(key = "vide") {
-                    EtatVide(
-                        Icons.Outlined.Spa,
-                        "Rien de prévu",
-                        "Profite de ta journée : tout ce que Claude repère dans tes mails arrivera ici.",
-                    )
+            // Les dossiers qui ont bougé : toucher ouvre le dossier dans Tâches, et l'alerte disparaît.
+            if (alertesDossiers.isNotEmpty()) item(key = "dossiers") {
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection("Dossiers qui bougent", action = "Tous les dossiers", surAction = versTaches)
+                    Carte(Modifier.fillMaxWidth()) {
+                        alertesDossiers.take(5).forEachIndexed { i, a ->
+                            if (i > 0) Filet()
+                            key(a.cle) {
+                                LigneRepere(
+                                    titre = (if (Commun.estCommun(a.carte.id)) "👫 " else "") + a.carte.titre,
+                                    detail = a.texte,
+                                    maxLignesDetail = 2,
+                                    repere = { PastilleEmoji(EMOJIS[a.carte.icone] ?: "🗂", couleurSens(a.carte.sens)) },
+                                    couleurTitre = if (a.relance) RougeUrgent else Color.Unspecified,
+                                    onClick = { alerteVue(a); ouvrir("dossier:" + a.carte.id) },
+                                    chevron = false,
+                                    fin = {
+                                        IconButton(onClick = { alerteVue(a) }) { Icon(Icons.Outlined.Close, contentDescription = "Vu") }
+                                    },
+                                )
+                            }
+                        }
+                        if (alertesDossiers.size > 5) {
+                            Filet()
+                            LigneRepere(
+                                titre = "${alertesDossiers.size - 5} autre(s) dossier(s) ont bougé",
+                                repere = { PastilleIcone(Icons.Outlined.MoreHoriz, MaterialTheme.colorScheme.secondary) },
+                                onClick = versTaches,
+                            )
+                        }
+                    }
                 }
             }
 
-            Groupe.entries.forEach { g ->
-                val elements = fil.filter { it.groupe == g }.let { if (g == Groupe.SansDate) it.take(3) else it }
-                if (elements.isEmpty()) return@forEach
-                item(key = "g" + g.name) {
-                    Column(Modifier.padding(top = 10.dp)) {
-                        TitreSection(
-                            g.titre,
-                            action = if (g == Groupe.SansDate && sansDate > 3) "Les ${vue.aTraiter.size} tâches" else null,
-                            surAction = versTaches,
+            // Raccourci courses : seulement s'il reste quelque chose à acheter.
+            if (courses.isNotEmpty()) item(key = "courses") {
+                Carte(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                    courses.forEachIndexed { i, (c, n) ->
+                        if (i > 0) Filet()
+                        LigneRepere(
+                            titre = (if (Commun.estCommun(c.id)) "👫 " else "") + c.titre + " · $n à acheter",
+                            detail = c.lignes.filterNot { it.fait }.take(4).joinToString(", ") { it.texte },
+                            maxLignesDetail = 1,
+                            repere = { PastilleIcone(Icons.Outlined.ShoppingCart, MaterialTheme.colorScheme.primary) },
+                            onClick = { ouvrir("liste:" + c.id) },
                         )
-                        Carte(Modifier.fillMaxWidth()) {
-                            elements.forEachIndexed { i, e ->
-                                if (i > 0) Filet()
-                                key(e.cle + "#" + i) {
-                                    LigneDuFil(
-                                        e, g, versTaches, versFinance, versAnalyse, versArchives, versSuivi, versSalaire,
-                                        ouvrirDocument, marquerAlerte,
-                                    )
-                                }
+                    }
+                }
+            }
+
+            val aujourdhui = fil.filter { it.groupe == Groupe.Aujourdhui }
+            val demain = fil.filter { it.groupe == Groupe.Demain }
+            if (aujourdhui.isEmpty() && alertesDossiers.isEmpty()) {
+                item(key = "vide") {
+                    EtatVide(
+                        Icons.Outlined.Spa,
+                        "Rien pour aujourd'hui",
+                        "Profite de ta journée : tes dossiers et le reste de tes tâches sont dans l'onglet Tâches.",
+                    )
+                }
+            }
+            if (aujourdhui.isNotEmpty()) item(key = "g" + Groupe.Aujourdhui.name) {
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection(Groupe.Aujourdhui.titre, action = "Toutes les tâches", surAction = versTaches)
+                    Carte(Modifier.fillMaxWidth()) {
+                        aujourdhui.forEachIndexed { i, e ->
+                            if (i > 0) Filet()
+                            key(e.cle + "#" + i) {
+                                LigneDuFilBalayable(
+                                    e, Groupe.Aujourdhui, versTaches, versFinance, versAnalyse, versArchives, versSuivi, versSalaire,
+                                    ouvrirDocument, marquerAlerte, ouvrir, cocherTache, reporterTache,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            conseil?.let { (c, b) ->
+                item(key = "conseil") {
+                    Column(Modifier.padding(top = 10.dp)) {
+                        TitreSection("Conseil du jour")
+                        Carte(Modifier.fillMaxWidth()) { LigneConseil(Entree.Avis(c, b)) }
+                    }
+                }
+            }
+
+            if (vue.actualites.isNotEmpty()) item(key = "actualites") {
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection("Actualités")
+                    Carte(Modifier.fillMaxWidth()) {
+                        vue.actualites.forEachIndexed { i, a ->
+                            if (i > 0) Filet()
+                            LigneRepere(
+                                titre = a.titre,
+                                detail = listOfNotNull(a.resume, a.source).joinToString(" · ").ifBlank { null },
+                                maxLignesTitre = 2,
+                                maxLignesDetail = 3,
+                                repere = { PastilleIcone(Icons.Outlined.Newspaper, MaterialTheme.colorScheme.secondary) },
+                                onClick = a.lien?.takeIf { it.startsWith("https://") }?.let { l -> { runCatching { uri.openUri(l) } } },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (demain.isNotEmpty()) item(key = "g" + Groupe.Demain.name) {
+                Column(Modifier.padding(top = 10.dp)) {
+                    TitreSection(
+                        Groupe.Demain.titre + " · " + demain.size,
+                        action = if (demainOuvert) "Replier" else "Voir",
+                        surAction = { demainOuvert = !demainOuvert },
+                    )
+                    if (demainOuvert) Carte(Modifier.fillMaxWidth().animateContentSize()) {
+                        demain.forEachIndexed { i, e ->
+                            if (i > 0) Filet()
+                            key(e.cle + "#" + i) {
+                                LigneDuFilBalayable(
+                                    e, Groupe.Demain, versTaches, versFinance, versAnalyse, versArchives, versSuivi, versSalaire,
+                                    ouvrirDocument, marquerAlerte, ouvrir, cocherTache, reporterTache,
+                                )
                             }
                         }
                     }
@@ -474,6 +575,34 @@ private fun JourTempo(quand: String, c: fr.rbb.tableaudebord.tempo.Couleur) {
 }
 
 /** Une ligne du fil, selon sa nature. */
+/** Une ligne du fil ; une tâche se glisse (droite = faite, gauche = demain) et s'ouvre dans l'onglet Tâches. */
+@Composable
+private fun LigneDuFilBalayable(
+    e: Entree,
+    g: Groupe,
+    versTaches: () -> Unit,
+    versFinance: () -> Unit,
+    versAnalyse: () -> Unit,
+    versArchives: () -> Unit,
+    versSuivi: () -> Unit,
+    versSalaire: () -> Unit,
+    ouvrirDocument: (driveId: String, titre: String) -> Unit,
+    marquerAlerte: (AlerteFinance, String?) -> Unit,
+    ouvrir: (String) -> Unit,
+    cocher: ((String) -> Unit)?,
+    reporter: ((String) -> Unit)?,
+) {
+    if (e is Entree.Tache) {
+        val id = e.t.tache.id
+        val ligne: @Composable () -> Unit = {
+            Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) { LigneTache(e) { ouvrir("tache:$id") } }
+        }
+        if (cocher != null && reporter != null) Balayable({ cocher(id) }, { reporter(id) }) { ligne() } else ligne()
+    } else {
+        LigneDuFil(e, g, versTaches, versFinance, versAnalyse, versArchives, versSuivi, versSalaire, ouvrirDocument, marquerAlerte)
+    }
+}
+
 @Composable
 private fun LigneDuFil(
     e: Entree,

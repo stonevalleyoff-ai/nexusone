@@ -152,7 +152,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) recevoirPartage(intent)
+        if (savedInstanceState == null) {
+            recevoirPartage(intent)
+            intent?.getStringExtra(fr.rbb.tableaudebord.notif.Cible.EXTRA)?.let { vm.cibleDemandee.value = it }
+        }
         // Rotation de l'écran : on ne redemande pas l'empreinte. Mais si Android a tué l'appli pendant qu'elle était
         // en arrière-plan, l'état restauré est horodaté : au-delà du délai du verrou, l'empreinte est redemandée.
         val vuA = savedInstanceState?.getLong("vuA") ?: 0L
@@ -188,6 +191,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         recevoirPartage(intent)
+        intent.getStringExtra(fr.rbb.tableaudebord.notif.Cible.EXTRA)?.let { vm.cibleDemandee.value = it }
     }
 
     /** « Partager → Tableau de bord » depuis Fichiers, Galerie, Gmail… */
@@ -258,6 +262,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val reglagesSkills by vm.skills.collectAsStateWithLifecycle()
     val journalReglages by vm.journalReglages.collectAsStateWithLifecycle()
     val etatsEnvoi by vm.etatsEnvoi.collectAsStateWithLifecycle()
+    val alertesDossiers by vm.alertesDossiers.collectAsStateWithLifecycle()
     val mailsModifies by vm.mailsModifies.collectAsStateWithLifecycle()
     val tris by vm.tris.collectAsStateWithLifecycle()
     val analyseFin by vmFinance.analyse.collectAsStateWithLifecycle()
@@ -357,6 +362,29 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+    // Notification touchée : ouvrir l'endroit qu'elle concerne.
+    val cible by vm.cibleDemandee.collectAsStateWithLifecycle()
+    LaunchedEffect(cible) {
+        val c = cible ?: return@LaunchedEffect
+        vm.cibleDemandee.value = null
+        val finance = Onglet.Finance.route
+        when {
+            c == "aujourdhui" || c == "mails" -> allerOnglet(Onglet.Accueil.route)
+            c == "taches" -> allerOnglet(Onglet.Taches.route)
+            c.startsWith("tache:") || c.startsWith("dossier:") || c.startsWith("liste:") -> {
+                vm.focusTaches.value = c
+                allerOnglet(Onglet.Taches.route)
+            }
+            c == "agenda" -> allerOnglet(Onglet.Agenda.route)
+            c == "documents" -> allerOnglet(Onglet.Documents.route)
+            c == "finance" -> allerOnglet(finance)
+            c == "factures" -> { vmFinance.ouvrirOnglet(FinanceViewModel.ONGLET_FACTURES); allerOnglet(finance) }
+            c == "analyse" || c == "energie" -> { vmFinance.ouvrirAnalyse(); allerOnglet(finance) }
+            c == "salaire" -> { vmFinance.ouvrirSalaire(); allerOnglet(finance) }
+            c == "suivi" -> nav.navigate(ROUTE_SUIVI) { launchSingleTop = true }
+            c == "reglages_claude" -> nav.navigate(ROUTE_REGLAGES_CLAUDE) { launchSingleTop = true }
         }
     }
 
@@ -497,6 +525,11 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     },
                     modifierMail = vm::modifierMail,
                     retablirMail = vm::retablirMail,
+                    alertesDossiers = alertesDossiers,
+                    alerteVue = vm::alerteVue,
+                    ouvrir = { vm.cibleDemandee.value = it },
+                    cocherTache = { vm.terminer(it) },
+                    reporterTache = vm::reporterADemain,
                     versAnalyse = {
                         vmFinance.ouvrirAnalyse()
                         allerOnglet(Onglet.Finance.route)
@@ -704,7 +737,27 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                 fr.rbb.tableaudebord.ui.screens.EcranExpediteurs(vue.expediteurs.map { it.first }, faits, vm::cocherExpediteur)
             }
             composable(Onglet.Taches.route) {
-                EcranTaches(vue.taches, marquer = vm::marquer, annuler = vm::annuler)
+                val focus by vm.focusTaches.collectAsStateWithLifecycle()
+                EcranTaches(
+                    vue = vue,
+                    marquer = vm::marquer,
+                    annuler = vm::annuler,
+                    terminer = { id, statut -> vm.terminer(id, statut) },
+                    reporterADemain = vm::reporterADemain,
+                    ajouterTache = vm::ajouterTache,
+                    ajouterDossier = vm::ajouterDossier,
+                    coupleActif = remember(versionCouple) { vm.coupleActif },
+                    ouvrirDocument = { id, titre ->
+                        val f = DriveFichier(id, titre, if (titre.endsWith(".pdf", true)) "application/pdf" else "")
+                        vm.telecharger(f) { fichier ->
+                            if (f.estPdf) vm.ouvrirPdf(fichier, titre) else ouvrirAvecAutreAppli(contexte, fichier)
+                        }
+                    },
+                    versAgenda = { allerOnglet(Onglet.Agenda.route) },
+                    focus = focus,
+                    focusVu = { vm.focusTaches.value = null },
+                    dossierVu = vm::dossierVu,
+                )
             }
             composable(Onglet.Agenda.route) {
                 val planning by vm.planning.collectAsStateWithLifecycle()

@@ -69,7 +69,12 @@ object Notifs {
     const val CANAL_MAJ = "maj"
     const val CANAL_ENVOIS = "envois"
     const val CANAL_PLANNING = "planning"
-    const val CANAL_CLAUDE = "ce_que_fait_claude"
+    /** Ancien canal unique, remplacé par les deux suivants (l'importance d'un canal ne peut plus changer). */
+    private const val CANAL_CLAUDE_ANCIEN = "ce_que_fait_claude"
+    /** Ce que fait Claude, pour info : discret, sans son. */
+    const val CANAL_CLAUDE = "claude_infos"
+    /** Ce que fait Claude et qui demande d'agir : visible, avec son. */
+    const val CANAL_CLAUDE_ACTION = "claude_a_faire"
 
     private const val ID_RESUME = 1
     private const val ID_TEMPO = 2
@@ -79,6 +84,7 @@ object Notifs {
     private const val ID_REGLAGES_CLAUDE = 6
     private const val ID_PLANNING = 41
     private const val ID_CLAUDE = 42
+    private const val ID_CLAUDE_ACTION = 43
 
     private val formatJour = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
@@ -106,9 +112,15 @@ object Notifs {
                 description = "Mail prêt à envoyer (à confirmer dans l'appli), mail envoyé, envoi raté."
             },
         )
+        nm.deleteNotificationChannel(CANAL_CLAUDE_ANCIEN)
         nm.createNotificationChannel(
-            NotificationChannel(CANAL_CLAUDE, "Ce que fait Claude", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Tâches, rendez-vous, cartes, factures, planning… ajoutés ou modifiés par Claude"
+            NotificationChannel(CANAL_CLAUDE, "Claude : pour info", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Tâches, rendez-vous, dossiers, factures, planning… ajoutés ou modifiés par Claude (sans son)"
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_CLAUDE_ACTION, "Claude : à faire", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Ce que Claude a fait et qui demande ta réaction : tâche pour aujourd'hui ou demain, relance, alerte bancaire"
             },
         )
         nm.createNotificationChannel(
@@ -227,7 +239,7 @@ object Notifs {
                 .setContentText(lignes.firstOrNull() ?: resume)
                 .setSubText(resume)
                 .setStyle(style)
-                .setContentIntent(ouvrirAppli(context))
+                .setContentIntent(Cible.intent(context, "aujourdhui"))
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER),
         )
@@ -280,7 +292,7 @@ object Notifs {
                         else -> 0xFF1565C0.toInt()
                     },
                 )
-                .setContentIntent(ouvrirAppli(context))
+                .setContentIntent(Cible.intent(context, "aujourdhui"))
                 .setAutoCancel(true)
                 .setPriority(if (demain == Couleur.ROUGE) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT),
         )
@@ -291,21 +303,49 @@ object Notifs {
     // ---------------------------------------------------------------------------
 
     /** Conflits du planning (chevauchements, ou signalés par Claude) : une notification pour tous les nouveaux. */
-    /** Ce que Claude vient d'ajouter ou de modifier ; une seule notification, remplacée à chaque fois. */
-    fun envoyerNouveautes(context: Context, titre: String, lignes: List<String>) {
-        if (lignes.isEmpty()) return
+    /**
+     * Ce que Claude vient d'ajouter ou de modifier, en deux niveaux :
+     * - ce qui demande d'agir : une notification visible par chose (3 au plus, sinon regroupées), qui ouvre l'endroit concerné ;
+     * - le reste : une seule notification discrète, remplacée à chaque fois.
+     */
+    fun envoyerNouveautes(context: Context, lignes: List<fr.rbb.tableaudebord.data.LigneNouveaute>) {
+        val (actions, infos) = lignes.partition { it.action }
+        if (actions.size in 1..3) {
+            actions.forEach { l ->
+                envoyer(
+                    context,
+                    ("claude:" + l.texte).hashCode(),
+                    NotificationCompat.Builder(context, CANAL_CLAUDE_ACTION)
+                        .setSmallIcon(R.drawable.ic_notif)
+                        .setContentTitle("✦ Claude : à faire")
+                        .setContentText(l.texte)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(l.texte))
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setContentIntent(Cible.intent(context, l.cible ?: "aujourdhui"))
+                        .setAutoCancel(true),
+                )
+            }
+        } else if (actions.isNotEmpty()) {
+            envoyerGroupe(context, ID_CLAUDE_ACTION, CANAL_CLAUDE_ACTION, "✦ Claude : ${actions.size} choses à faire", actions)
+        }
+        if (infos.isNotEmpty()) {
+            envoyerGroupe(context, ID_CLAUDE, CANAL_CLAUDE, fr.rbb.tableaudebord.data.Nouveautes.titre(infos.map { it.texte }), infos)
+        }
+    }
+
+    private fun envoyerGroupe(context: Context, id: Int, canal: String, titre: String, lignes: List<fr.rbb.tableaudebord.data.LigneNouveaute>) {
         val style = NotificationCompat.InboxStyle().setBigContentTitle(titre)
-        lignes.take(6).forEach { style.addLine(it) }
+        lignes.take(6).forEach { style.addLine(it.texte) }
         if (lignes.size > 6) style.addLine("… et ${lignes.size - 6} autre(s)")
         envoyer(
             context,
-            ID_CLAUDE,
-            NotificationCompat.Builder(context, CANAL_CLAUDE)
+            id,
+            NotificationCompat.Builder(context, canal)
                 .setSmallIcon(R.drawable.ic_notif)
                 .setContentTitle(titre)
-                .setContentText(lignes.first())
-                .setStyle(if (lignes.size == 1) NotificationCompat.BigTextStyle().bigText(lignes[0]) else style)
-                .setContentIntent(ouvrirAppli(context))
+                .setContentText(lignes.first().texte)
+                .setStyle(if (lignes.size == 1) NotificationCompat.BigTextStyle().bigText(lignes[0].texte) else style)
+                .setContentIntent(Cible.intent(context, Cible.commune(lignes.map { it.cible }, "aujourdhui")))
                 .setAutoCancel(true),
         )
     }
@@ -323,7 +363,7 @@ object Notifs {
                 .setContentTitle(titre)
                 .setContentText(textes.first())
                 .setStyle(if (textes.size == 1) NotificationCompat.BigTextStyle().bigText(textes[0]) else style)
-                .setContentIntent(ouvrirAppli(context))
+                .setContentIntent(Cible.intent(context, "agenda"))
                 .setAutoCancel(true),
         )
     }
@@ -341,7 +381,7 @@ object Notifs {
                 .setContentTitle(titre)
                 .setContentText(if (rappels.size == 1) rappels[0].detail else rappels.joinToString(" · ") { it.titre })
                 .setStyle(if (rappels.size == 1) NotificationCompat.BigTextStyle().bigText(rappels[0].detail) else style)
-                .setContentIntent(ouvrirAppli(context))
+                .setContentIntent(Cible.intent(context, "suivi"))
                 .setAutoCancel(true),
         )
     }
@@ -385,7 +425,7 @@ object Notifs {
             .setContentTitle("Mail à confirmer : " + e.objet)
             .setContentText("À ${destinataires(e)} · ${if (e.boite == "laposte") "La Poste" else "Gmail"}")
             .setStyle(NotificationCompat.BigTextStyle().bigText("À ${destinataires(e)}\n" + e.corps.take(300)))
-            .setContentIntent(ouvrirAppli(context))
+            .setContentIntent(Cible.intent(context, "mails"))
             .setAutoCancel(true),
     )
 
@@ -395,7 +435,7 @@ object Notifs {
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle("Mail envoyé : " + e.objet)
             .setContentText("À ${destinataires(e)}, depuis ${if (e.boite == "laposte") "La Poste" else "Gmail"}")
-            .setContentIntent(ouvrirAppli(context))
+            .setContentIntent(Cible.intent(context, "mails"))
             .setAutoCancel(true),
     )
 
@@ -406,7 +446,7 @@ object Notifs {
             .setContentTitle("Mail pas envoyé : " + e.objet)
             .setContentText(raison)
             .setStyle(NotificationCompat.BigTextStyle().bigText(raison))
-            .setContentIntent(ouvrirAppli(context))
+            .setContentIntent(Cible.intent(context, "mails"))
             .setAutoCancel(true),
     )
 
@@ -420,7 +460,7 @@ object Notifs {
                 .setContentTitle("Claude a changé tes réglages")
                 .setContentText(texte)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(texte + "\nPlus → Réglages par Claude pour revenir en arrière."))
-                .setContentIntent(ouvrirAppli(context))
+                .setContentIntent(Cible.intent(context, "reglages_claude"))
                 .setAutoCancel(true),
         )
     }

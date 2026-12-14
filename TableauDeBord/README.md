@@ -164,11 +164,17 @@ L'appli se règle aussi depuis Drive : dis à Claude « décale le réveil à 7 
 
 L'appli ne lit Drive qu'en lecture seule pour ce qui n'est pas à elle : c'est Claude qui met ses demandes traitées à la corbeille. Formats : `app/src/main/assets/skill/references/formats.md`. Code : `data/ReglagesDrive.kt` (validation testée dans `ReglagesDriveTest`).
 
-## Cartes de Claude (page Aujourd'hui)
+## Tâches : dossiers suivis, petites tâches, listes
 
-Claude peut tenir librement des **cartes de suivi** en haut de la page Aujourd'hui : projets en cours, dossiers importants, démarches qui durent. Il les crée, les met à jour et les retire lui-même, au tri du matin et en conversation (« suis ce dossier »). Une carte a un titre, l'état du sujet en quelques phrases, une couleur de sens (alerte, à surveiller, info, bonne nouvelle), une icône, des étapes cochées ou non, un avancement en pourcentage, et des liens vers une tâche, un document ou l'agenda. Les cartes épinglées passent d'abord, puis par sens ; 12 au plus.
+L'onglet **Tâches** est l'espace de travail :
 
-Réglages (Plus → Skills de Claude → Cartes) : interrupteur, ce que Claude doit suivre en cartes (texte libre) et le nombre de cartes au plus. La croix d'une carte la **masque** : Claude ne la recrée pas sur le même sujet. Format exact : `app/src/main/assets/skill/references/formats.md`.
+- **Dossiers suivis** : les cartes de suivi de Claude (projets en cours, démarches qui durent). Un dossier se déplie : état du sujet, étapes, **tâches du dossier**, **en attente** (un mail, un retour, une réponse, avec un jour de relance ; « Reçu » la retire), **documents** épinglés et liens. Menu : ajouter une tâche au dossier, clore le dossier. Claude les crée, les met à jour et les retire au tri et en conversation (« suis ce dossier ») ; la croix ou « Clore » le masque, Claude ne le recrée pas.
+- **Petites tâches** : les tâches sans dossier. **Glisser vers la droite** = faite, **vers la gauche** = reportée à demain ; toucher ouvre le menu (reporter à une date, ignorer, noter).
+- **Listes et notes** (Courses, carnets) : une touche coche ou décoche une ligne.
+- Filtre **Tout / Moi / 👫 Nous** quand le couple est branché.
+- Un seul bouton **+** : « Petite tâche » (avec une date : aucune, aujourd'hui, demain ou au choix) ou « Dossier à suivre » ; « Pour nous deux » le met dans le dossier commun. Ces ajouts partent dans `ajouts-moi.json` (ou `commun-moi-<appli>.json`) ; Claude peut reprendre un dossier créé ainsi et le compléter.
+
+Réglages (Plus → Skills de Claude → Cartes) : interrupteur, ce que Claude doit suivre (texte libre) et le nombre de dossiers au plus. Format exact : `app/src/main/assets/skill/references/formats.md`.
 
 ## Navigation et apparence
 
@@ -194,7 +200,13 @@ L'onglet Agenda est un planning tiré de Google Agenda, en **semaine**, **3 jour
 
 ## Aujourd'hui (page d'accueil)
 
-En haut, le résumé du jour (nombre de choses à faire, tâches, rendez-vous sous 7 jours, argent de poche), puis la météo et la couleur Tempo, les rappels des prochaines 48 heures et les cartes de suivi de Claude. Ensuite un seul fil, trié par importance et groupé en Aujourd'hui, Demain, Dans la semaine et Plus tard : tâches urgentes ou en retard, rendez-vous de l'agenda et échéances de Claude, nouveaux documents, argent de poche du mois (onglet Finance) et conseils de Claude (toucher pour lire). En bas : « Demander à Claude ».
+Seulement la journée, pour se vider au fil des heures : les **mails préparés par Claude** en tête tant qu'ils ne sont pas envoyés, le résumé du jour, la météo et la couleur Tempo, puis :
+
+- **Dossiers qui bougent** : un dossier nouveau, mis à jour par Claude ou dont une attente est à relancer. Toucher ouvre le dossier dans Tâches et l'alerte disparaît ; la croix la marque vue. Déplier le dossier dans Tâches compte aussi comme vu.
+- **Raccourci courses**, seulement s'il reste quelque chose à acheter.
+- **Aujourd'hui** : tâches du jour, en retard ou prioritaires (on les glisse comme dans Tâches), rendez-vous et échéances du jour, alertes bancaires, à anticiper.
+- **Conseil du jour** (la dernière réponse de Claude à une question, sinon son dernier conseil), puis les **actualités** des newsletters résumées par Claude au tri.
+- **Demain**, replié. En bas : « Demander à Claude ».
 
 ## Notifications et jours Tempo
 
@@ -205,12 +217,14 @@ Page **Plus → Notifications** (l'autorisation Android est demandée au premier
 - **Ce que fait Claude** (activé par défaut) : dès que Claude ajoute ou modifie quelque chose, une notification le dit, en une ligne par changement (six lignes affichées, puis « … et N autres ») :
   - ✅ nouvelle tâche ou tâche modifiée (titre, échéance, priorité) ;
   - 📅 rendez-vous ou échéance ajouté à l'agenda ;
-  - 🗂 nouvelle carte de suivi sur Aujourd'hui, ou carte mise à jour (listes et notes comprises ; cocher une ligne soi-même ne compte pas) ;
+  - 🗂 nouveau dossier suivi ou dossier mis à jour (listes et notes comprises ; cocher une ligne soi-même ne compte pas), ⏳ attente ajoutée, ⏰ attente à relancer ;
   - 📁 document rangé, 💡 conseil, ⚡ nouvel avis sur la consommation d'électricité ;
   - 💶 nouveau contrat ou nouvelle facture rangée (Finance → Factures) ;
   - 🏦 alerte bancaire (hausse, nouveau prélèvement, débit inattendu), 💼 bulletin de salaire analysé ;
   - 🗓 créneau placé ou déplacé dans le planning ;
   - 📂 documents archivés par thème (regroupés au-delà de trois), 📋 contrat suivi, ✉️ lettre de résiliation prête.
+
+  Deux niveaux : ce qui demande d'agir (échéance proche, tâche prioritaire, relance, alerte bancaire, lettre de résiliation) arrive en notification **visible**, une par chose jusqu'à trois ; le reste est regroupé dans une notification **discrète**, sans son. Toucher une notification ouvre le bon endroit : le dossier ou la tâche dans Tâches, le mail à valider, l'agenda, Finance…
 
   L'appli compare ce que Claude a écrit dans Drive avec la fois précédente : toutes les 15 minutes environ (même appli fermée, s'il y a du réseau), à chaque Actualiser et au résumé du matin. Une même chose n'est signalée qu'une fois ; la toute première vérification, après la mise à jour, ne notifie rien.
 - **À anticiper** : contrat à résilier, papier à renouveler, ordonnance, retour de colis, remboursement en retard ; une fois par élément, dans le quart d'heure où Claude l'ajoute.

@@ -35,7 +35,7 @@ class NouveautesTest {
         assertEquals(3, lignes.size)
         assertTrue(lignes.any { it.startsWith("✅ Tâche modifiée : Payer la cantine") })
         assertTrue(lignes.any { it == "✅ Nouvelle tâche : Appeler le garage" })
-        assertTrue(lignes.any { it == "🗂 Nouveau suivi : Dossier Exemplor" })
+        assertTrue(lignes.any { it == "🗂 Nouveau dossier suivi : Dossier Exemplor" })
     }
 
     @Test

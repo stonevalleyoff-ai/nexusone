@@ -83,14 +83,14 @@ import java.util.Locale
 // Cartes libres de Claude (page Aujourd'hui)
 // ---------------------------------------------------------------------------
 
-private val EMOJIS = mapOf(
+internal val EMOJIS = mapOf(
     "projet" to "🚀", "dossier" to "🗂️", "argent" to "💶", "sante" to "🩺", "maison" to "🏠", "voiture" to "🚗",
     "travail" to "💼", "famille" to "👨‍👩‍👧", "voyage" to "✈️", "administratif" to "📋", "info" to "💡",
     "liste" to "🛒", "note" to "📝",
 )
 
 @Composable
-private fun couleurSens(sens: String?): Color = when (sens) {
+internal fun couleurSens(sens: String?): Color = when (sens) {
     "alerte" -> Sens.urgent
     "surveiller" -> Sens.attention
     "bon" -> Sens.positif
@@ -115,7 +115,7 @@ fun CartesDeClaude(
 }
 
 @Composable
-private fun CarteDeClaude(
+internal fun CarteDeClaude(
     c: CarteClaude,
     masquer: (String) -> Unit,
     versTaches: () -> Unit,

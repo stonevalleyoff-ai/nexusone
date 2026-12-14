@@ -45,6 +45,12 @@ Types :
 
 ### Cartes, listes et notes (synthese-claude seulement)
 
+Une carte de suivi est un **dossier** de l'onglet Tâches. Les tâches du sujet y sont rattachées par leur champ `"dossier": "<id de la carte>"` ; `attentes` liste ce qu'on attend (avec `relance`, le jour où l'appli alerte si rien n'est arrivé).
+
+`actualites` (dans les synthèses des tris) : `[{"titre","resume","lien","source"}]`, 0 à 4 points marquants des newsletters, affichés en bas de la page Aujourd'hui.
+
+`ajouts-moi.json` (écrit par l'appli, lecture seule) : même format que `synthese-claude`, `"boite":"moi"`, avec les tâches (`mo-…`) et les dossiers (`mo-k-…`) créés à la main. Dans le dossier du couple, chaque appli écrit de même `commun-moi-<appli>.json` (ids `cm-mo-…`).
+
 Les anciens champs `rappels`, `notes` et `listes` ne se remplissent plus : un rappel va dans l'agenda (événement « 🔔 … » avec alerte, plus une échéance) ou devient une tâche ; notes et listes sont des cartes à lignes cochables.
 
 ```json
@@ -65,6 +71,9 @@ Les anciens champs `rappels`, `notes` et `listes` ne se remplissent plus : un ra
       "liens": [
         {"type": "tache", "id": "cl-20261205-090000"},
         {"type": "document", "id": "1AbC…", "titre": "Devis électricien"}
+      ],
+      "attentes": [
+        {"id": "cl-a-20261209-102500", "texte": "Devis du plombier", "depuis": "2026-12-05", "relance": "2026-12-12"}
       ],
       "epinglee": false,
       "expire_le": null,

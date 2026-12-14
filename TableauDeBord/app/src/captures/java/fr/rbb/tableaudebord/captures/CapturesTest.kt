@@ -66,8 +66,6 @@ class CapturesTest {
     @Test
     fun taches() = ecran("taches", "taches") { Exemples.Taches() }
 
-    @Test
-    fun agenda() = ecran("agenda", "agenda") { Exemples.Agenda() }
 
     @Test
     fun documents() = ecran("documents", "documents") { Exemples2.Documents() }
@@ -96,8 +94,6 @@ class CapturesTest {
     @Test
     fun financeAnnee() = finance("finance-annee", 1) { Exemples2.FinanceAnnee() }
 
-    @Test
-    fun financePrelevements() = finance("finance-prelevements", 2) { Exemples2.FinancePrelevements() }
 
     @Test
     fun financeEnergie() = finance("finance-energie", 4) { Exemples2.Energie() }

@@ -728,6 +728,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Endroit à ouvrir, demandé par une notification touchée (voir notif.Cible). */
+    val cibleDemandee = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Dossier, tâche ou liste à montrer dans l'onglet Tâches (« dossier:<id> »…). */
+    val focusTaches = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** Petite tâche ajoutée avec le « + » de l'onglet Tâches (dans un dossier si [dossier] est donné). */
+    fun ajouterTache(titre: String, echeance: String?, commun: Boolean, dossier: String? = null) {
+        if (titre.isBlank()) return
+        viewModelScope.launch {
+            depot.ajouterTache(titre, echeance, commun, dossier)
+            majWidget()
+            runCatching { faireSynchro() }
+        }
+    }
+
+    /** Dossier à suivre créé avec le « + » de l'onglet Tâches ; Claude pourra le compléter. */
+    fun ajouterDossier(titre: String, texte: String?, commun: Boolean) {
+        if (titre.isBlank()) return
+        viewModelScope.launch {
+            depot.ajouterDossier(titre, texte, commun)
+            runCatching { faireSynchro() }
+        }
+    }
+
+    // --- Dossiers qui bougent (page Aujourd'hui) -------------------------------------------------------------------
+    // Pour chaque dossier, la signature vue la dernière fois (id → signature). Absente au premier lancement : tous les
+    // dossiers présents sont alors pris comme déjà vus, pour ne pas tout annoncer d'un coup.
+    private val prefsVus = application.getSharedPreferences("tdb_dossiers_vus", android.content.Context.MODE_PRIVATE)
+    private val _vus = MutableStateFlow(lireVus())
+
+    private fun lireVus(): Map<String, String>? =
+        if (!prefsVus.getBoolean(CLE_VUS_INIT, false)) null
+        else prefsVus.all.filterKeys { it != CLE_VUS_INIT }.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+
+    private fun ecrireVus(m: Map<String, String>, cartes: List<fr.rbb.tableaudebord.model.Carte>) {
+        val ids = cartes.map { it.id }.toSet()
+        val garde = m.filterKeys { it.substringBefore("#") in ids }
+        prefsVus.edit().clear().putBoolean(CLE_VUS_INIT, true).apply { garde.forEach { (k, v) -> putString(k, v) } }.apply()
+        _vus.value = garde
+    }
+
+    val alertesDossiers: StateFlow<List<fr.rbb.tableaudebord.data.AlerteDossier>> =
+        combine(vue, _vus) { v, vus ->
+            val cartes = v.contenus.cartes
+            if (vus == null && cartes.isNotEmpty()) {
+                ecrireVus(cartes.associate { it.id to fr.rbb.tableaudebord.data.Organisation.signature(it) }, cartes)
+                emptyList()
+            } else fr.rbb.tableaudebord.data.Organisation.alertes(cartes, vus)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** L'alerte a été lue (touchée ou fermée) : elle ne revient que si le dossier change encore. */
+    fun alerteVue(a: fr.rbb.tableaudebord.data.AlerteDossier) {
+        ecrireVus((_vus.value.orEmpty()) + (a.cle to a.signature) + a.aussi, vue.value.contenus.cartes)
+    }
+
+    /** Un dossier ouvert dans l'onglet Tâches compte comme vu, relances comprises. */
+    fun dossierVu(id: String) {
+        val cartes = vue.value.contenus.cartes
+        val m = _vus.value.orEmpty().toMutableMap()
+        fr.rbb.tableaudebord.data.Organisation.alertes(cartes, m).filter { it.carte.id == id }.forEach { m[it.cle] = it.signature; m.putAll(it.aussi) }
+        if (m != _vus.value) ecrireVus(m, cartes)
+    }
+
+    /** Reporter une tâche à demain (balayage vers la gauche). */
+    fun reporterADemain(id: String) = marquer(id, "reporte", java.time.LocalDate.now().plusDays(1).toString(), null)
+
+    /** Le couple est-il branché (dossier commun trouvé) ? Sert au choix « pour nous deux ». */
+    val coupleActif: Boolean get() = app.commun.dossierActuel != null
+
     /** Rappel fait, note supprimée, élément coché, carte masquée : même retour qu'une tâche, puis réarmer les alarmes. */
     fun terminer(id: String, statut: String = "fait") {
         viewModelScope.launch {
@@ -1095,11 +1164,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val ACTUS_PERIMEES_MS = 30L * 60 * 1000
+        private const val CLE_VUS_INIT = "__init"
 
         fun nomBoite(b: String) = when (b) {
             "gmail" -> "Gmail"
             "laposte" -> "La Poste"
             Config.BOITE_CLAUDE -> "Claude"
+            fr.rbb.tableaudebord.data.Ajouts.BOITE -> "Ajoutée par toi"
             else -> if (fr.rbb.tableaudebord.data.Commun.estBoiteCommune(b)) "👫 Commun" else b
         }
     }

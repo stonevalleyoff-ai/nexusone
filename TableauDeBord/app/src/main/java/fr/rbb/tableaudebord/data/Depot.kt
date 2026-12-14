@@ -51,7 +51,7 @@ data class PassageClaude(val boite: String, val genereLe: OffsetDateTime?, val b
             (genereLe == null || genereLe.plusHours(Config.SYNTHESE_PERIMEE_HEURES).isBefore(OffsetDateTime.now()))
 
     /** Un tri du matin (Gmail, La Poste), par opposition aux tâches ajoutées en conversation. */
-    val estUnTri: Boolean get() = boite != Config.BOITE_CLAUDE
+    val estUnTri: Boolean get() = boite != Config.BOITE_CLAUDE && !Commun.estBoiteCommune(boite) && !Ajouts.estAjout(boite)
 }
 
 data class VueTableau(
@@ -64,6 +64,8 @@ data class VueTableau(
     val expediteurs: List<Pair<fr.rbb.tableaudebord.model.Expediteur, String>> = emptyList(),
     /** Rappels, notes, listes et cartes écrits par les skills de Claude. */
     val contenus: ContenusClaude = ContenusClaude(),
+    /** Points marquants des newsletters et sujets suivis, choisis par Claude. */
+    val actualites: List<fr.rbb.tableaudebord.model.ArticleClaude> = emptyList(),
 ) {
     val aTraiter: List<TacheVue> get() = taches.filterNot { it.terminee }
 }
@@ -95,9 +97,10 @@ class Depot(private val context: Context, private val dao: TdbDao, private val c
                 ?.let { e.boite to it }
         }
         val aujourdHui = LocalDate.now().toString()
-        val taches = lues.flatMap { (boite, s) ->
+        val taches = lues.sortedBy { (boite, _) -> Ajouts.estAjout(boite) }.flatMap { (boite, s) ->
             s.taches.map { t -> TacheVue(t, boite, parId[t.id]?.takeUnless { etatDepasse(t, it) }) }
         }
+            .distinctBy { it.tache.id }
             .sortedWith(
                 compareBy<TacheVue> { it.terminee }
                     .thenBy { it.echeanceEffective ?: "9999" }
@@ -118,7 +121,8 @@ class Depot(private val context: Context, private val dao: TdbDao, private val c
         }.sortedBy { it.boite }
         val expediteurs = lues.flatMap { (boite, s) -> s.expediteurs.map { it to boite } }
         val termines = etats.filter { it.statut == "fait" || it.statut == "ignore" }.map { it.id }.toSet()
-        return VueTableau(taches, echeances, documents, conseils, passages, expediteurs, Contenus.extraire(lues, termines))
+        val actualites = lues.flatMap { (_, s) -> s.actualites }.distinctBy { it.titre.trim().lowercase() }.take(6)
+        return VueTableau(taches, echeances, documents, conseils, passages, expediteurs, Contenus.extraire(lues, termines), actualites)
     }
 
     // ---------- Synchronisation avec Drive ----------
@@ -182,6 +186,7 @@ class Depot(private val context: Context, private val dao: TdbDao, private val c
         } catch (e: Exception) {
             if (e is ErreurApi && e.code == 404) commun.oublierTrouve() else if (erreur == null && e !is ErreurApi) erreur = e
         }
+        runCatching { publierAjouts(api) } // jamais bloquant pour la synchro
         runCatching { nettoyerDepots(api) } // jamais bloquant pour la synchro
         val envoyes = if (prefs.getBoolean(CLE_RETOURS_SALES, false)) {
             envoyerRetours(api)
@@ -244,6 +249,30 @@ class Depot(private val context: Context, private val dao: TdbDao, private val c
                 if (importes.isNotEmpty()) marquerSale()
             }
             commun.noterEtatsLus(p, cle)
+        }
+        // Ce que l'autre a ajouté lui-même (petites tâches, dossiers communs).
+        for (p in Commun.PROFILS - Config.PROFIL) {
+            val boite = Ajouts.boiteCommune(p)
+            val f = fichiers.firstOrNull { it.name == Ajouts.fichierCommun(p) } ?: continue
+            val cle = f.name + "#" + f.id + "#" + f.modifiedTime.orEmpty()
+            if (actuelles[boite]?.nomFichier == cle) continue
+            val json = api.telechargerTexte(f.id)
+            if (runCatching { JsonTdb.decodeFromString(Synthese.serializer(), json) }.isFailure) continue
+            dao.enregistrerSynthese(SyntheseEntite(boite, cle, json, System.currentTimeMillis()))
+            nouvelles += boite
+        }
+        // Mes ajouts communs.
+        if (prefs.getBoolean(CLE_AJOUTS_SALES + Ajouts.boiteCommune(), false)) {
+            prefs.edit().putBoolean(CLE_AJOUTS_SALES + Ajouts.boiteCommune(), false).apply()
+            try {
+                val json = dao.synthesesMaintenant().firstOrNull { it.boite == Ajouts.boiteCommune() }?.json
+                    ?: JsonTdb.encodeToString(Synthese.serializer(), Synthese(boite = Ajouts.boiteCommune()))
+                prefs.edit().putString(CLE_AJOUTS_ID + Ajouts.boiteCommune(),
+                    ecrireJsonAppli(api, dossier, Ajouts.fichierCommun(), prefs.getString(CLE_AJOUTS_ID + Ajouts.boiteCommune(), null), json)).apply()
+            } catch (e: Throwable) {
+                prefs.edit().putBoolean(CLE_AJOUTS_SALES + Ajouts.boiteCommune(), true).apply()
+                throw e
+            }
         }
         // Mes coches.
         if (commun.etatsSales) {
@@ -423,10 +452,54 @@ class Depot(private val context: Context, private val dao: TdbDao, private val c
         return cible
     }
 
+    // ---------- Ce que j'ajoute moi-même (bouton « + » de l'onglet Tâches) ----------
+
+    /** Ajoute une petite tâche ; renvoie son id. */
+    suspend fun ajouterTache(titre: String, echeance: String?, commun: Boolean, dossier: String? = null): String {
+        val id = Ajouts.id(commun, dossier = false)
+        modifierAjouts(commun) { s, iso -> Ajouts.ajouterTache(s, id, titre, echeance, dossier, iso) }
+        return id
+    }
+
+    /** Crée un dossier à suivre ; renvoie son id. */
+    suspend fun ajouterDossier(titre: String, texte: String?, commun: Boolean): String {
+        val id = Ajouts.id(commun, dossier = true)
+        modifierAjouts(commun) { s, iso -> Ajouts.ajouterDossier(s, id, titre, texte, iso) }
+        return id
+    }
+
+    private suspend fun modifierAjouts(commun: Boolean, faire: (Synthese, String) -> Synthese) {
+        val boite = if (commun) Ajouts.boiteCommune() else Ajouts.BOITE
+        val actuelle = dao.synthesesMaintenant().firstOrNull { it.boite == boite }
+            ?.let { runCatching { JsonTdb.decodeFromString(Synthese.serializer(), it.json) }.getOrNull() }
+            ?: Synthese(boite = boite)
+        val maintenant = System.currentTimeMillis()
+        val nouvelle = faire(Ajouts.nettoyer(actuelle, dao.etatsMaintenant().associateBy { it.id }, maintenant), iso(maintenant))
+        dao.enregistrerSynthese(SyntheseEntite(boite, "local", JsonTdb.encodeToString(Synthese.serializer(), nouvelle), maintenant))
+        prefs.edit().putBoolean(CLE_AJOUTS_SALES + boite, true).apply()
+    }
+
+    /** Publie « ajouts-moi.json » dans « Tableau de bord » quand j'ai ajouté quelque chose. */
+    private suspend fun publierAjouts(api: GoogleApi) {
+        val boite = Ajouts.BOITE
+        if (!prefs.getBoolean(CLE_AJOUTS_SALES + boite, false)) return
+        prefs.edit().putBoolean(CLE_AJOUTS_SALES + boite, false).apply()
+        try {
+            val json = dao.synthesesMaintenant().firstOrNull { it.boite == boite }?.json ?: return
+            prefs.edit().putString(CLE_AJOUTS_ID + boite,
+                ecrireJsonAppli(api, Config.DOSSIER_TABLEAU_DE_BORD, Ajouts.FICHIER, prefs.getString(CLE_AJOUTS_ID + boite, null), json)).apply()
+        } catch (e: Throwable) {
+            prefs.edit().putBoolean(CLE_AJOUTS_SALES + boite, true).apply()
+            throw e
+        }
+    }
+
     private fun iso(ms: Long): String =
         OffsetDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault()).toString()
 
     companion object {
+        private const val CLE_AJOUTS_SALES = "ajouts_sales_"
+        private const val CLE_AJOUTS_ID = "ajouts_id_"
         /**
          * Coche « fait » ou « ignoré » posée avant le mail qui a fait revenir la tâche : elle ne vaut plus.
          * (Claude garde le même id pour un même fil de mails.)
