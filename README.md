@@ -340,6 +340,34 @@ Ce qu'il faut savoir :
 - **Tu gardes la main** : `NEXUS_MODEL=qwen3:1.7b` impose un modèle partout, `--model` pour une commande, et la liste de la fenêtre propose « Automatique » ou un modèle précis.
 - **Sur une machine plus puissante**, si le gros modèle descend sous 45 s par réponse, il prend aussi le dialogue, sans réglage : il suffit de relancer `nexus modeles evaluer`.
 
+## Jeu d'essai : 300 questions sur le choix des outils
+
+Huit questions ne suffisent pas pour juger un modèle. `nexus/jeu_outils.json` en contient 300, en français, sur 18 thèmes (système, réseau, matériel, papiers, dépenses, agenda, courrier, maison…), avec pour chacune les outils acceptés. 69 n'appellent **aucun** outil : conversation, savoir général, rédaction, calculs avec ses propres chiffres, et des pièges qui contiennent un mot-clé (« À quoi sert un fichier PDF ? », « C'est quoi la RAM ? »).
+
+```bash
+nexus modeles essai              # l'aiguillage par mots-clés seul (instantané)
+nexus modeles essai qwen3.5:2b   # plus le modèle seul, et NEXUS tel qu'il répond (environ 35 min sur 4 cœurs)
+```
+
+Trois mesures : l'**aiguillage** seul (les mots-clés qui choisissent d'office), le **modèle** seul (tous les outils proposés), et **NEXUS** tel qu'il répond (l'aiguillage d'abord, le modèle seulement si l'aiguillage ne choisit rien). Le détail question par question est gardé à côté des mesures des modèles.
+
+Premières mesures (machine d'essai, 4 cœurs, 16 Go, sans carte graphique) :
+
+| | Bons choix | Quand il faut un outil | Quand il n'en faut aucun |
+| --- | --- | --- | --- |
+| Aiguillage seul | 74 % | 83 % | 45 % |
+| qwen3:1.7b seul | 59 % | 47 % | 100 % |
+| qwen3.5:2b seul | 78 % | 82 % | 64 % |
+| NEXUS avec qwen3:1.7b | 77 % | 87 % | 45 % |
+| NEXUS avec qwen3.5:2b | 75 % | 89 % | 30 % |
+
+Ce que ça montre :
+
+- **L'aiguillage se déclenche sur les mots, pas sur l'intention** : une question de culture générale qui contient « PDF », « RAM », « Wi-Fi » ou « mutuelle » déclenche une consultation inutile. Et « trouve mon CV » ou « où est le fichier budget.ods » partent vers la recherche dans le contenu (`rechercher_documents`) au lieu de la recherche par nom (`chercher_documents`) : 0 sur 10.
+- **qwen3:1.7b s'abstient trop** : il n'appelle aucun outil pour 103 des 231 questions qui en demandent un.
+- **qwen3.5:2b choisit bien seul**, sauf deux défauts : il confond les deux recherches de documents (17 des 29 questions sur les papiers partent vers la recherche par nom), et il consulte un outil pour un tiers des questions qui n'en demandent pas (calculs, traductions, définitions).
+- **Avec qwen3.5:2b, l'aiguillage aide** sur les papiers **et nuit** sur les questions sans outil et la recherche de fichiers : au total, NEXUS (75 %) fait moins bien que le modèle seul (78 %).
+
 ## NEXUS en serveur maison, avec le téléphone (0.14)
 
 NEXUS peut tourner sans écran sur le PC de la maison et se piloter depuis le téléphone. Le téléphone n'installe rien et ne garde rien : c'est une page web servie par ton PC. Questions, documents et mémoire restent chez toi.
