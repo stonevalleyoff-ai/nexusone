@@ -806,6 +806,26 @@ def cmd_modeles(args, settings: Settings) -> int:
     """Les modèles installés, ce que NEXUS en sait, et lequel il choisit pour quoi."""
     client = settings.open_client(timeout=1800)
     chooser = settings.open_chooser(client)
+    if args.action == 'essai':
+        # Le jeu d'essai complet (300 questions) : l'aiguillage seul, ou l'aiguillage + un modèle.
+        from .evaluation import load_set, report, run_set
+        questions = load_set()
+        if args.valeur:
+            print(f"Jeu d'essai : {len(questions)} questions sur {args.valeur} (environ 10 s par question pour un petit modèle).")
+            run = run_set(questions, client, args.valeur, Toolbox().schemas(), progress=_progress)
+            _progress_end()
+            client.unload(args.valeur)
+        else:
+            run = run_set(questions)
+        out = settings.measures_path.with_name('essai-' + (args.valeur or 'aiguillage').replace(':', '-').replace('/', '-') + '.json') \
+            if settings.measures_path else None
+        if out:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(run, ensure_ascii=False, indent=1), encoding='utf-8')
+        print(report(run))
+        if out:
+            print(f'\nDétail question par question : {out}')
+        return 0
     if args.action == 'evaluer':
         from .evaluation import evaluate
         candidates = chooser.candidates()
@@ -1231,8 +1251,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('texte', nargs='?', help='ex. "Dentiste demain à 14h", "acheter du pain"')
     p.add_argument('--jours', type=int, default=14, help='nombre de jours affichés (défaut 14)')
     p = sub.add_parser('modeles', help='modèles locaux : ceux que NEXUS choisit, et pourquoi (liste, evaluer)')
-    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'evaluer'])
-    p.add_argument('valeur', nargs='?', help='modèle à mesurer (défaut : tous)')
+    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'evaluer', 'essai'])
+    p.add_argument('valeur', nargs='?', help='modèle à mesurer (evaluer : défaut tous ; essai : défaut l\'aiguillage seul)')
     p = sub.add_parser('serveur', help='serveur maison et appli téléphone (lancer, appairer, appareils, revoquer)')
     p.add_argument('action', nargs='?', default='lancer', choices=['lancer', 'appairer', 'appareils', 'revoquer'])
     p.add_argument('valeur', nargs='?', help='numéro de l\'appareil à révoquer')

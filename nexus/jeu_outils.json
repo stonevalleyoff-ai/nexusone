@@ -1,0 +1,2006 @@
+[
+ {
+  "question": "Quelle version de Linux j'ai ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "C'est quoi mon processeur ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Combien de RAM a ce PC ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Le Secure Boot est activé ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Mon ordi démarre en UEFI ou en BIOS ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Il reste combien de batterie ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Donne-moi les caractéristiques de la machine",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Je suis sur la clé Live ou sur le disque ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Quelle version du noyau tourne ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "c koi comme ordi que j'ai",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Depuis combien de temps le PC est allumé ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "La batterie est-elle en bon état ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Ma machine a combien de cœurs ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "C'est un portable ou un fixe, cet ordinateur ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Donne la config complète du PC",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Quel modèle de processeur et quelle fréquence ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Mon PC est en 64 bits ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Est-ce que je suis en session Live ?",
+  "outils": [
+   "infos_systeme"
+  ],
+  "theme": "systeme"
+ },
+ {
+  "question": "Mon PC rame, qu'est-ce qui consomme ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Quels programmes prennent le plus de mémoire ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Pourquoi le ventilateur tourne à fond ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Qu'est-ce qui utilise le processeur en ce moment ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "L'ordi est super lent depuis ce matin",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Quelle appli bouffe toute la RAM ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Firefox prend combien de mémoire ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Le PC chauffe beaucoup, il fait quoi ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Tout est figé depuis tout à l'heure, qui pompe les ressources ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Liste les processus les plus gourmands",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "pourkoi sa lag autant",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Qu'est-ce qui tourne en arrière-plan ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "La mémoire est presque pleine, c'est quoi ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Un programme tourne pour rien ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Le processeur est à 100 %, pourquoi ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Ça ralentit quand j'ouvre le navigateur, qui prend tout ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Quels logiciels sont ouverts et lourds ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Y a-t-il un processus qui s'emballe ?",
+  "outils": [
+   "processus_gourmands"
+  ],
+  "theme": "processus"
+ },
+ {
+  "question": "Est-ce que je suis connecté à Internet ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Quelle est mon adresse IP ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Quel réseau Wi-Fi j'utilise ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Quels réseaux Wi-Fi sont disponibles ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Le câble Ethernet est-il branché ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Quel DNS j'utilise ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Internet est très lent, la connexion va bien ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Je capte le Wi-Fi de la box ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Ma connexion a coupé, elle est revenue ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Quelle est la passerelle du réseau ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Le Wi-Fi est bloqué par l'interrupteur ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Je suis en Wi-Fi ou en filaire ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Mon Wi-Fi ne marche pas, pourquoi ?",
+  "outils": [
+   "etat_reseau",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "reseau-panne"
+ },
+ {
+  "question": "Pas de Wi-Fi depuis que j'ai démarré sur la clé",
+  "outils": [
+   "etat_reseau",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "reseau-panne"
+ },
+ {
+  "question": "Le réseau n'est pas détecté",
+  "outils": [
+   "etat_reseau",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "reseau-panne"
+ },
+ {
+  "question": "Aucun réseau Wi-Fi n'apparaît",
+  "outils": [
+   "etat_reseau",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "reseau-panne"
+ },
+ {
+  "question": "wifi marche pa",
+  "outils": [
+   "etat_reseau",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "reseau-panne"
+ },
+ {
+  "question": "La carte Wi-Fi n'est pas reconnue",
+  "outils": [
+   "etat_reseau",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "reseau-panne"
+ },
+ {
+  "question": "Quelle carte graphique j'ai ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Quel pilote utilise ma carte réseau ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Mon imprimante USB est détectée ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Liste le matériel branché",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Ma webcam est reconnue ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Quelle carte son est installée ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Le Bluetooth est présent sur ce PC ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Quel pilote graphique est utilisé, nvidia ou nouveau ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Quels périphériques USB sont branchés ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Mon micro est détecté ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "L'écran externe est reconnu ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Quel disque SSD ou NVMe est dans la machine ?",
+  "outils": [
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Je n'ai pas de son, pourquoi ?",
+  "outils": [
+   "erreurs_recentes",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "materiel-panne"
+ },
+ {
+  "question": "Le casque ne marche pas",
+  "outils": [
+   "erreurs_recentes",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "materiel-panne"
+ },
+ {
+  "question": "Le Bluetooth ne fonctionne pas",
+  "outils": [
+   "erreurs_recentes",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "materiel-panne"
+ },
+ {
+  "question": "La webcam ne s'allume pas",
+  "outils": [
+   "erreurs_recentes",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "materiel-panne"
+ },
+ {
+  "question": "Mon écran reste noir sur la deuxième sortie",
+  "outils": [
+   "erreurs_recentes",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "materiel-panne"
+ },
+ {
+  "question": "Les haut-parleurs ne sortent aucun son",
+  "outils": [
+   "erreurs_recentes",
+   "firmwares_manquants",
+   "materiel"
+  ],
+  "theme": "materiel-panne"
+ },
+ {
+  "question": "Y a-t-il eu des erreurs récemment ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Le PC a planté tout à l'heure, que s'est-il passé ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Montre-moi le journal des erreurs",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Une appli s'est fermée toute seule, pourquoi ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Il y a des bugs dans le système ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Pourquoi l'ordinateur a redémarré tout seul ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Le navigateur a crashé, tu vois quelque chose ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Des messages d'erreur dans les dernières heures ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Est-ce que le système a des problèmes ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Qu'est-ce qui a beugué cette nuit ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "La mise en veille a échoué, tu peux regarder ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Des erreurs de disque ?",
+  "outils": [
+   "erreurs_recentes"
+  ],
+  "theme": "erreurs"
+ },
+ {
+  "question": "Manque-t-il des firmwares ?",
+  "outils": [
+   "firmwares_manquants"
+  ],
+  "theme": "firmwares"
+ },
+ {
+  "question": "Il y a des micrologiciels absents ?",
+  "outils": [
+   "firmwares_manquants"
+  ],
+  "theme": "firmwares"
+ },
+ {
+  "question": "Le noyau a signalé un firmware manquant ?",
+  "outils": [
+   "firmwares_manquants"
+  ],
+  "theme": "firmwares"
+ },
+ {
+  "question": "Quels firmwares n'ont pas été trouvés au démarrage ?",
+  "outils": [
+   "firmwares_manquants"
+  ],
+  "theme": "firmwares"
+ },
+ {
+  "question": "Faut-il installer un firmware pour ma carte ?",
+  "outils": [
+   "firmwares_manquants"
+  ],
+  "theme": "firmwares"
+ },
+ {
+  "question": "Y a-t-il des pilotes non chargés faute de firmware ?",
+  "outils": [
+   "firmwares_manquants"
+  ],
+  "theme": "firmwares"
+ },
+ {
+  "question": "Il reste combien de place sur le disque ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Mon disque est plein ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Ma clé USB est-elle branchée ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Combien d'espace libre sur /home ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Liste les disques et les partitions",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Je peux encore installer un jeu de 50 Go ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "C'est quoi qui prend de la place sur le disque dur ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Mon disque externe est monté ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Le SSD est rempli à combien ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Il me reste de la place pour des photos ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Combien de disques dans la machine ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "La partition système est presque pleine ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "y a encore de la place",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Quel est l'espace total du stockage ?",
+  "outils": [
+   "stockage"
+  ],
+  "theme": "stockage"
+ },
+ {
+  "question": "Trouve mon CV",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Où est le fichier budget.ods ?",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Cherche les fichiers qui s'appellent facture",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "J'ai un document qui s'appelle « compte rendu réunion », tu le trouves ?",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Où j'ai mis le PDF du permis ?",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Liste mes documents nommés devis",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Retrouve le fichier rapport-stage",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Il y a un fichier qui contient « bail » dans son nom ?",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Trouve le tableur des dépenses",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Montre-moi les fichiers dont le nom contient impots",
+  "outils": [
+   "chercher_documents"
+  ],
+  "theme": "trouver-fichier"
+ },
+ {
+  "question": "Résume mon rapport de stage",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Lis-moi le document notes-reunion.txt",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Que dit le fichier lettre-proprietaire ?",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "De quoi parle mon CV ?",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Relis le compte rendu de la réunion de lundi",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Résume le PDF du contrat de location",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Ouvre et lis le fichier recette-crepes",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Qu'est-ce qu'il y a dans le fichier todo.txt ?",
+  "outils": [
+   "chercher_documents",
+   "lire_document"
+  ],
+  "theme": "lire-fichier"
+ },
+ {
+  "question": "Quand se termine mon contrat d'assurance auto ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel est mon numéro de contrat EDF ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel était mon revenu fiscal de référence l'an dernier ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Combien je paie de loyer ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quelle est la franchise de mon assurance habitation ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Ma mutuelle rembourse les lunettes ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quand expire ma carte d'identité ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Le contrôle technique de la voiture est valable jusqu'à quand ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel est le préavis pour résilier ma box ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Mon bail court jusqu'à quand ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel médicament le médecin m'a prescrit en octobre ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quelle est la date de garantie du lave-linge ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Combien d'heures supplémentaires sur mon dernier bulletin de salaire ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel est le nom de mon syndic ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Qui est mon assureur pour la maison ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Le devis du plombier était de combien ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Mon prêt immobilier se termine quand ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quelle puissance a mon compteur électrique ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Est-ce que j'ai reçu l'attestation de la CAF ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel est mon numéro de sécurité sociale sur l'attestation ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quand ai-je fait mon dernier vaccin ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "La garantie de l'ordinateur couvre la casse ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Mon propriétaire m'a écrit quoi pour la caution ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel est mon taux de prélèvement à la source ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Combien de jours rouges Tempo reste-t-il d'après mon contrat ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quel est le numéro de ma carte grise ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Qu'est-ce que dit mon contrat de travail sur les congés ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Quelle est l'adresse de mon employeur sur la fiche de paie ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Mon assurance couvre les dégâts des eaux ?",
+  "outils": [
+   "rechercher_documents"
+  ],
+  "theme": "papiers"
+ },
+ {
+  "question": "Combien j'ai payé d'électricité cette année ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien j'ai dépensé en factures l'an dernier ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Total de mes dépenses de santé en 2025",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien me coûte Internet par an ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Quel est mon budget logement ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien j'ai dépensé pour la voiture cette année ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Additionne mes factures d'eau",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien j'ai payé d'impôts en 2025 ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Mes dépenses d'énergie depuis janvier ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien coûte mon forfait mobile sur l'année ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Total des factures du garage",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien j'ai réglé à EDF l'année passée ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Fais le total de mes dépenses par catégorie",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien me coûte le chauffage ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Mes achats d'électroménager cette année, ça fait combien ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Combien j'ai dépensé chez le médecin ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Quel est le total de mes factures de téléphone ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Dépenses de travaux cette année ?",
+  "outils": [
+   "depenses"
+  ],
+  "theme": "depenses"
+ },
+ {
+  "question": "Qu'est-ce que j'ai de prévu demain ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Mon agenda de la semaine",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "J'ai des rendez-vous aujourd'hui ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Qu'est-ce qu'il y a sur ma liste de choses à faire ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Quels sont mes rappels ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Mon emploi du temps de la semaine prochaine ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "J'ai quelque chose de prévu samedi ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Montre-moi le calendrier du mois",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Quel est mon programme de la journée ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Qu'est-ce que je dois faire cette semaine ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Il me reste quoi à faire ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Mon planning de demain ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Est-ce que je suis libre jeudi après-midi ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Quelles sont mes tâches en retard ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "J'ai pensé à quoi pour ce week-end ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "ya quoi demain",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Rappelle-moi ce que j'ai à faire aujourd'hui",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Quand est ma prochaine réunion ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "Qu'est-ce qui est prévu ce mois-ci ?",
+  "outils": [
+   "agenda"
+  ],
+  "theme": "agenda"
+ },
+ {
+  "question": "J'ai reçu des mails importants ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Quoi de neuf dans ma boîte mail ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Est-ce que la banque m'a écrit ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Résume mes derniers courriels",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "J'ai un mail de l'école ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Des messages urgents dans Gmail ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Qui m'a écrit cette semaine ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Il y a une réponse du plombier dans mes mails ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Montre les mails importants d'hier",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Un colis annoncé par mail ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "J'ai reçu la facture par e-mail ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "La mairie m'a répondu par courriel ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Mes nouveaux mails",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Y a-t-il un mail de mon employeur ?",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Lis-moi les e-mails de ce matin",
+  "outils": [
+   "courrier"
+  ],
+  "theme": "courrier"
+ },
+ {
+  "question": "Il fait combien dans le salon ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Les lumières sont allumées ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Le chauffage est en marche ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Quelles fenêtres sont ouvertes ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Les volets sont fermés ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Une prise est restée allumée ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Quelle température dans la chambre ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Il y a des capteurs avec des piles faibles ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "La clim tourne ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Est-ce que j'ai laissé une lampe allumée dans la cuisine ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "État de la maison",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Le thermostat est réglé à combien ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Les radiateurs sont allumés ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Quel appareil consomme dans la maison ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Home Assistant marche ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "La porte du garage est ouverte ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "il fait froid dans la salle de bain ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Quelles lumières sont encore allumées ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Le volet du séjour est ouvert ?",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "Résumé de la domotique",
+  "outils": [
+   "maison"
+  ],
+  "theme": "maison"
+ },
+ {
+  "question": "quand est mon prochain rdv chez le dentiste d'après le courrier ?",
+  "outils": [
+   "agenda",
+   "courrier",
+   "rechercher_documents"
+  ],
+  "theme": "ambigu"
+ },
+ {
+  "question": "J'ai un rdv chez le médecin bientôt ?",
+  "outils": [
+   "agenda",
+   "courrier",
+   "rechercher_documents"
+  ],
+  "theme": "ambigu"
+ },
+ {
+  "question": "La banque m'a envoyé quoi comme nouveau contrat ?",
+  "outils": [
+   "agenda",
+   "courrier",
+   "rechercher_documents"
+  ],
+  "theme": "ambigu"
+ },
+ {
+  "question": "Quand dois-je payer la taxe foncière ?",
+  "outils": [
+   "agenda",
+   "courrier",
+   "rechercher_documents"
+  ],
+  "theme": "ambigu"
+ },
+ {
+  "question": "Ce PC a une carte graphique dédiée ?",
+  "outils": [
+   "infos_systeme",
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "Combien de ports USB et de quel type ?",
+  "outils": [
+   "infos_systeme",
+   "materiel"
+  ],
+  "theme": "materiel"
+ },
+ {
+  "question": "La box répond ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Je suis connecté au réseau de la maison ?",
+  "outils": [
+   "etat_reseau"
+  ],
+  "theme": "reseau"
+ },
+ {
+  "question": "Bonjour, ça va ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Merci beaucoup !",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Écris un petit poème sur la mer.",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Traduis « bonne nuit » en anglais.",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Raconte-moi une blague",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qui a écrit Les Misérables ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Combien font 17 fois 23 ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Quelle est la capitale du Canada ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Donne-moi une recette de crêpes",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment faire un nœud de cravate ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Explique la photosynthèse simplement",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Tu t'appelles comment ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce que tu sais faire ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Bonne nuit NEXUS",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Donne-moi une idée de cadeau pour ma mère",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment on dit « merci » en espagnol ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Écris un message d'anniversaire pour mon frère",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Quel jour sommes-nous en général le 14 juillet ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Conjugue le verbe aller au futur",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Explique la différence entre un virus et une bactérie",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "À quoi sert un fichier PDF ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "C'est quoi la RAM ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Quelle est la différence entre un SSD et un disque dur ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Explique ce qu'est une adresse IP",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "C'est quoi le Wi-Fi 6 ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "À quoi sert un pilote de périphérique ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce qu'un firmware ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "C'est quoi le Secure Boot ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment fonctionne une box Internet ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce que le DNS, en deux phrases ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Explique ce qu'est un processeur",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "C'est quoi un bulletin de salaire ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce qu'un bail de location ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment fonctionne l'option Tempo d'EDF ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "C'est quoi le revenu fiscal de référence ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "À quoi sert une mutuelle ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce qu'une franchise d'assurance ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment résilier un abonnement en général ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "C'est quoi un contrôle technique ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Que veut dire « préavis » ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce que la domotique ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment marche un thermostat ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce que Home Assistant ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment bien organiser son agenda ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Donne-moi des conseils pour écrire un mail professionnel",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment trier ses mails efficacement ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Écris une lettre de résiliation type pour une box Internet",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Rédige un modèle de lettre de réclamation à un propriétaire",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Traduis « facture » en anglais",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Écris un petit poème sur mon ordinateur",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Raconte une blague sur les imprimantes",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment réduire sa consommation d'électricité ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Quels sont les avantages d'un SSD ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Pourquoi les ordinateurs chauffent ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment protéger son Wi-Fi ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Qu'est-ce qu'un document PDF/A ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Quelle est la différence entre RAM et stockage ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Combien de Go fait un film en HD en général ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment fonctionne un compteur Linky ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "J'ai 8 Go de RAM et le système en prend 2,5 Go, combien il me reste ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Si mon disque fait 500 Go et que j'en utilise 320 Go, quel pourcentage est utilisé ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Un radiateur de 1500 W allumé 6 heures, ça fait combien de kWh ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Mon loyer est de 650 € et mes charges 80 €, ça fait combien par an ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Calcule 15 % de 2400 €",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Convertis 3 To en Go",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Combien de temps pour télécharger 4 Go à 20 Mo/s ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Comment ça va aujourd'hui ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Tu peux m'aider à choisir un prénom de chat ?",
+  "outils": [],
+  "theme": "aucun"
+ },
+ {
+  "question": "Écris trois phrases pour souhaiter une bonne année",
+  "outils": [],
+  "theme": "aucun"
+ }
+]
