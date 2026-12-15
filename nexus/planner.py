@@ -514,7 +514,8 @@ class Runner:
         if task['type'] == 'courrier':
             if self.mailbox is None or not self.mailbox.accounts():
                 return 'aucune boîte mail renseignée'
-            on_message = self.autonomy.handle_mail if self.autonomy is not None else None
+            # L'heure de la tâche, pas l'horloge : une relance (« lancer maintenant ») ou un essai daté reste cohérent.
+            on_message = (lambda message: self.autonomy.handle_mail(message, now)) if self.autonomy is not None else None
             counts = self.mailbox.collect(now, on_message)
             for problem in self.mailbox.errors:
                 self.planner.notify('warning', 'Courrier : relève impossible', problem, task['id'],
