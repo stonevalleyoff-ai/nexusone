@@ -36,14 +36,16 @@ class JeuOutilsTest(unittest.TestCase):
 
         jeu = [{'question': 'Il reste combien de place sur le disque ?', 'outils': ['stockage'], 'theme': 'stockage'},
                {'question': "J'ai pensé à quoi pour ce week-end ?", 'outils': ['agenda'], 'theme': 'agenda'},
+               {'question': 'Bonjour, ça va ?', 'outils': [], 'theme': 'aucun'},
                {'question': 'Raconte-moi une blague', 'outils': [], 'theme': 'aucun'}]
         run = evaluation.run_set(jeu, Faux(), 'faux', [])
         s = evaluation.summary(run)
         # Disque : l'aiguillage choisit stockage ; week-end : pas de mot-clé, le modèle choisit agenda ;
-        # blague : l'aiguillage ne fait rien, le (faux) modèle consulte à tort l'agenda.
-        self.assertEqual([r['nexus'] for r in run['lignes']], [['stockage'], ['agenda'], ['agenda']])
-        self.assertAlmostEqual(s['nexus']['bons'], 2 / 3, places=3)
-        self.assertEqual(s['nexus']['sans_outil'], 0.0)
+        # bonjour : l'aiguillage ne fait rien, le (faux) modèle consulte à tort l'agenda ;
+        # blague : « aucun outil » est une décision ferme, le modèle n'en a même pas le choix.
+        self.assertEqual([r['nexus'] for r in run['lignes']], [['stockage'], ['agenda'], ['agenda'], []])
+        self.assertAlmostEqual(s['nexus']['bons'], 3 / 4, places=3)
+        self.assertEqual(s['nexus']['sans_outil'], 0.5)
         self.assertIn('Erreurs (1)', evaluation.report(run))
 
 

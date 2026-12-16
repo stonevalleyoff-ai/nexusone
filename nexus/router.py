@@ -95,7 +95,57 @@ DOC_INTENT = _words(r'resume\w*', r'lis', r'lire', r'relis', r'que dit', r'conte
 HARDWARE_PROBLEM = _words(r'wifi', r'wi fi', r'son', r'audio', r'bluetooth', r'webcam', r'reseau')
 
 
-OWN_FIGURES = re.compile(r'\b\d+(?:[.,]\d+)?\s*(?:go|gb|mo|mb|ko|to|kwh|kva|watts?|w|%|°c|degres)\b')
+# Savoir général, rédaction, calcul : rien à consulter, même si la question contient un mot-clé
+# (« À quoi sert un fichier PDF ? », « C'est quoi la RAM ? »). Mesuré sur le jeu d'essai : sans
+# cette garde, l'aiguillage consultait un outil pour plus de la moitié de ces questions.
+KNOWLEDGE = re.compile(
+    r"^\s*(c est quoi (?!qui)|qu est ce (?:que (?!je |j )|qu un |qu une )|a quoi (sert|servent)|explique\w*|comment (fonctionne|marche|on |faire|bien|proteger|"
+    r"reduire|resilier|trier|organiser|choisir)|quelle est la difference|quels sont les avantages|pourquoi les |"
+    r"que veut dire|qui a (ecrit|invente|fonde)|donne moi (une recette|des conseils|une idee))")
+WRITING = re.compile(r"^\s*(ecris|redige\w*|raconte\w*|traduis|calcule\w*|convertis|conjugue|combien font)\b")
+GENERAL_HINT = _words(r'en general', r'en deux phrases', r'simplement', r'en quelques mots')
+# Ce qui ramène la question à la machine ou aux affaires de la personne.
+MINE = _words(r'mon', r'ma', r'mes', r'j ai', r'je', r'ce pc', r'cet ordi\w*', r'cette machine', r'chez moi', r'ici')
+# « Trouve mon CV », « où est le fichier budget.ods » : une recherche par NOM, pas dans le contenu.
+FIND_VERB = _words(r'trouve\w*', r'retrouve\w*', r'cherche\w*', r'ou est', r'ou sont', r'ou j ai mis', r'liste\w*', r'montre moi')
+FILE_WORD = _words(r'fichiers?', r'documents?', r'pdf', r'cv', r'tableurs?', r'dossiers?')
+NAME_CUE = re.compile(r"\b(s appellen?t?|nommes?|dont le nom|dans son nom|nom contient)\b")
+FILE_NAME = re.compile(r"[\w-]+\.(?:txt|md|pdf|odt|ods|odp|docx?|xlsx?|csv|rtf)\b", re.IGNORECASE)
+NAME_STOP = {'trouve', 'retrouve', 'cherche', 'les', 'mon', 'mes', 'ton', 'fichier', 'fichiers', 'document', 'documents',
+             'qui', 'appelle', 'appellent', 'nommes', 'nomme', 'dont', 'nom', 'contient', 'dans', 'son', 'est', 'mis',
+             'liste', 'montre', 'moi', 'des', 'une', 'pour', 'tu', 'le', 'la', 'ou', 'du', 'de', 'il', 'y', 'a', 'un'}
+
+
+def find_by_name(question: str) -> str | None:
+    """Le mot à chercher dans les noms de fichiers si la question demande un fichier par son nom, sinon None."""
+    text = normalize(question)
+    if not (FILE_NAME.search(question) or (FILE_WORD.search(text) and NAME_CUE.search(text))
+            or (FIND_VERB.search(text) and (FILE_WORD.search(text) or NAME_CUE.search(text)))):
+        return None
+    name = FILE_NAME.search(question)
+    if name:
+        return name.group(0).lower()
+    quoted = re.search(r'[«"“]\s*([^»"”]+?)\s*[»"”]', question)
+    words = re.findall(r"[\w-]{2,}", (quoted.group(1) if quoted else question).lower())
+    useful = [w for w in words if normalize(w) not in NAME_STOP and normalize(w) not in STOPWORDS_NAME]
+    if quoted and useful:
+        return useful[0]
+    return useful[-1] if useful else ''
+
+
+STOPWORDS_NAME = {'pdf', 'tableur', 'dossier', 'que', 'quoi', 'mets', 'mettre', 'retrouver', 'trouver', 'chercher'}
+
+
+def general_knowledge(question: str) -> bool:
+    """Savoir général, rédaction ou calcul, sans rapport avec la machine ni les papiers de la personne."""
+    text = normalize(question)
+    if WRITING.search(text):
+        return not FILE_WORD.search(text)
+    return bool(KNOWLEDGE.search(text) or GENERAL_HINT.search(text)) and not MINE.search(text)
+
+
+OWN_FIGURES = re.compile(r'\b\d+(?:[.,]\d+)?\s*(?:go|gb|mo|mb|ko|to|kwh|kva|watts?|w|%|°c|degres|€|euros?|heures?|h)(?!\w)')
+CALCULATION = _words(r'combien', r'calcule\w*', r'pourcentage', r'ca fait', r'total')
 MEASURING_TOOLS = {'processus_gourmands', 'infos_systeme', 'stockage', 'materiel'}
 
 
@@ -116,9 +166,26 @@ def expense_filters(text: str) -> dict:
     return filters
 
 
+def needs_no_tool(question: str) -> bool:
+    """Savoir général, rédaction, ou calcul sur ses propres chiffres (« 650 € de loyer et 80 € de
+    charges, ça fait combien par an ? ») : rien à consulter.
+
+    Décision ferme : l'assistant ne propose alors aucun outil au modèle, qui sinon en appelle
+    souvent un pour rien (mesuré sur le jeu d'essai)."""
+    if find_by_name(question) is not None:
+        return False
+    text = normalize(question)
+    return general_knowledge(question) or (len(OWN_FIGURES.findall(text)) >= 2 and bool(CALCULATION.search(text)))
+
+
 def plan(question: str) -> list[tuple[str, dict]]:
     """Outils à consulter d'office, dans l'ordre, sans doublon (au plus MAX_PLANNED)."""
     text = normalize(question)
+    word = find_by_name(question)
+    if word is not None:
+        return [('chercher_documents', {'mot': word})]
+    if needs_no_tool(question):
+        return []
     planned: list[tuple[str, dict]] = []
     if EXPENSE_INTENT.search(text):
         planned.append(('depenses', expense_filters(text)))

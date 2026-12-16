@@ -112,7 +112,7 @@ def run_set(questions: list[dict[str, Any]], client: Any = None, model: str | No
             progress: Callable[[str], None] = lambda text: None,
             cancelled: Callable[[], bool] = lambda: False) -> dict[str, Any]:
     """Passe le jeu d'essai ; sans modèle, seul l'aiguillage est mesuré."""
-    from .router import plan
+    from .router import needs_no_tool, plan
     info = None
     if client is not None and model:
         info = client.show(model)
@@ -129,7 +129,8 @@ def run_set(questions: list[dict[str, Any]], client: Any = None, model: str | No
         if info is not None:
             progress(f'{model} : question {number}/{len(questions)}')
             row['modele'] = ask_model(client, info, q['question'], schemas if info.tools else None, cancelled)
-            row['nexus'] = routed or row['modele']
+            # Comme l'assistant : sans outil décidé d'office, le modèle choisit ; « aucun outil » est ferme.
+            row['nexus'] = [] if needs_no_tool(q['question']) else (routed or row['modele'])
         rows.append(row)
     return {'modele': model, 'questions': len(rows), 'secondes': round(time.monotonic() - started, 1), 'lignes': rows}
 

@@ -351,7 +351,7 @@ nexus modeles essai qwen3.5:2b   # plus le modèle seul, et NEXUS tel qu'il rép
 
 Trois mesures : l'**aiguillage** seul (les mots-clés qui choisissent d'office), le **modèle** seul (tous les outils proposés), et **NEXUS** tel qu'il répond (l'aiguillage d'abord, le modèle seulement si l'aiguillage ne choisit rien). Le détail question par question est gardé à côté des mesures des modèles.
 
-Premières mesures (machine d'essai, 4 cœurs, 16 Go, sans carte graphique) :
+Premières mesures, avant correction de l'aiguillage (machine d'essai, 4 cœurs, 16 Go, sans carte graphique) :
 
 | | Bons choix | Quand il faut un outil | Quand il n'en faut aucun |
 | --- | --- | --- | --- |
@@ -367,6 +367,21 @@ Ce que ça montre :
 - **qwen3:1.7b s'abstient trop** : il n'appelle aucun outil pour 103 des 231 questions qui en demandent un.
 - **qwen3.5:2b choisit bien seul**, sauf deux défauts : il confond les deux recherches de documents (17 des 29 questions sur les papiers partent vers la recherche par nom), et il consulte un outil pour un tiers des questions qui n'en demandent pas (calculs, traductions, définitions).
 - **Avec qwen3.5:2b, l'aiguillage aide** sur les papiers **et nuit** sur les questions sans outil et la recherche de fichiers : au total, NEXUS (75 %) fait moins bien que le modèle seul (78 %).
+
+### Après correction de l'aiguillage
+
+Deux règles, sans aucun entraînement :
+
+- **Savoir général, rédaction, calcul sur ses propres chiffres** (« c'est quoi », « à quoi sert », « explique », « traduis », « calcule »…, sans « mon », « ma », « ce PC ») : **aucun outil**. La décision est ferme : l'assistant ne propose alors même pas les outils au modèle (`needs_no_tool`).
+- **« Trouve », « où est », « le fichier qui s'appelle… », un nom de fichier** : recherche **par nom** (`chercher_documents`), avec le nom ou le mot utile comme critère.
+
+| | Bons choix | Quand il faut un outil | Quand il n'en faut aucun |
+| --- | --- | --- | --- |
+| Aiguillage seul | 91 % | 88 % | 100 % |
+| NEXUS avec qwen3:1.7b | 93 % | 91 % | 100 % |
+| NEXUS avec qwen3.5:2b | **95 %** | 94 % | 100 % |
+
+Les erreurs restantes sont des trous de couverture de l'aiguillage : informations système demandées avec d'autres mots, erreurs récentes, certaines tournures pour l'agenda. **Prudence** : ces règles ont été écrites en regardant le jeu d'essai, donc ces chiffres sont sans doute optimistes ; un contrôle sur 20 questions nouvelles, hors du jeu, n'a rien montré d'anormal. Pour un affinage (LoRA), les cibles seraient la confusion entre les deux recherches de documents chez qwen3.5:2b et les outils appelés pour rien, avec un second jeu, jamais vu, pour juger.
 
 ## NEXUS en serveur maison, avec le téléphone (0.14)
 

@@ -7,7 +7,7 @@ import unittest
 from nexus.assistant import Assistant, ToolUse, Turn
 from nexus.memory import Store
 from nexus.ollama import OllamaClient
-from nexus.router import pick_document, plan, wants_reading
+from nexus.router import needs_no_tool, pick_document, plan, wants_reading
 from nexus.tools import TOOLS, Env, Toolbox
 from tests.fake_ollama import FakeOllama
 
@@ -175,6 +175,28 @@ class Router(unittest.TestCase):
         self.assertIn('processus_gourmands', [n for n, _ in plan('Pourquoi ma RAM de 8 Go est pleine ?')])
         self.assertIn('stockage', [n for n, _ in plan('Il reste combien de place sur le disque ?')])
 
+    def test_general_knowledge_needs_no_tool(self):
+        # Un mot technique (PDF, RAM, mutuelle) ne suffit plus à consulter un outil.
+        for question in ("C'est quoi un PDF ?", 'À quoi sert la RAM ?', 'Explique-moi ce qu\'est une mutuelle',
+                         'Traduis « disque dur » en anglais', 'Calcule 15 % de 80'):
+            with self.subTest(question=question):
+                self.assertTrue(needs_no_tool(question))
+                self.assertEqual(plan(question), [])
+        # Mais ce qui parle de sa machine ou de ses papiers reste mesuré ou cherché.
+        for question in ("Qu'est-ce qui ralentit mon PC ?", "C'est quoi ma version de Windows ?",
+                         "Qu'est-ce qu'il y a dans le fichier todo.txt ?", 'Mon PC est lent'):
+            with self.subTest(question=question):
+                self.assertFalse(needs_no_tool(question))
+                self.assertNotEqual(plan(question), [])
+
+    def test_find_a_file_by_name(self):
+        self.assertEqual(plan('Où est budget.ods ?'), [('chercher_documents', {'mot': 'budget.ods'})])
+        self.assertEqual(plan('Trouve mon CV'), [('chercher_documents', {'mot': 'cv'})])
+        self.assertEqual(plan('Le fichier qui s\'appelle « facture-gaz »'),
+                         [('chercher_documents', {'mot': 'facture-gaz'})])
+        # Ce qui est écrit dedans reste une recherche dans le contenu.
+        self.assertEqual([n for n, _ in plan('Trouve la date de fin de mon bail')], ['rechercher_documents'])
+
     def test_pick_document(self):
         listing = 'Documents trouvés :\n- Documents/rapport-annuel.txt (1 Ko)\n- Documents/reunion-mars.txt (2 Ko)'
         self.assertTrue(wants_reading('Résume mon rapport'))
@@ -210,6 +232,14 @@ class ToolLoop(unittest.TestCase):
         with FakeOllama() as fake, Store(':memory:') as store, tempfile.TemporaryDirectory() as tmp:
             assistant = Assistant(OllamaClient(fake.url), store, toolbox=Toolbox(fake_system(Path(tmp))))
             items = list(assistant.reply(store.new_conversation(), 'llama3.2:1b', 'Mon Wi-Fi ne marche pas', 'R'))
+            self.assertFalse(any(isinstance(i, ToolUse) for i in items))
+            self.assertNotIn('tools', fake.last('/api/chat'))
+
+    def test_no_tools_offered_for_general_knowledge(self):
+        with FakeOllama() as fake, Store(':memory:') as store, tempfile.TemporaryDirectory() as tmp:
+            fake.capabilities['qwen3:4b'].append('tools')
+            assistant = Assistant(OllamaClient(fake.url), store, toolbox=Toolbox(fake_system(Path(tmp))))
+            items = list(assistant.reply(store.new_conversation(), 'qwen3:4b', "C'est quoi un PDF ?", 'R'))
             self.assertFalse(any(isinstance(i, ToolUse) for i in items))
             self.assertNotIn('tools', fake.last('/api/chat'))
 
