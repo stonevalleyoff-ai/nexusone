@@ -18,6 +18,18 @@ object Impressions {
 
     fun estRecommande(i: Impression): Boolean = i.modele == "recommande" || i.lettre?.recommande == true
 
+    /**
+     * Où envoyer ce courrier sans l'imprimer : La Poste importe un PDF, l'imprime, le met sous pli et le distribue.
+     * L'appli ne fait qu'ouvrir la page : l'import, l'adresse et le paiement restent entre les mains de l'utilisateur.
+     */
+    fun lienLaPoste(i: Impression): String =
+        if (estRecommande(i)) "https://www.laposte.fr/lettre-recommandee-en-ligne" else "https://www.laposte.fr/envoi-courrier-en-ligne"
+
+    /** Les autres PDF préparés pour la même démarche (même « lie_a ») : les pièces jointes à envoyer avec le courrier. */
+    fun piecesAvec(i: Impression, liste: List<Impression>): List<Impression> =
+        if (i.lieA.isNullOrBlank()) emptyList()
+        else liste.filter { it.id != i.id && it.lieA == i.lieA && !it.driveId.isNullOrBlank() && !estCourrier(it) }
+
     /** La page complète, prête pour la WebView puis l'impression. */
     fun html(i: Impression): String {
         val corps = buildString {

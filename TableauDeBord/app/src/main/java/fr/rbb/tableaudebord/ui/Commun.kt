@@ -117,6 +117,10 @@ fun ouvrirAgenda(context: Context, jourIso: String?, lien: String? = null) {
     lancer(context, Intent(Intent.ACTION_VIEW, uri), "Aucune appli d'agenda trouvée")
 }
 
+/** Ouvre une page web dans le navigateur. */
+fun ouvrirPageWeb(context: Context, adresse: String) =
+    lancer(context, Intent(Intent.ACTION_VIEW, Uri.parse(adresse)), "Aucun navigateur trouvé")
+
 /** Ouvre l'écran « nouvel événement » de l'agenda : aucune autorisation d'écriture nécessaire. */
 fun ajouterEvenement(context: Context, titre: String = "", jourIso: String? = null) {
     val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)

@@ -24,12 +24,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +44,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +64,7 @@ import fr.rbb.tableaudebord.ui.LigneRepere
 import fr.rbb.tableaudebord.ui.MargeEcran
 import fr.rbb.tableaudebord.ui.PastilleEmoji
 import fr.rbb.tableaudebord.ui.TitreSection
+import fr.rbb.tableaudebord.ui.ouvrirPageWeb
 import fr.rbb.tableaudebord.ui.theme.RougeUrgent
 import fr.rbb.tableaudebord.ui.theme.Sens
 import java.io.File
@@ -150,6 +159,7 @@ private fun presse(i: Impression, aujourdhui: LocalDate = LocalDate.now()) =
 /**
  * Le panneau « À imprimer » : ce que Claude a préparé (courrier, recommandé, planning des repas, formulaire…).
  * Aperçu, impression (ou PDF), puis « C'est imprimé » le retire ; Claude l'enlève de son fichier au passage suivant.
+ * Un courrier peut aussi partir sans imprimante, par le site de La Poste ([EnvoiLaPoste]).
  */
 @Composable
 fun EcranImpressions(
@@ -168,6 +178,8 @@ fun EcranImpressions(
         )
         return
     }
+    // Gardé par son id : le dialogue survit au passage par le service d'impression et par le navigateur.
+    var idEnvoi by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding = PaddingValues(start = MargeEcran, end = MargeEcran, top = 4.dp, bottom = 28.dp)) {
         item(key = "aide") {
             Text(
@@ -177,7 +189,10 @@ fun EcranImpressions(
                 modifier = Modifier.padding(4.dp, 4.dp, 4.dp, 8.dp),
             )
         }
-        items(liste, key = { it.id }) { i -> CarteImpression(i, apercu, imprimer, imprime, ecarter) }
+        items(liste, key = { it.id }) { i -> CarteImpression(i, apercu, imprimer, { idEnvoi = it.id }, imprime, ecarter) }
+    }
+    liste.firstOrNull { it.id == idEnvoi }?.let { i ->
+        EnvoiLaPoste(i, Impressions.piecesAvec(i, liste), imprimer, fermer = { idEnvoi = null }) { idEnvoi = null; imprime(i.id) }
     }
 }
 
@@ -186,6 +201,7 @@ private fun CarteImpression(
     i: Impression,
     apercu: (Impression) -> Unit,
     imprimer: (Impression) -> Unit,
+    envoyer: (Impression) -> Unit,
     imprime: (String) -> Unit,
     ecarter: (String) -> Unit,
 ) {
@@ -216,12 +232,63 @@ private fun CarteImpression(
                 Icon(Icons.Outlined.Print, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Imprimer")
             }
         }
+        if (Impressions.estCourrier(i)) {
+            OutlinedButton(
+                onClick = { envoyer(i) },
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.Send, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text(if (Impressions.estRecommande(i)) "Envoyer en recommandé en ligne" else "Envoyer par La Poste en ligne")
+            }
+        }
         Filet(retrait = 0.dp)
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { ecarter(i.id) }) { Text("Écarter") }
             TextButton(onClick = { imprime(i.id) }) { Text("C'est imprimé") }
         }
     }
+}
+
+/**
+ * Envoyer un courrier sans imprimante : enregistrer la lettre (et ses pièces) en PDF, puis l'importer sur le site de
+ * La Poste. L'appli n'envoie et ne paie rien elle-même ; « C'est envoyé » retire le courrier comme « C'est imprimé ».
+ */
+@Composable
+private fun EnvoiLaPoste(
+    i: Impression,
+    pieces: List<Impression>,
+    enregistrer: (Impression) -> Unit,
+    fermer: () -> Unit,
+    envoye: () -> Unit,
+) {
+    val contexte = LocalContext.current
+    val recommande = Impressions.estRecommande(i)
+    AlertDialog(
+        onDismissRequest = fermer,
+        title = { Text(if (recommande) "Envoyer en recommandé" else "Envoyer par La Poste") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("La Poste imprime la lettre, la met sous pli et la distribue. C'est payant : le prix s'affiche sur son site avant de valider.")
+                Text("1. Enregistre en PDF", fontWeight = FontWeight.Medium)
+                Text("Choisis « Enregistrer au format PDF » à la place de l'imprimante.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { enregistrer(i) }, modifier = Modifier.fillMaxWidth()) { Text("La lettre") }
+                pieces.forEach { p ->
+                    OutlinedButton(onClick = { enregistrer(p) }, modifier = Modifier.fillMaxWidth()) { Text(p.titre, maxLines = 2) }
+                }
+                Text("2. Signe la lettre", fontWeight = FontWeight.Medium)
+                Text("Ouvre le PDF et ajoute ta signature avant de l'importer.", style = MaterialTheme.typography.bodySmall)
+                Text("3. Importe et paie sur laposte.fr", fontWeight = FontWeight.Medium)
+                if (recommande && i.lettre?.accuseReception != false) {
+                    Text("Pense à cocher l'option « avis de réception ».", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = { ouvrirPageWeb(contexte, Impressions.lienLaPoste(i)) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Ouvrir laposte.fr")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = envoye) { Text("C'est envoyé") } },
+        dismissButton = { TextButton(onClick = fermer) { Text("Fermer") } },
+    )
 }
 
 /** Les documents à imprimer sur la page Aujourd'hui : les plus pressés, et un lien vers le panneau. */

@@ -159,6 +159,7 @@ Quand une démarche demande du papier (lettre de résiliation en recommandé, co
 - le montre sur **Aujourd'hui** (les deux plus pressés) et dans le panneau **Plus → À imprimer**, et envoie une notification ;
 - le **met en page en A4** elle-même : un courrier a l'adresse du destinataire à la place de la fenêtre d'enveloppe et, pour un recommandé, la mention « Lettre recommandée avec accusé de réception » ; un planning ou une liste devient un tableau ou des cases à cocher (paysage si besoin) ; un formulaire déjà dans Drive est imprimé tel quel ;
 - affiche un **aperçu**, puis **Imprimer** ouvre le service d'impression d'Android : ton imprimante Wi-Fi, ou « Enregistrer au format PDF » pour le télécharger ;
+- pour un courrier, **Envoyer en recommandé en ligne** (ou « Envoyer par La Poste en ligne » pour une lettre simple) guide l'envoi sans imprimante : enregistrer la lettre et les pièces de la même démarche (`lie_a`) en PDF, signer, puis importer et payer sur laposte.fr. L'appli ouvre seulement la page, elle n'envoie et ne paie rien ; « C'est envoyé » retire le courrier ;
 - « C'est imprimé » ou « Écarter » le retire (retour `fait` ou `ignore`), et Claude l'enlève de son fichier au passage suivant.
 
 Le texte écrit par Claude n'est jamais exécuté : il est échappé, seule une petite partie du Markdown est reconnue, et la page s'affiche sans réseau ni script.

@@ -57,6 +57,19 @@ class ImpressionsTest {
     }
 
     @Test
+    fun un_courrier_s_envoie_par_la_poste_avec_ses_pieces() {
+        val lettre = synthese().aImprimer.first()
+        assertEquals("https://www.laposte.fr/lettre-recommandee-en-ligne", Impressions.lienLaPoste(lettre))
+        val simple = lettre.copy(modele = "lettre", lettre = lettre.lettre?.copy(recommande = false))
+        assertEquals("https://www.laposte.fr/envoi-courrier-en-ligne", Impressions.lienLaPoste(simple))
+        val piece = lettre.copy(id = "piece", modele = "formulaire", lettre = null, driveId = "abc")
+        val autre = piece.copy(id = "autre", lieA = "cl-autre")
+        // Seuls les PDF de la même démarche partent avec la lettre ; sans démarche liée, aucun.
+        assertEquals(listOf("piece"), Impressions.piecesAvec(lettre, listOf(lettre, piece, autre)).map { it.id })
+        assertTrue(Impressions.piecesAvec(lettre.copy(lieA = null), listOf(piece.copy(lieA = null))).isEmpty())
+    }
+
+    @Test
     fun le_planning_donne_un_tableau_et_des_cases() {
         val planning = synthese().aImprimer[1]
         val html = Impressions.html(planning)
