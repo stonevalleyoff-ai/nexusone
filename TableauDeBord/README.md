@@ -163,6 +163,10 @@ Quand une démarche demande du papier (lettre de résiliation en recommandé, co
 
 Le texte écrit par Claude n'est jamais exécuté : il est échappé, seule une petite partie du Markdown est reconnue, et la page s'affiche sans réseau ni script.
 
+## Skill de Claude tenue à jour depuis Drive
+
+Dans chaque compte claude.ai est installée une petite skill d'amorce « tableau-de-bord ». Au début de chaque conversation, elle lit le vrai mode d'emploi dans le dossier partagé « Tableau de bord - Couple », sous-dossier « Skill Claude » : `mode-emploi.md` (tiré de `app/src/main/assets/skill/SKILL.md`, les dossiers étant retrouvés par leur nom) et `formats.md` (tiré de `references/formats.md`). Après tout changement de ces deux fichiers, les republier dans ce dossier (remplacer les anciens) : plus besoin de réinstaller la skill. L'amorce n'est à réinstaller que si sa description (les mots qui la déclenchent) change.
+
 ## Réglages pilotés par Claude (page Plus → Réglages par Claude)
 
 L'appli se règle aussi depuis Drive : dis à Claude « décale le réveil à 7 h 30 », « lance le tri à midi en semaine », « ajoute une skill pour les idées de cadeaux », « coupe les notifications Tempo », « mets la météo de Lyon »…
