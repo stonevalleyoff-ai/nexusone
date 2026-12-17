@@ -76,6 +76,54 @@ data class Synthese(
     val envois: List<EnvoiMail> = emptyList(),
     /** Avis de Claude sur la consommation d'électricité (à partir d'energie.json). */
     val energie: AvisEnergie? = null,
+    /** Documents à imprimer préparés par Claude : lettre recommandée, planning des repas, formulaire… */
+    @SerialName("a_imprimer") val aImprimer: List<Impression> = emptyList(),
+)
+
+/**
+ * Un document à imprimer : soit un fichier déjà dans Drive ([driveId], un PDF de préférence), soit un document
+ * mis en page par l'appli à partir de [contenu] (Markdown simple) et, pour un courrier, de [lettre].
+ */
+@Serializable
+data class Impression(
+    val id: String,
+    val titre: String,
+    /** « lettre », « recommande », « planning », « liste », « formulaire », « libre ». */
+    val modele: String? = null,
+    /** Pourquoi l'imprimer, et quoi en faire ensuite (« à poster avant vendredi en recommandé avec AR »). */
+    val motif: String? = null,
+    val contenu: String? = null,
+    val lettre: Lettre? = null,
+    @SerialName("drive_id") val driveId: String? = null,
+    /** À imprimer au plus tard ce jour-là (AAAA-MM-JJ). */
+    val echeance: String? = null,
+    val copies: Int? = null,
+    /** Paysage plutôt que portrait (un planning de la semaine, un grand tableau). */
+    val paysage: Boolean = false,
+    /** Tâche ou dossier lié. */
+    @SerialName("lie_a") val lieA: String? = null,
+    /** Profil du téléphone qui doit l'afficher (« romain », « deux ») ; absent : les deux. */
+    val pour: String? = null,
+    @SerialName("maj_le") val majLe: String? = null,
+)
+
+/** Un courrier : l'appli place chaque bloc au bon endroit de la page (fenêtre d'enveloppe à droite). */
+@Serializable
+data class Lettre(
+    val expediteur: List<String> = emptyList(),
+    val destinataire: List<String> = emptyList(),
+    /** « Lyon, le 17 décembre 2026 ». */
+    @SerialName("lieu_date") val lieuDate: String? = null,
+    val objet: String? = null,
+    /** Références : numéro de contrat, de dossier, d'avis… (jamais d'IBAN ni de numéro de carte). */
+    val references: List<String> = emptyList(),
+    val recommande: Boolean = false,
+    @SerialName("accuse_reception") val accuseReception: Boolean = true,
+    val formule: String? = "Madame, Monsieur,",
+    /** Le corps de la lettre, en paragraphes (Markdown simple). */
+    val corps: String = "",
+    val signature: String? = null,
+    @SerialName("pieces_jointes") val piecesJointes: List<String> = emptyList(),
 )
 
 @Serializable

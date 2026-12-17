@@ -14,7 +14,7 @@ import java.util.Locale
 
 // « Ce que fait Claude » : après chaque synchronisation (appli ouverte ou veille de 15 minutes), l'appli compare
 // tout ce que Claude a écrit (tâches, échéances, documents, conseils, cartes, avis énergie, contrats et factures,
-// alertes bancaires, bulletins, planning, archivage, suivi administratif) avec la fois précédente, et envoie une
+// alertes bancaires, bulletins, planning, archivage, suivi administratif, documents à imprimer) avec la fois précédente, et envoie une
 // notification qui dit ce qui est nouveau ou a changé. Les mails préparés, les réglages changés et les conflits
 // du planning ont déjà leur propre notification.
 
@@ -71,6 +71,15 @@ object Nouveautes {
         }
         vue.documents.map { it.first }.forEach { d ->
             l += Element("d:" + (d.driveId ?: d.titre), d.titre, "📁 Document rangé : " + d.titre, cible = "documents")
+        }
+        vue.contenus.impressions.forEach { i ->
+            l += Element(
+                "i:" + i.id, i.titre + "|" + i.majLe + "|" + i.echeance,
+                "🖨️ À imprimer : " + i.titre + (jour(i.echeance)?.let { " (avant $it)" } ?: ""),
+                "🖨️ Document à imprimer modifié : " + i.titre,
+                action = true,
+                cible = "imprimer",
+            )
         }
         vue.conseils.map { it.first }.forEach { c ->
             l += Element("c:" + (c.id ?: c.titre), c.titre + "|" + c.texte.orEmpty().length, "💡 Conseil : " + c.titre, cible = "aujourdhui")

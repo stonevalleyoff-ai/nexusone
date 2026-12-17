@@ -252,6 +252,10 @@ fun EcranAujourdhui(
     ouvrir: (String) -> Unit = { versTaches() },
     cocherTache: ((String) -> Unit)? = null,
     reporterTache: ((String) -> Unit)? = null,
+    /** Documents préparés par Claude à imprimer. */
+    aImprimer: List<fr.rbb.tableaudebord.model.Impression> = emptyList(),
+    versImpressions: () -> Unit = {},
+    imprimer: (fr.rbb.tableaudebord.model.Impression) -> Unit = {},
 ) {
     val mails = envois ?: vue.contenus.envois
     val fil = remember(vue, agenda, finance, tempo, extra) { construireFil(vue, agenda, finance, tempo, extra) }
@@ -272,6 +276,7 @@ fun EcranAujourdhui(
             if (mails.isNotEmpty()) item(key = "envois") {
                 MailsAEnvoyer(mails, etatsEnvoi, ouvrirDocument, envoyerMail, annulerMail, mailsModifies, modifierMail, retablirMail)
             }
+            if (aImprimer.isNotEmpty()) item(key = "imprimer") { AImprimer(aImprimer, versImpressions, imprimer) }
             if (meteo != null) item(key = "meteo") { CarteMeteo(meteo, rafraichirMeteo, choisirVille) }
             if (tempo != null) item(key = "tempo") { CarteTempo(tempo) }
             if (vue.contenus.rappels.isNotEmpty()) item(key = "rappels") { RappelsProches(vue.contenus.rappels, rappelFait) }

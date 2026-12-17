@@ -152,6 +152,17 @@ Dis à Claude « réponds au garage que jeudi me va », « envoie la facture à 
 
 Pas encore essayé avec les vrais serveurs : l'envoi Gmail et l'envoi La Poste ont été compilés et leur composition testée, pas envoyés pour de vrai.
 
+## À imprimer : courriers, recommandés, planning des repas (page Plus → À imprimer)
+
+Quand une démarche demande du papier (lettre de résiliation en recommandé, contestation, formulaire à renvoyer), ou quand tu le demandes (« fais-moi le planning des repas de la semaine à imprimer »), Claude prépare le document dans `synthese-claude` (champ `a_imprimer`). L'appli :
+
+- le montre sur **Aujourd'hui** (les deux plus pressés) et dans le panneau **Plus → À imprimer**, et envoie une notification ;
+- le **met en page en A4** elle-même : un courrier a l'adresse du destinataire à la place de la fenêtre d'enveloppe et, pour un recommandé, la mention « Lettre recommandée avec accusé de réception » ; un planning ou une liste devient un tableau ou des cases à cocher (paysage si besoin) ; un formulaire déjà dans Drive est imprimé tel quel ;
+- affiche un **aperçu**, puis **Imprimer** ouvre le service d'impression d'Android : ton imprimante Wi-Fi, ou « Enregistrer au format PDF » pour le télécharger ;
+- « C'est imprimé » ou « Écarter » le retire (retour `fait` ou `ignore`), et Claude l'enlève de son fichier au passage suivant.
+
+Le texte écrit par Claude n'est jamais exécuté : il est échappé, seule une petite partie du Markdown est reconnue, et la page s'affiche sans réseau ni script.
+
 ## Réglages pilotés par Claude (page Plus → Réglages par Claude)
 
 L'appli se règle aussi depuis Drive : dis à Claude « décale le réveil à 7 h 30 », « lance le tri à midi en semaine », « ajoute une skill pour les idées de cadeaux », « coupe les notifications Tempo », « mets la météo de Lyon »…

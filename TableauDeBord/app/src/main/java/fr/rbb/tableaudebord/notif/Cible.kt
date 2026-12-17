@@ -8,7 +8,7 @@ import fr.rbb.tableaudebord.ui.MainActivity
 /**
  * Où ouvrir l'appli quand on touche une notification. Valeurs : « aujourdhui », « mails », « taches »,
  * « tache:<id> », « dossier:<id> », « liste:<id> », « agenda », « documents », « finance », « factures »,
- * « analyse », « energie », « salaire », « suivi », « reglages_claude ».
+ * « analyse », « energie », « salaire », « suivi », « reglages_claude », « imprimer ».
  */
 object Cible {
     const val EXTRA = "fr.rbb.tableaudebord.OUVRIR"

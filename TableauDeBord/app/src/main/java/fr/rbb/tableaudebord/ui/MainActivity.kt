@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Psychology
@@ -105,6 +106,7 @@ private const val ROUTE_PLUS = "plus"
 private const val ROUTE_MAISON = "maison"
 private const val ROUTE_SKILLS = "skills"
 private const val ROUTE_REGLAGES_CLAUDE = "reglages_claude"
+private const val ROUTE_IMPRIMER = "imprimer"
 
 private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_EXPEDITEURS to "Expéditeurs à prévenir",
@@ -112,6 +114,7 @@ private val TITRES_SOUS_PAGES = mapOf(
     ROUTE_PROGRAMMES to "Tâches planifiées",
     ROUTE_PLUS to "Plus",
     ROUTE_MAISON to "Maison",
+    ROUTE_IMPRIMER to "À imprimer",
     ROUTE_SKILLS to "Skills de Claude",
     ROUTE_REGLAGES_CLAUDE to "Réglages par Claude",
 )
@@ -255,6 +258,20 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
     val docs by vm.docs.collectAsStateWithLifecycle()
     val questions by vm.questions.collectAsStateWithLifecycle()
     val pdf by vm.pdf.collectAsStateWithLifecycle()
+    // Documents à imprimer : un fichier Drive est téléchargé puis imprimé tel quel (PDF) ;
+    // un document de Claude est mis en page par l'appli puis passé au service d'impression d'Android.
+    val imprimerDoc: (fr.rbb.tableaudebord.model.Impression) -> Unit = { i ->
+        val nom = fr.rbb.tableaudebord.data.Impressions.nomFichier(i)
+        val id = i.driveId
+        if (!id.isNullOrBlank() && i.contenu.isNullOrBlank() && i.lettre == null) {
+            vm.telecharger(DriveFichier(id, "$nom.pdf", "application/pdf")) { fichier ->
+                if (estUnPdf(fichier)) fr.rbb.tableaudebord.ui.screens.Imprimante.imprimerPdf(contexte, nom, fichier)
+                else ouvrirAvecAutreAppli(contexte, fichier)
+            }
+        } else {
+            fr.rbb.tableaudebord.ui.screens.Imprimante.imprimerHtml(contexte, nom, fr.rbb.tableaudebord.data.Impressions.html(i), i.paysage)
+        }
+    }
     val aDeposer by vm.aDeposer.collectAsStateWithLifecycle()
     val vmFinance: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val vmMaison: MaisonViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -385,6 +402,7 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
             c == "salaire" -> { vmFinance.ouvrirSalaire(); allerOnglet(finance) }
             c == "suivi" -> nav.navigate(ROUTE_SUIVI) { launchSingleTop = true }
             c == "reglages_claude" -> nav.navigate(ROUTE_REGLAGES_CLAUDE) { launchSingleTop = true }
+            c == "imprimer" -> nav.navigate(ROUTE_IMPRIMER) { launchSingleTop = true }
         }
     }
 
@@ -539,6 +557,9 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                         allerOnglet(Onglet.Documents.route)
                     },
                     marquerAlerte = vmFinance::marquerAlerte,
+                    aImprimer = vue.contenus.impressions,
+                    versImpressions = { nav.navigate(ROUTE_IMPRIMER) { launchSingleTop = true } },
+                    imprimer = imprimerDoc,
                 )
             }
             composable(ROUTE_PLUS) {
@@ -562,6 +583,14 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                                     "Contrats, papiers, santé, colis et résiliations",
                                     etiquette = etatSuivi.rappels.size.takeIf { it > 0 }?.toString(),
                                     onClick = { nav.navigate(ROUTE_SUIVI) { launchSingleTop = true } },
+                                ),
+                                fr.rbb.tableaudebord.ui.screens.EntreePlus(
+                                    Icons.Outlined.Print,
+                                    "À imprimer",
+                                    if (vue.contenus.impressions.isEmpty()) "Courriers, recommandés, planning des repas préparés par Claude"
+                                    else "${vue.contenus.impressions.size} document(s) prêt(s) à imprimer",
+                                    etiquette = fr.rbb.tableaudebord.ui.screens.nombrePresses(vue.contenus.impressions).takeIf { it > 0 }?.toString(),
+                                    onClick = { nav.navigate(ROUTE_IMPRIMER) { launchSingleTop = true } },
                                 ),
                                 fr.rbb.tableaudebord.ui.screens.EntreePlus(
                                     Icons.Outlined.Schedule,
@@ -715,6 +744,23 @@ private fun Racine(vm: AppViewModel, actualiser: () -> Unit) {
                     envoiParClaude = vm.confirmationParClaude,
                     changerEnvoiParClaude = { vm.confirmationParClaude = it },
                 )
+            }
+            composable(ROUTE_IMPRIMER) {
+                var apercu by remember { mutableStateOf<fr.rbb.tableaudebord.model.Impression?>(null) }
+                fr.rbb.tableaudebord.ui.screens.EcranImpressions(
+                    liste = vue.contenus.impressions,
+                    apercu = { i ->
+                        val id = i.driveId
+                        if (!id.isNullOrBlank() && i.contenu.isNullOrBlank() && i.lettre == null) {
+                            val f = DriveFichier(id, fr.rbb.tableaudebord.data.Impressions.nomFichier(i) + ".pdf", "application/pdf")
+                            vm.telecharger(f) { fichier -> if (estUnPdf(fichier)) vm.ouvrirPdf(fichier, i.titre) else ouvrirAvecAutreAppli(contexte, fichier) }
+                        } else apercu = i
+                    },
+                    imprimer = imprimerDoc,
+                    imprime = { vm.terminer(it) },
+                    ecarter = { vm.terminer(it, "ignore") },
+                )
+                apercu?.let { i -> fr.rbb.tableaudebord.ui.screens.ApercuImpression(i, { apercu = null }, imprimerDoc) }
             }
             composable(ROUTE_MAISON) {
                 // Rafraîchi tant que la page est affichée, plus du tout ensuite.

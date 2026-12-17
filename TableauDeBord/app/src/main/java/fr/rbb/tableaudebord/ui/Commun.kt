@@ -135,6 +135,11 @@ private fun uriFichier(context: Context, f: File): Uri =
 private fun typeMime(f: File): String =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
 
+/** Le fichier commence-t-il comme un PDF (« %PDF ») ? Un fichier Drive peut ne pas en être un. */
+fun estUnPdf(f: File): Boolean = runCatching {
+    f.inputStream().use { val b = ByteArray(4); it.read(b) == 4 && String(b, Charsets.US_ASCII) == "%PDF" }
+}.getOrDefault(false)
+
 fun ouvrirAvecAutreAppli(context: Context, f: File) {
     val intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(uriFichier(context, f), typeMime(f))

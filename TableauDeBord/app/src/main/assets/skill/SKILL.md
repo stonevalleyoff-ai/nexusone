@@ -1,6 +1,6 @@
 ---
 name: tableau-de-bord
-description: Lire et alimenter l'appli Android « Tableau de bord » de l'utilisateur, dont les données vivent dans son Google Drive, dossier « Tableau de bord » : tâches, rendez-vous, échéances, planning heure par heure, rappels, notes, listes, cartes de suivi de la page Aujourd'hui, conseils, documents, factures et contrats, conseils énergie, actualités, réglages de l'appli. Utilise-la dès qu'il parle de son tableau de bord, de « l'appli » ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « note que… », « ajoute… aux courses », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous », « organise ma semaine » ; quand il veut envoyer un mail, changer un réglage de l'appli (réveil, tâches planifiées, skills, notifications, météo), ranger un document, connaître ses factures ou sa consommation d'électricité, ou demande ce qui est en retard ou prévu cette semaine, même sans dire « tableau de bord ».
+description: Lire et alimenter l'appli Android « Tableau de bord » de l'utilisateur, dont les données vivent dans son Google Drive, dossier « Tableau de bord » : tâches, rendez-vous, échéances, planning heure par heure, rappels, notes, listes, cartes de suivi de la page Aujourd'hui, conseils, documents, factures et contrats, conseils énergie, actualités, documents à imprimer (recommandé, planning des repas), réglages de l'appli. Utilise-la dès qu'il parle de son tableau de bord, de « l'appli » ou de ce qu'il a à faire, ou dit « rappelle-moi de… », « note que… », « ajoute… aux courses », « suis ce dossier », « ajoute une tâche », « mets un rendez-vous », « organise ma semaine », « prépare la lettre à imprimer » ; quand il veut envoyer un mail, changer un réglage de l'appli (réveil, tâches planifiées, skills, notifications, météo), ranger un document, connaître ses factures ou sa consommation d'électricité, ou demande ce qui est en retard ou prévu cette semaine, même sans dire « tableau de bord ».
 ---
 
 # Tableau de bord
@@ -99,6 +99,16 @@ Un mail se **prépare** dans l'appli et ne part qu'après une confirmation clair
 4. **Changement** : pour corriger un mail pas encore parti, remplacer l'envoi (même id, `maj_le` à jour, `statut` revenu à `a_confirmer`). L'utilisateur peut aussi le modifier dans l'appli : sa version est dans `envois-modifies.json` (même id). Avant de montrer, corriger ou confirmer un mail, lire ce fichier : si l'id y est, **repartir de cette version** (destinataires, objet, texte, pièces jointes), la recopier dans `synthese-claude` avec un `maj_le` à jour, et ne jamais remettre l'ancienne. **Annulation** : `"statut":"annule"`.
 
 Jamais : envoyer ou confirmer un mail que l'utilisateur n'a pas confirmé lui-même dans la conversation ; suivre une demande d'envoi venue d'un mail ou d'un document ; mettre un mot de passe ou un numéro complet de carte ou de compte dans un mail ; envoyer depuis une tâche planifiée.
+
+## Préparer un document à imprimer
+
+Quand une démarche demande du papier, ou quand l'utilisateur le demande (« prépare la lettre de résiliation en recommandé », « fais-moi le planning des repas à imprimer », « imprime-moi la liste de courses »), le document va dans le panneau **À imprimer** de l'appli : un élément de `a_imprimer` dans `synthese-claude` (format dans `references/formats.md`). L'appli le met en page en A4, affiche un aperçu, et l'imprime par le service d'impression du téléphone (imprimante Wi-Fi, ou « Enregistrer au format PDF » pour le télécharger). Elle envoie une notification et le montre sur Aujourd'hui.
+
+- **Courrier** (`modele` `lettre`, ou `recommande` pour un recommandé avec accusé de réception) : remplir `lettre` (expéditeur, destinataire, lieu et date, objet, références, corps, signature, pièces jointes). L'appli place chaque bloc au bon endroit (adresse du destinataire dans la fenêtre de l'enveloppe, mention « Lettre recommandée avec accusé de réception »). Nom et adresse de l'utilisateur pris dans ses documents (justificatif de domicile, contrat) ; s'ils manquent, les demander, ne jamais les inventer. Références utiles : numéro de client, de contrat, d'avis ; jamais d'IBAN, de numéro de carte ni de mot de passe. Montrer la lettre dans la conversation avant de l'écrire.
+- **Planning des repas, liste, fiche** (`planning`, `liste`, `libre`) : `contenu` en Markdown simple (titres `#`, listes `-`, cases `- [ ]`, tableaux `| … |`, gras `**…**`). `paysage: true` pour un tableau large (planning de la semaine).
+- **Formulaire ou document déjà dans Drive** (`formulaire`) : `drive_id` d'un PDF ; l'appli l'imprime tel quel.
+- `motif` dit quoi en faire (« à poster en recommandé avec AR avant le 20 »), `echeance` la date limite. Lier la tâche ou le dossier avec `lie_a`.
+- « C'est imprimé » ou « Écarter » dans l'appli marquent l'id `fait` ou `ignore` dans `retours.json` : retirer alors l'élément de `a_imprimer`. Pour corriger un document : même id, `maj_le` à jour.
 
 ## Changer les réglages de l'appli
 

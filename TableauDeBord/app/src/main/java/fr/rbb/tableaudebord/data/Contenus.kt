@@ -30,6 +30,8 @@ data class ContenusClaude(
     val envois: List<fr.rbb.tableaudebord.model.EnvoiMail> = emptyList(),
     /** Le plus récent avis de Claude sur l'énergie, sans les conseils faits ou écartés. */
     val energie: fr.rbb.tableaudebord.model.AvisEnergie? = null,
+    /** Documents à imprimer, pas encore imprimés ni écartés ; les plus pressés d'abord. */
+    val impressions: List<fr.rbb.tableaudebord.model.Impression> = emptyList(),
 )
 
 object Contenus {
@@ -107,7 +109,14 @@ object Contenus {
             .maxByOrNull { it.second }?.first
             ?.let { e -> e.copy(conseils = e.conseils.filter { it.id !in termines && it.titre.isNotBlank() }, reponses = e.reponses.filter { it.id !in termines }.takeLast(5)) }
 
-        return ContenusClaude(rappels, notes, listes, cartes, envois, energie)
+        // Même document dans deux fichiers : la version la plus récente l'emporte.
+        val impressions = syntheses.flatMap { (_, s) -> s.aImprimer.map { it to (it.majLe ?: s.genereLe ?: "") } }
+            .filter { (i, _) -> i.id !in termines && Impressions.utilisable(i) && (i.pour.isNullOrBlank() || i.pour == profil) }
+            .groupBy { it.first.id }
+            .map { (_, versions) -> versions.maxBy { it.second }.first }
+            .sortedWith(compareBy<fr.rbb.tableaudebord.model.Impression>({ it.echeance ?: "9999" }).thenByDescending { it.majLe.orEmpty() })
+
+        return ContenusClaude(rappels, notes, listes, cartes, envois, energie, impressions)
     }
 
     const val PREFIXE_LISTE = "cl-k-liste-"

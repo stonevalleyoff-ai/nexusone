@@ -140,6 +140,52 @@ Types :
 
 Champs propres à la synthèse La Poste (lecture seule) : `expediteurs` = `[{"organisme","domaine","classe":"priorite|a_changer|personne|inutile","categorie","nb","dernier"}]`, plus des consignes techniques pour l'appli (`relais_traites`, `pieces_demandees`, `rangements`) à ne pas toucher.
 
+### Documents à imprimer (synthese-claude seulement)
+
+```json
+{
+  "a_imprimer": [
+    {
+      "id": "cl-i-20261217-100000",
+      "titre": "Résiliation box internet",
+      "modele": "recommande",
+      "motif": "À poster en recommandé avec AR avant le 20 décembre",
+      "echeance": "2026-12-19",
+      "lie_a": "cl-20261215-090000",
+      "lettre": {
+        "expediteur": ["Prénom Nom", "12 rue des Lilas", "69000 Lyon"],
+        "destinataire": ["Opérateur Exemple", "Service résiliation", "BP 100", "75000 Paris"],
+        "lieu_date": "Lyon, le 17 décembre 2026",
+        "objet": "Résiliation de mon abonnement",
+        "references": ["N° client : 123456"],
+        "recommande": true,
+        "accuse_reception": true,
+        "formule": "Madame, Monsieur,",
+        "corps": "Je vous demande de résilier mon abonnement…\n\nJe vous prie d'agréer…",
+        "signature": "Prénom Nom",
+        "pieces_jointes": ["Copie de la pièce d'identité"]
+      },
+      "maj_le": "2026-12-17T10:00:00+01:00"
+    },
+    {
+      "id": "cl-i-20261217-100500",
+      "titre": "Planning des repas (21-27 déc.)",
+      "modele": "planning",
+      "paysage": true,
+      "contenu": "# Semaine du 21 décembre\n\n| Jour | Midi | Soir |\n|---|---|---|\n| Lundi | Gratin | Soupe |\n\n## Courses\n- [ ] Poireaux",
+      "maj_le": "2026-12-17T10:05:00+01:00"
+    },
+    {"id": "cl-i-20261217-101000", "titre": "Formulaire de la CAF", "modele": "formulaire", "drive_id": "1AbC…", "motif": "À remplir et renvoyer"}
+  ]
+}
+```
+
+- `modele` : `recommande`, `lettre`, `planning`, `liste`, `formulaire` ou `libre`.
+- Il faut au moins un de `lettre` (avec un `corps`), `contenu` ou `drive_id` ; sinon l'appli l'ignore.
+- `contenu` et `lettre.corps` : Markdown simple (titres, paragraphes, `**gras**`, `*italique*`, listes `-` ou `1.`, cases `- [ ]` / `- [x]`, tableaux, `---`). Pas de HTML : il est affiché tel quel.
+- `copies` : nombre d'exemplaires conseillé ; `paysage` : `true`/`false` ; `pour` (dossier du couple) : `"romain"` ou `"deux"`.
+- La version au `maj_le` le plus récent l'emporte ; les plus pressés (échéance) d'abord. Un id `fait` (imprimé) ou `ignore` (écarté) dans `retours.json` disparaît : le retirer du fichier.
+
 ### Avis sur l'énergie (synthese-claude seulement)
 
 ```json
