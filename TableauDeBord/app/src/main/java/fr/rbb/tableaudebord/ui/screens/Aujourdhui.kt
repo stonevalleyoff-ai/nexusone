@@ -2,6 +2,7 @@ package fr.rbb.tableaudebord.ui.screens
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -486,6 +487,18 @@ private fun Resume(
                     versFinance,
                     Modifier.weight(1.25f),
                     alerte = adp != null && adp < 0,
+                )
+            }
+            // La dernière semaine du mois : le prélèvement de la carte à débit différé, pour ne pas être surpris.
+            val auj = java.time.LocalDate.now()
+            finance?.takeIf { it.carteDifferee > 0 && it.mois == java.time.YearMonth.from(auj).toString() && auj.dayOfMonth > auj.lengthOfMonth() - 7 }?.let { b ->
+                val depenses = java.time.YearMonth.parse(b.mois).minusMonths(2)
+                Text(
+                    "💳 Fin du mois : ${formatEuroRond.format(b.carteDifferee)} de carte à débit différé prélevés (dépenses de " +
+                        java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.FRANCE).format(depenses) + ")",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(top = 10.dp).clickable(onClick = versFinance),
                 )
             }
         }

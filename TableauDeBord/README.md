@@ -300,6 +300,14 @@ Les données sont dans une base chiffrée à part (`finance.db`, même clé que 
 
 Pour les mois archivés venus de l'Excel, les totaux affichés sont ceux de l'onglet annuel de l'Excel ; ils sont recalculés à partir des lignes dès que le mois est modifié dans l'appli.
 
+### Carte à débit différé (carte affaire)
+
+Dans Finance → Mois, la rubrique **Carte à débit différé** note les dépenses de la carte le mois où elles sont faites (hôtel, train, restaurant…, avec le nom de la carte, repris d'une fois sur l'autre). Elles ne pèsent pas sur ce mois-là : l'appli les compte dans les **prélèvements de la fin du mois qui suit de deux mois** (dépenses d'octobre → prélevées fin décembre), sous la forme d'une ligne « 💳 Carte à débit différé » calculée, et l'argent de poche en tient compte.
+
+- La carte **Prochains prélèvements de la carte** donne les trois prochaines fins de mois : les deux premières portent sur des mois terminés (montant connu), la troisième sur le mois en cours (« ≥ », peut encore monter). Toucher une ligne ouvre le mois des dépenses.
+- La dernière semaine du mois, la page Aujourd'hui rappelle le montant prélevé à la fin du mois.
+- Préparer un nouveau mois ne reprend pas les dépenses de carte. Les mois repris de l'Excel gardent leurs totaux d'origine.
+
 ## Factures et prélèvements (Finance → Factures)
 
 Un seul onglet réunit ce que tu paies chaque mois :

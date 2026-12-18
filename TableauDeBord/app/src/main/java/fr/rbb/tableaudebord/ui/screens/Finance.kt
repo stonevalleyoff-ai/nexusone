@@ -127,7 +127,54 @@ private fun texteMontant(v: Double?): String = v?.let { String.format(FR, "%.2f"
 private fun nomType(t: String) = when (t) {
     TypeLigne.PRELEVEMENT -> "Prélèvements"
     TypeLigne.COURANT -> "Dépenses courantes"
+    TypeLigne.CARTE_DIFFEREE -> "Carte à débit différé"
     else -> "Épargne"
+}
+
+/** « octobre » : le mois seul, en minuscules. */
+private fun moisSeul(m: String) = DateTimeFormatter.ofPattern("MMMM", FR).format(YearMonth.parse(m))
+
+/** Les prochains prélèvements de la carte à débit différé, pour ne pas être surpris en fin de mois. */
+@Composable
+private fun CartePrevisions(echeances: List<fr.rbb.tableaudebord.data.EcheanceCarte>, versMois: (String) -> Unit) {
+    Carte(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)) {
+            Text("💳 Prochains prélèvements de la carte", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Chaque mois de dépenses est prélevé en une fois, à la fin du mois qui suit de deux mois.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+            )
+        }
+        echeances.forEachIndexed { i, e ->
+            if (i > 0) Filet(retrait = 16.dp)
+            Row(
+                Modifier.fillMaxWidth().clickable { versMois(e.moisDepenses) }.heightIn(min = 52.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Fin ${moisSeul(e.moisPrelevement)}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Dépenses de ${moisSeul(e.moisDepenses)}" + when {
+                            e.enCours -> " (en cours, peut encore monter)"
+                            e.nbDepenses == 0 -> " : rien de noté"
+                            else -> " · ${e.nbDepenses} dépense" + if (e.nbDepenses > 1) "s" else ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    (if (e.enCours && e.montant > 0) "≥ " else "") + euros(e.montant),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (e.montant > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -414,6 +461,14 @@ internal fun VueMois(e: EtatFinance, mois: String, a: ActionsMois) {
 
         item { CarteBilan(bilan, onSalaire = { if (!archive) salaire = true }) }
 
+        if (e.aUneCarteDifferee) {
+            item(key = "carte-previsions") {
+                CartePrevisions(e.echeancesCarte(mois)) { m ->
+                    a.decaler(YearMonth.parse(m).let { java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.parse(mois), it) })
+                }
+            }
+        }
+
         if (bilan.importe) {
             item {
                 Text(
@@ -424,34 +479,75 @@ internal fun VueMois(e: EtatFinance, mois: String, a: ActionsMois) {
             }
         }
 
-        TypeLigne.TOUS.forEach { type ->
+        (TypeLigne.TOUS + TypeLigne.CARTE_DIFFEREE).forEach { type ->
             val lignes = e.lignesDe(mois, type)
+            // Mois archivé sans carte : rien à montrer.
+            if (type == TypeLigne.CARTE_DIFFEREE && archive && lignes.isEmpty()) return@forEach
+            val carteDebitee = if (type == TypeLigne.PRELEVEMENT) bilan.carteDifferee else 0.0
             item(key = "type$type") {
                 val postes = couleursPostes()
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp).heightIn(min = 48.dp)) {
                         Point(
                             when (type) {
-                                TypeLigne.PRELEVEMENT -> postes.prelevement
+                                TypeLigne.PRELEVEMENT, TypeLigne.CARTE_DIFFEREE -> postes.prelevement
                                 TypeLigne.COURANT -> postes.courant
                                 else -> postes.epargne
                             },
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(nomType(type), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text(euros(lignes.sumOf { it.montant ?: 0.0 }), style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f)) {
+                            Text(nomType(type), style = MaterialTheme.typography.titleMedium)
+                            if (type == TypeLigne.CARTE_DIFFEREE) {
+                                Text(
+                                    "Prélevé fin ${moisSeul(YearMonth.parse(mois).plusMonths(TypeLigne.DECALAGE_CARTE).toString())}, pas ce mois-ci",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Text(euros(lignes.sumOf { it.montant ?: 0.0 } + carteDebitee), style = MaterialTheme.typography.titleMedium)
                         if (!archive) {
                             IconButton(onClick = {
-                                edition = LigneFinance(mois = mois, type = type, categorie = "")
+                                // Une nouvelle dépense de carte reprend le nom de la dernière carte utilisée.
+                                val derniereCarte = if (type == TypeLigne.CARTE_DIFFEREE) {
+                                    e.lignes.values.flatten().filter { it.type == type && !it.organisme.isNullOrBlank() }.maxByOrNull { it.mois }?.organisme
+                                } else null
+                                edition = LigneFinance(mois = mois, type = type, categorie = "", organisme = derniereCarte)
                             }) { Icon(Icons.Outlined.Add, "Ajouter une ligne", tint = MaterialTheme.colorScheme.primary) }
                         } else {
                             Spacer(Modifier.width(12.dp))
                         }
                     }
                     Carte(Modifier.fillMaxWidth()) {
-                        if (lignes.isEmpty()) {
+                        if (carteDebitee > 0) {
+                            // Ligne calculée : les dépenses de carte d'il y a deux mois, prélevées à la fin de ce mois.
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { a.decaler(-TypeLigne.DECALAGE_CARTE) }
+                                    .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("💳 Carte à débit différé", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "Dépenses de ${moisSeul(e.moisDepensesCarte(mois))}, prélevées en fin de mois",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(euros(carteDebitee), style = MaterialTheme.typography.bodyLarge)
+                            }
+                            if (lignes.isNotEmpty()) Filet(retrait = 16.dp)
+                        }
+                        if (lignes.isEmpty() && carteDebitee <= 0) {
                             Text(
-                                if (archive) "Aucune ligne." else "Aucune ligne : touche + pour en ajouter une.",
+                                when {
+                                    archive -> "Aucune ligne."
+                                    type == TypeLigne.CARTE_DIFFEREE ->
+                                        "Une carte affaire à débit différé ? Touche + pour noter ses dépenses : elles comptent dans les prélèvements deux mois plus tard."
+                                    else -> "Aucune ligne : touche + pour en ajouter une."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
@@ -622,9 +718,17 @@ private fun DialogueLigne(
         title = { Text(if (ligne.id == 0L) "Ajouter · ${nomType(ligne.type)}" else nomType(ligne.type)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(categorie, { categorie = it }, label = { Text("Catégorie") }, singleLine = true)
-                if (ligne.type == TypeLigne.PRELEVEMENT) {
-                    OutlinedTextField(organisme, { organisme = it }, label = { Text("Organisme") }, singleLine = true)
+                val carte = ligne.type == TypeLigne.CARTE_DIFFEREE
+                OutlinedTextField(categorie, { categorie = it }, label = { Text(if (carte) "Dépense (hôtel, train, restaurant…)" else "Catégorie") }, singleLine = true)
+                if (ligne.type == TypeLigne.PRELEVEMENT || carte) {
+                    OutlinedTextField(organisme, { organisme = it }, label = { Text(if (carte) "Carte" else "Organisme") }, singleLine = true)
+                }
+                if (carte) {
+                    Text(
+                        "Prélevée fin ${moisSeul(YearMonth.parse(ligne.mois).plusMonths(TypeLigne.DECALAGE_CARTE).toString())}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 OutlinedTextField(
                     montant,

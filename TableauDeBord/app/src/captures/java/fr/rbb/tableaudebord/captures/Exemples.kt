@@ -207,6 +207,8 @@ object Exemples2 {
         val p = fr.rbb.tableaudebord.data.TypeLigne.PRELEVEMENT
         val c = fr.rbb.tableaudebord.data.TypeLigne.COURANT
         val e = fr.rbb.tableaudebord.data.TypeLigne.EPARGNE
+        val k = fr.rbb.tableaudebord.data.TypeLigne.CARTE_DIFFEREE
+        fun avant(n: Long) = java.time.YearMonth.parse(mois).minusMonths(n).toString()
         fr.rbb.tableaudebord.ui.screens.VueMois(
             fr.rbb.tableaudebord.data.EtatFinance(
                 mois = mapOf(mois to fr.rbb.tableaudebord.data.MoisFinance(mois, 2450.0)),
@@ -216,7 +218,14 @@ object Exemples2 {
                         l(3, p, "Internet et mobile", "Opérateur", 49.98), l(4, p, "Assurances", "Assureur", 71.2),
                         l(5, c, "Courses", null, 412.3), l(6, c, "Essence", null, 118.0), l(7, c, "Loisirs", null, null),
                         l(8, e, "Livret", null, 300.0),
+                        l(9, k, "Train Lyon-Paris", "Carte affaire", 96.0),
                     ),
+                    // Carte à débit différé : les dépenses d'il y a deux mois sont prélevées à la fin de ce mois.
+                    avant(2) to listOf(
+                        fr.rbb.tableaudebord.data.LigneFinance(10, avant(2), k, "Hôtel", "Carte affaire", 248.0),
+                        fr.rbb.tableaudebord.data.LigneFinance(11, avant(2), k, "Restaurant client", "Carte affaire", 64.5),
+                    ),
+                    avant(1) to listOf(fr.rbb.tableaudebord.data.LigneFinance(12, avant(1), k, "Location de voiture", "Carte affaire", 183.0)),
                 ),
             ),
             mois,

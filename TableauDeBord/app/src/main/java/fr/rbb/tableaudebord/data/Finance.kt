@@ -34,7 +34,29 @@ object TypeLigne {
     const val COURANT = "courant"
     const val EPARGNE = "epargne"
     val TOUS = listOf(PRELEVEMENT, COURANT, EPARGNE)
+
+    /**
+     * Dépense d'une carte à débit différé (carte affaire) : notée le mois où elle est faite,
+     * prélevée en une fois à la fin du mois qui suit de [DECALAGE_CARTE] mois.
+     */
+    const val CARTE_DIFFEREE = "carte_differee"
+    const val DECALAGE_CARTE = 2L
+
+    /** Ce que le fichier d'import peut contenir. */
+    val IMPORTABLES = TOUS + CARTE_DIFFEREE
 }
+
+/** Un prélèvement à venir de la carte à débit différé. */
+data class EcheanceCarte(
+    /** Mois (AAAA-MM) à la fin duquel le montant est prélevé. */
+    val moisPrelevement: String,
+    /** Mois des dépenses prélevées. */
+    val moisDepenses: String,
+    val montant: Double,
+    /** Le mois des dépenses n'est pas fini : le montant peut encore monter. */
+    val enCours: Boolean,
+    val nbDepenses: Int,
+)
 
 /** Une ligne du mois : un prélèvement, une dépense courante ou un versement d'épargne. */
 @Entity(tableName = "ligne_finance", indices = [Index("mois")])
@@ -200,6 +222,10 @@ data class BilanMois(
     /** Totaux repris tels quels de l'onglet annuel de l'Excel. */
     val importe: Boolean,
     val argentDePocheImporte: Double? = null,
+    /** Carte à débit différé : dépenses d'il y a deux mois, prélevées à la fin de ce mois (déjà dans [prelevement]). */
+    val carteDifferee: Double = 0.0,
+    /** Dépenses faites ce mois-ci avec la carte, prélevées plus tard (hors du bilan de ce mois). */
+    val carteDepensee: Double = 0.0,
 ) {
     val depense: Double get() = prelevement + courant
     val argentDePoche: Double? get() = argentDePocheImporte ?: salaire?.let { it - depense - epargne }
@@ -253,21 +279,46 @@ data class EtatFinance(
 
     fun lignesDe(m: String, type: String) = lignes[m].orEmpty().filter { it.type == type }
 
+    /** Mois des dépenses de carte prélevées à la fin de [m]. */
+    fun moisDepensesCarte(m: String): String = YearMonth.parse(m).minusMonths(TypeLigne.DECALAGE_CARTE).toString()
+
+    /** Montant de la carte à débit différé prélevé à la fin de [m] (les dépenses d'il y a deux mois). */
+    fun carteDebitee(m: String): Double = lignesDe(moisDepensesCarte(m), TypeLigne.CARTE_DIFFEREE).sumOf { it.montant ?: 0.0 }
+
+    /** Y a-t-il une carte à débit différé (des dépenses notées) ? */
+    val aUneCarteDifferee: Boolean get() = lignes.values.any { ls -> ls.any { it.type == TypeLigne.CARTE_DIFFEREE } }
+
+    /**
+     * Les prélèvements de carte des fins de mois [depuis], [depuis]+1 et [depuis]+2 : les deux premiers portent
+     * sur des mois de dépenses terminés, le troisième sur le mois en cours (encore provisoire).
+     */
+    fun echeancesCarte(depuis: String, aujourdhui: String = DepotFinance.moisCourant()): List<EcheanceCarte> =
+        (0L..TypeLigne.DECALAGE_CARTE).map { k ->
+            val fin = YearMonth.parse(depuis).plusMonths(k).toString()
+            val dep = moisDepensesCarte(fin)
+            val ls = lignesDe(dep, TypeLigne.CARTE_DIFFEREE)
+            EcheanceCarte(fin, dep, ls.sumOf { it.montant ?: 0.0 }, dep >= aujourdhui, ls.size)
+        }
+
     fun bilan(m: String): BilanMois? {
         val mf = mois[m]
         val ls = lignes[m].orEmpty()
         if (mf == null && ls.isEmpty()) return null
         fun somme(t: String) = ls.filter { it.type == t }.sumOf { it.montant ?: 0.0 }
         val importe = mf?.aUnResume == true
+        // Les totaux repris de l'Excel comptent déjà tout ce qui a été prélevé ce mois-là.
+        val carte = if (importe) 0.0 else carteDebitee(m)
         return BilanMois(
             mois = m,
             salaire = mf?.salaire,
-            prelevement = if (importe) mf!!.resumePrelevement ?: 0.0 else somme(TypeLigne.PRELEVEMENT),
+            prelevement = if (importe) mf!!.resumePrelevement ?: 0.0 else somme(TypeLigne.PRELEVEMENT) + carte,
             courant = if (importe) mf!!.resumeCourant ?: 0.0 else somme(TypeLigne.COURANT),
             epargne = if (importe) mf!!.resumeEpargne ?: 0.0 else somme(TypeLigne.EPARGNE),
             archive = mf?.archive ?: false,
             importe = importe,
             argentDePocheImporte = if (importe) mf!!.resumeArgentDePoche else null,
+            carteDifferee = carte,
+            carteDepensee = somme(TypeLigne.CARTE_DIFFEREE),
         )
     }
 
@@ -351,7 +402,8 @@ class DepotFinance(private val dao: FinanceDao) {
         val salaire = existant?.salaire ?: modele?.let { dao.unMois(it)?.salaire }
         dao.enregistrerMois((existant ?: MoisFinance(mois)).copy(salaire = salaire))
         if (modele == null) return
-        val copie = dao.lignesDuMois(modele).map {
+        // Les dépenses de carte changent chaque mois : elles ne sont pas reprises.
+        val copie = dao.lignesDuMois(modele).filter { it.type != TypeLigne.CARTE_DIFFEREE }.map {
             it.copy(
                 id = 0,
                 mois = mois,
@@ -406,7 +458,8 @@ class DepotFinance(private val dao: FinanceDao) {
     /** « prelevement », « Prélèvement », « PRELEVEMENT »… → le type de ligne ; null si inconnu. */
     private fun typeLigne(t: String): String? {
         val simple = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-        return TypeLigne.TOUS.firstOrNull { it == simple || it + "s" == simple }
+        if (simple.startsWith("carte")) return TypeLigne.CARTE_DIFFEREE
+        return TypeLigne.IMPORTABLES.firstOrNull { it == simple || it + "s" == simple }
     }
 
     companion object {
