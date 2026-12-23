@@ -27,6 +27,9 @@ ceux que la personne a autorisés : « demander avant » par défaut. Une comman
 sans réponse est périmée au bout d'une demi-heure : allumer une lumière deux heures plus tard
 n'est plus ce qui était demandé.
 
+Depuis la 0.33, « planifier » crée une tâche demandée en une phrase (nexus/routines.py) : une
+tâche qui lit et prévient ; l'annuler la retire.
+
 Depuis la 0.32, trois gestes passent par l'atelier (nexus/atelier.py) : créer un PDF à partir
 d'autres, écrire un fichier texte, nettoyer l'ordinateur. Les deux premiers créent toujours un
 fichier nouveau et se défont. Le nettoyage supprime : il est toujours proposé, jamais fait seul,
@@ -59,8 +62,10 @@ GESTURES = {
     'pdf': 'Créer un PDF à partir d\'autres (fusionner, extraire, pivoter, découper) : toujours une copie',
     'ecrire': 'Créer un fichier texte, ou ajouter des lignes à la fin d\'un fichier texte',
     'nettoyer': 'Nettoyer l\'ordinateur (miniatures, caches des navigateurs, corbeille)',
+    'planifier': 'Créer une tâche planifiée demandée en une phrase (elle lit et prévient, elle n\'agit pas)',
 }
 WORKSHOP = ('pdf', 'ecrire', 'nettoyer')     # nexus/atelier.py : des logiciels libres, par des gestes fermés
+ASKED = (*WORKSHOP, 'planifier')             # gestes demandés dans le dialogue : un échec dit sa raison
 DEVICE_MINUTES = 30                # une commande d'appareil proposée et sans réponse est périmée après ce délai
 RETRY_MINUTES = 60                 # une tâche en échec est relancée une fois, pas avant ce délai
 DEFAULT_LEVEL = 'prevenir'
@@ -241,6 +246,16 @@ class Autonomy:
             except (OSError, ValueError, KeyError) as exc:       # disque plein, droits, détail abîmé : on le dit
                 detail['erreur'] = f'{type(exc).__name__} : {exc}'[:200]
                 return None
+        if gesture == 'planifier':
+            from .routines import RoutineError, create
+            if self.planner is None:
+                detail['erreur'] = 'les tâches planifiées ne sont pas disponibles ici'
+                return None
+            try:
+                return create(self.planner, detail)
+            except (RoutineError, ValueError, KeyError) as exc:
+                detail['erreur'] = str(exc)[:200]
+                return None
         if gesture == 'appareil':
             from .maison import MaisonError
             if self.maison is None:
@@ -289,6 +304,13 @@ class Autonomy:
         detail = act['detail']
         if act['geste'] == 'reprendre-tache':
             return 'Rien à défaire : la tâche a seulement été relancée.'
+        if act['geste'] == 'planifier':
+            from .routines import undo as undo_routine
+            if self.planner is None:
+                return 'Les tâches planifiées ne sont pas disponibles ici : rien à défaire.'
+            message = undo_routine(self.planner, detail)
+            self._set(act_id, 'annule')
+            return message
         if act['geste'] in WORKSHOP:
             from .atelier import AtelierError
             if self.atelier is None:
@@ -336,7 +358,7 @@ class Autonomy:
             self._set(act_id, 'perime')
             return f'Proposition périmée (plus de {DEVICE_MINUTES} minutes) : redemander si c\'est toujours voulu.'
         done = self._do(act['geste'], act['detail'])
-        if done is None and act['geste'] in WORKSHOP:
+        if done is None and act['geste'] in ASKED:
             self._set(act_id, 'echec', act['detail'])
             return 'Impossible : ' + str(act['detail'].get('erreur') or 'le geste a échoué.')
         if done is None and act['geste'] == 'reprendre-tache':
@@ -433,7 +455,7 @@ class Autonomy:
         # Les dates d'abord : elles lisent le document à son emplacement actuel, avant le rangement.
         for key, gesture, detail, proposal, sure in sorted(candidates, key=lambda c: c[1] == 'ranger'):
             level = levels[gesture]
-            if level == 'jamais' or (gesture not in ('ranger', 'reprendre-tache', 'appareil', *WORKSHOP)
+            if level == 'jamais' or (gesture not in ('ranger', 'reprendre-tache', 'appareil', *ASKED)
                                      and self.agenda is None):
                 continue
             acts_alone = level in ('prevenir', 'silence') and sure and self._done_today(now) < self.daily_limit
@@ -445,7 +467,7 @@ class Autonomy:
                 lines.append('• À valider : ' + proposal)
                 continue
             done = self._do(gesture, detail)
-            if done is None and gesture in ('appareil', *WORKSHOP):
+            if done is None and gesture in ('appareil', *ASKED):
                 self._set(act_id, 'echec', detail)
                 results.append({'id': act_id, 'geste': gesture, 'etat': 'echec', 'resume': proposal,
                                 'erreur': detail.get('erreur', '')})
@@ -525,6 +547,16 @@ class Autonomy:
         key = f'{gesture}:{now.isoformat(timespec="microseconds")}'
         results = self._process([(key, gesture, detail, what, sure and gesture != 'nettoyer')], source, now,
                                 f'Atelier : {what}'[:120])
+        return results[0] if results else None
+
+    def handle_routine(self, detail: dict[str, Any], what: str, *, source: str = 'demande', sure: bool = True,
+                       now: datetime | None = None) -> dict[str, Any] | None:
+        """Une tâche planifiée demandée en une phrase (nexus/routines.py) : créée ou proposée selon le niveau du
+        geste. `sure` faux (le modèle a choisi le type de tâche) : toujours proposée. None si « jamais »."""
+        now = now or datetime.now()
+        key = f'planifier:{now.isoformat(timespec="microseconds")}'
+        results = self._process([(key, 'planifier', detail, what, sure)], source, now,
+                                f"Tâche planifiée : {detail.get('nom', '')}"[:120])
         return results[0] if results else None
 
     def handle_failure(self, task: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:

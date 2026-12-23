@@ -729,13 +729,30 @@ class NexusDesktop:
             return
         window = tk.Toplevel(self.root, bg=BG, padx=18, pady=16)
         window.title('Tâches planifiées')
-        window.geometry('700x520')
+        window.geometry('720x640')
         tk.Label(window, text='Tâches planifiées', bg=BG, fg=ACCENT, font=(FONT, 14, 'bold')).pack(anchor='w')
-        tk.Label(window, text='Elles ne font que lire et prévenir (Notifications). Elles tournent tant que NEXUS est '
-                              'ouvert ; sur le futur serveur maison, en permanence.',
+        tk.Label(window, text='Elles lisent et préviennent (Notifications). Elles tournent tant que NEXUS est '
+                              'ouvert ; sur un serveur maison, en permanence. Pour en créer une, écris-la dans la '
+                              'conversation : « Tous les vendredis, vérifie que la facture d\'eau est arrivée ».',
                  bg=BG, fg=MUTED, font=(FONT, 9), wraplength=660, justify='left').pack(anchor='w', pady=(2, 10))
-        body = tk.Frame(window, bg=BG)
-        body.pack(fill='both', expand=True)
+        # La liste défile : avec les tâches sur mesure, elle dépasse vite la hauteur de la fenêtre.
+        frame = tk.Frame(window, bg=BG)
+        frame.pack(fill='both', expand=True)
+        scroll = ttk.Scrollbar(frame, orient='vertical')
+        scroll.pack(side='right', fill='y')
+        canvas = tk.Canvas(frame, bg=BG, highlightthickness=0, yscrollcommand=scroll.set)
+        canvas.pack(side='left', fill='both', expand=True)
+        scroll.configure(command=canvas.yview)
+        body = tk.Frame(canvas, bg=BG)
+        inner = canvas.create_window((0, 0), window=body, anchor='nw')
+        body.bind('<Configure>', lambda event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(inner, width=event.width))
+
+        def wheel(event) -> None:
+            canvas.yview_scroll(-1 if (event.num == 4 or getattr(event, 'delta', 0) > 0) else 1, 'units')
+
+        for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            window.bind(sequence, wheel)
 
         def toggle(task) -> None:
             if not task['active'] and task['type'] == 'tempo' and not messagebox.askyesno(
@@ -745,6 +762,11 @@ class NexusDesktop:
                 return
             self.planner.set_active(task['id'], not task['active'])
             refresh()
+
+        def remove(task) -> None:
+            if messagebox.askyesno('Supprimer la tâche', f"Supprimer « {task['nom']} » ?", parent=window):
+                self.planner.delete(task['id'])
+                refresh()
 
         def run_now(task, button) -> None:
             button.configure(text='En cours…', state='disabled')
@@ -763,11 +785,13 @@ class NexusDesktop:
         def refresh() -> None:
             for child in body.winfo_children():
                 child.destroy()
-            for task in self.planner.tasks():
+            # Les tâches sur mesure d'abord : ce sont celles que la personne a demandées.
+            for task in sorted(self.planner.tasks(), key=lambda t: (not t['id'].startswith('perso-'), t['id'])):
                 box = tk.Frame(body, bg=PANEL, padx=10, pady=8)
                 box.pack(fill='x', pady=3)
                 state = 'active' if task['active'] else 'inactive'
-                tk.Label(box, text=f"{task['nom']}   ({state})", bg=PANEL, fg=INK if task['active'] else MUTED,
+                mine = ' · sur mesure' if task['id'].startswith('perso-') else ''
+                tk.Label(box, text=f"{task['nom']}   ({state}{mine})", bg=PANEL, fg=INK if task['active'] else MUTED,
                          font=(FONT, 10, 'bold')).pack(anchor='w')
                 detail = task['horaire'].describe()
                 if task['derniere']:
@@ -783,6 +807,9 @@ class NexusDesktop:
                                        padx=10, highlightthickness=0)
                 now_button.configure(command=lambda t=task, b=now_button: run_now(t, b))
                 now_button.pack(side='left', padx=3)
+                if task['id'].startswith('perso-'):         # une tâche sur mesure : la seule sorte qui se supprime
+                    tk.Button(row, text='Supprimer', relief='flat', bd=0, bg=LINE, fg=INK, padx=10, highlightthickness=0,
+                              command=lambda t=task: remove(t)).pack(side='left', padx=3)
 
         refresh()
 

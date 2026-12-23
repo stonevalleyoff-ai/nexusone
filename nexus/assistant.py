@@ -257,6 +257,15 @@ class Assistant:
                 yield text
                 return
         autonomy = self.toolbox.env.autonomy if self.toolbox is not None else None
+        if getattr(autonomy, 'planner', None) is not None and hasattr(autonomy, 'handle_routine'):
+            # « Tous les vendredis, vérifie que la facture d'eau est arrivée » : une tâche planifiée d'un type
+            # connu, lue par le code. Avant l'atelier et la maison : une demande régulière n'est pas faite une fois.
+            from .routines import parse as parse_routine
+            wanted = parse_routine(question, self.skills)
+            if wanted is not None and self._run_routine(wanted, autonomy, conversation, model, question, turn,
+                                                        cancelled, deep, use_tools, author):
+                yield turn.text
+                return
         atelier = getattr(autonomy, 'atelier', None)
         if atelier is not None:
             # « Fusionne a.pdf et b.pdf », « ajoute à courses.txt : … », « vide la corbeille » : reconnu par le
@@ -434,6 +443,67 @@ class Assistant:
 
     # -- notices de travail -----------------------------------------------------------
     # -- l'atelier : PDF, fichiers texte, nettoyage (nexus/atelier.py) ----------------------
+    def _run_routine(self, wanted: Any, autonomy: Any, conversation: int, model: str, question: str, turn: Turn,
+                     cancelled: Callable[[], bool], deep: bool, use_tools: bool, author: str) -> bool:
+        """Crée, propose, liste ou supprime une tâche sur mesure ; la réponse est dans `turn.text`.
+        False : la phrase n'était pas pour le planificateur (la suite de la conversation s'en occupe)."""
+        from . import routines
+        planner, routine, sure, text = autonomy.planner, wanted.routine, True, None
+        if wanted.kind == 'lister':
+            text = routines.listing(planner)
+        elif wanted.kind == 'refus':
+            text = wanted.text
+        elif wanted.kind == 'supprimer':
+            found = routines.find(planner, wanted.text)
+            if not found:
+                return False                 # « supprime la tâche acheter du pain » : la liste de choses à faire
+            if len(found) > 1:
+                text = ('Plusieurs tâches sur mesure correspondent : '
+                        + ' ; '.join(f"« {task['nom']} »" for task in found) + '. Laquelle ?')
+            else:
+                planner.delete(found[0]['id'])
+                text = f"Tâche supprimée : « {found[0]['nom']} » ({found[0]['horaire'].describe()})."
+        elif wanted.kind == 'rappel':
+            text = self.agenda_command(wanted.text) if self.agenda is not None else None
+            if text is None:
+                return False
+        elif wanted.kind == 'inconnu':
+            # Le code a lu l'horaire mais pas la demande : le modèle choisit un type dans une liste fermée, le
+            # code vérifie ses mots, et la tâche n'est que proposée.
+            routine, sure = (self._routine_by_model(wanted, model, question, turn, cancelled, deep)
+                             if use_tools else None), False
+            if routine is None:
+                text = 'Je ne sais pas planifier ça. ' + routines.HELP
+        if text is None:
+            detail, what = routines.plan(routine)
+            result = autonomy.handle_routine(detail, what, source=f'demande : {question[:120]}', sure=sure)
+            if result is not None and result['etat'] == 'propose':
+                turn.act = result['id']
+            elif result is not None and result['etat'] == 'fait':
+                turn.undo = result['id']
+            text = routines.sentence(result)
+        turn.text = text
+        self.store.add(conversation, 'user', question, author)
+        self.store.add(conversation, 'assistant', text, author)
+        return True
+
+    def _routine_by_model(self, wanted: Any, model: str, question: str, turn: Turn, cancelled: Callable[[], bool],
+                          deep: bool) -> Any:
+        from .routines import CHOICE, PROMPT, routine_from_choice
+        model, reason = self.resolve(model, question, deep)
+        info = self.info(model)
+        messages = [{'role': 'system', 'content': PROMPT}, {'role': 'user', 'content': wanted.rest}]
+        parts = []
+        try:
+            for item in self.client.chat_stream(info, messages, num_ctx=self.context_size(info), num_predict=120,
+                                                temperature=0.0, format=CHOICE, cancelled=cancelled):
+                if isinstance(item, str):
+                    parts.append(item)
+        except (Cancelled, OllamaError):
+            return None
+        turn.model, turn.model_reason = model, reason
+        return routine_from_choice(''.join(parts), wanted, question)
+
     @staticmethod
     def _workshop(atelier: Any, autonomy: Any, command: Any, question: str, turn: Turn, *, sure: bool = True) -> str:
         """Fait ou propose le geste demandé ; renseigne ce que l'écran doit offrir (Oui/Non, Ouvrir)."""

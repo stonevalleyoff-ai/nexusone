@@ -1,4 +1,4 @@
-# NEXUS 0.32 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.33 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -234,7 +234,7 @@ Gestion : bouton **Savoir-faire** (Lancer, Activer, Supprimer), ou `nexus savoir
 
 ## Tâches planifiées et notifications (0.11)
 
-NEXUS peut **prendre l'initiative** : à heure fixe, il lit et il prévient. Il n'agit jamais.
+NEXUS peut **prendre l'initiative** : à heure fixe, il lit et il prévient. Il n'agit jamais. Depuis la 0.33, tu peux aussi **créer tes propres tâches en une phrase** : voir « Créer une tâche planifiée en une phrase ».
 
 | Tâche | Par défaut | Ce qu'elle fait |
 | --- | --- | --- |
@@ -1187,6 +1187,58 @@ Ces chiffres sont à lire avec prudence : les 17 demandes sont de moi, sur de pe
 - Sur une clé Live, le nettoyage ne sert presque à rien : tout repart à zéro à chaque démarrage.
 - **La clé Live publiée (0.30) ne contient pas encore l'atelier.** La recette (`live/build-iso.sh`) embarque maintenant PdfCraft, vérifié par son empreinte, et BleachBit ; Mousepad y était déjà. L'image n'a pas été reconstruite ni redémarrée avec.
 
+## Créer une tâche planifiée en une phrase (0.33)
+
+Jusqu'ici, on pouvait activer, désactiver ou décaler les tâches que NEXUS a d'origine. Depuis la 0.33, on en **crée une en l'écrivant dans la conversation** :
+
+![Trois tâches créées en les écrivant : deux par le code, une proposée par le modèle](docs/taches-sur-mesure.png)
+
+| Tu écris | NEXUS crée |
+| --- | --- |
+| « Tous les vendredis, vérifie que la facture d'eau est arrivée » | un guet sur les documents : chaque vendredi, un document « facture d'eau » est-il arrivé depuis la dernière fois ? |
+| « Le 5 de chaque mois, regarde si j'ai reçu un mail de la banque » | un guet sur le courrier : il relève (lecture seule) puis regarde l'expéditeur et l'objet |
+| « Préviens-moi dès que le bulletin de salaire arrive, regarde tous les soirs » | le même guet, discret : il ne parle que le jour où le document est là |
+| « Chaque lundi à 8h, dis-moi ce que j'ai à faire cette semaine » | l'envoi des rendez-vous et des choses à faire des 7 jours qui viennent |
+| « Tous les jours à midi, relève le courrier », « Chaque dimanche, fais une sauvegarde », « Tous les lundis, vérifie les échéances » | un passage de plus d'une tâche que NEXUS a déjà |
+| « Tous les dimanches, fais le check-up du PC » | un savoir-faire à rapport calculé, lancé à heure fixe |
+| « Tous les vendredis à 18h, rappelle-moi de sortir les poubelles » | un rappel régulier, rangé dans l'**agenda** comme les autres rappels |
+
+Les résultats arrivent dans les **notifications**. « Quelles sont mes tâches planifiées ? » les liste, « Supprime la tâche facture d'eau » en retire une, et la fenêtre **Tâches planifiées** les montre en premier, avec un bouton **Supprimer**.
+
+```bash
+nexus taches ajouter "Tous les vendredis, vérifie que la facture d'eau est arrivée"
+nexus taches lancer perso-document-facture-eau      # l'essayer tout de suite
+nexus taches supprimer perso-document-facture-eau   # seules les tâches sur mesure se suppriment
+```
+
+**Qui décide.**
+
+- **Le code lit l'horaire** : chaque jour, chaque semaine ou chaque mois (du 1 au 28), à une heure fixe. Sans heure, il met 9h (8h pour « chaque matin », 19h pour « chaque soir ») **et le dit**. « Toutes les heures » ou « tous les 15 jours » sont refusés, pas arrondis.
+- **Le code lit la demande** pour les tournures courantes et crée la tâche sans appeler de modèle. La création est un geste de l'activité de NEXUS (`planifier`) : elle a un niveau, une ligne au journal et un bouton **Annuler**.
+- **Quand le code ne reconnaît pas la tournure**, le modèle choisit un type dans une liste fermée, par une sortie contrainte. Le code vérifie que les mots qu'il a retenus sont **écrits dans la demande**, et la tâche n'est que **proposée** : rien n'est créé sans « Oui ».
+- **Une tâche sur mesure lit et prévient, elle n'agit pas.** « Tous les soirs, éteins la lumière » et « tous les mois, vide la corbeille » sont refusés avec la raison, et surtout ne sont **pas exécutés une fois** à la place.
+
+**Ce que « arrivé » veut dire.** NEXUS relit le dossier de documents, puis cherche les mots de la demande dans le nom du fichier, le titre, l'émetteur, la catégorie et le résumé de chaque document vu **depuis le passage précédent** (ou depuis le début du mois si tu as dit « la facture du mois »). Les pluriels et les accents ne comptent pas. Un vieux papier qu'on vient seulement de ranger (daté de plus de 60 jours avant la période) n'est pas une arrivée. Chaque document n'est annoncé qu'une fois.
+
+**Mesures.** 24 demandes passées par l'assistant complet, avec les vrais modèles :
+
+| Modèle | Justes | Créées par le code | Proposées par le modèle | Tâches fausses |
+| --- | --- | --- | --- | --- |
+| `qwen3:1.7b` | 24 / 24 | 14 | 3 | 0 |
+| `qwen3.5:2b` | 23 / 24 | 14 | 3 | 1 |
+
+La tâche fausse de `qwen3.5:2b` est une proposition incomplète : « relevé » au lieu de « relevé de la banque ». Elle est restée une proposition. Ces chiffres sont à lire avec prudence : les 24 demandes sont de moi, écrites en connaissant les règles du code. Tes tournures en sortiront plus souvent.
+
+**Limites.**
+
+- **Le guet dépend du nom et du classement des documents.** Un scan nommé `scan0042.pdf` n'est reconnu que si le modèle l'a classé (titre, émetteur). NEXUS ne lit ni ton compte en banque ni un site web : « vérifie que le virement est arrivé » créera un guet qui ne trouvera rien.
+- **Pas de rythme plus fin que le jour**, pas de « du lundi au vendredi », pas de 29, 30 ou 31 du mois.
+- **Pas d'action planifiée** : ni appareil de la maison, ni suppression, ni rangement. C'est un choix, pas un oubli.
+- **Les tâches tournent quand NEXUS tourne** : fenêtre ouverte, ou service `nexus planificateur`. Une tâche manquée est rattrapée une seule fois au réveil.
+- **30 tâches sur mesure au plus.**
+- La création depuis le téléphone passe par la conversation ; l'appli n'a pas d'écran pour les lister ou les supprimer.
+- **La clé Live publiée (0.30) ne contient pas cette version.**
+
 ## 6. Garder ses données : la persistance (avancé)
 
 Par défaut, rien n'est conservé à l'extinction : c'est voulu. Pour garder conversations, modèles téléchargés et réglages, on peut créer une partition de persistance dans l'espace libre de la clé :
@@ -1230,7 +1282,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 424 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 460 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1314,6 +1366,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.29 : tâche en échec relancée, avec les vraies bases et la vraie commande ; image ISO construite et démarrée en machine virtuelle (BIOS, émulation) | relance réussie, puis relance en échec sans boucle ; bureau ouvert, fenêtre NEXUS 0.29.0, modèle annoncé prêt ; le 08/12, image retéléchargée : UEFI et Secure Boot, et l'IA de l'image répond (hors machine virtuelle) ; vrai PC non essayé |
 | 0.31 : notices de travail, vrais modèles (qwen3:1.7b, qwen3.5:2b), vrai bge-m3, vrais tesseract et poppler : jeu inventé de 34 questions, PDF, scans et photo d'un folio ; fenêtre lancée sous X virtuel (réponse, liste, planche zoomée) | 34 / 34 avec chaque modèle après réglage (17 / 20 au premier passage sur les questions nouvelles, voir la section) ; repères d'un scan retrouvés, grille non lue sur scan ; jamais essayé sur de vraies notices de métier |
 | 0.32 : atelier, vrais PdfCraft 0.7.1 et BleachBit (4.6.0 sous Ubuntu, 4.6.2 sous le Debian 13 de la clé), vrais modèles : 17 demandes PDF, fichiers texte, nettoyage d'un dossier personnel jetable ; fenêtre lancée sous X virtuel (demandes, « Oui », « Annuler », fichier ouvert dans Mousepad) | 17 / 17 avec `qwen3:1.7b`, 15 / 17 avec `qwen3.5:2b`, aucun geste faux, originaux intacts ; clé Live non reconstruite, service sous systemd non essayé |
+| 0.33 : tâches sur mesure, vrais modèles : 24 demandes par l'assistant complet ; tâche lancée sur un dossier jetable avec une facture inventée ; fenêtre lancée sous X virtuel (création, « Oui », liste, fenêtre des tâches) | 24 / 24 avec `qwen3:1.7b`, 23 / 24 avec `qwen3.5:2b` (une proposition incomplète) ; guet de courriel essayé sur un faux serveur IMAP seulement ; service sous systemd non essayé |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

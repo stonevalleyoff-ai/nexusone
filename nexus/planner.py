@@ -21,7 +21,10 @@ from typing import Any, Callable
 from urllib import request
 
 DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']
-KINDS = ('savoir-faire', 'echeances', 'tempo')      # types qu'une tâche ajoutée par l'utilisateur peut avoir
+# Types qu'une tâche ajoutée par l'utilisateur peut avoir. Les trois derniers groupes viennent des
+# tâches sur mesure (nexus/routines.py), créées par une phrase.
+KINDS = ('savoir-faire', 'echeances', 'tempo', 'courrier', 'sauvegarde', 'guet-document', 'guet-courriel', 'apercu')
+CUSTOM_PREFIX = 'perso-'       # tâches sur mesure : les seules qui se suppriment
 HEALTH_MINUTES = 5
 TIME_RE = re.compile(r'^([01]?\d|2[0-3])[:h]([0-5]\d)$')
 TEMPO_URL = 'https://www.api-couleur-tempo.fr/api/jourTempo/tomorrow'
@@ -276,6 +279,26 @@ class Planner:
                                    derniere=excluded.derniere''',
                             (task_id, name[:60], kind, target, json.dumps(schedule), int(active),
                              datetime.now().isoformat(timespec='minutes')))
+
+    def delete(self, task_id: str) -> bool:
+        """Supprime une tâche sur mesure. Les tâches d'origine ne se suppriment pas : elles se désactivent."""
+        if not task_id.startswith(CUSTOM_PREFIX):
+            return False
+        with self._lock, self.db:
+            self.db.execute('DELETE FROM deja_signale WHERE cle LIKE ? OR cle LIKE ? OR cle LIKE ?',
+                            (f'passage:{task_id}', f'guet:{task_id}:%', f'guet-absent:{task_id}:%'))
+            return self.db.execute('DELETE FROM taches WHERE id=?', (task_id,)).rowcount > 0
+
+    def stamp(self, key: str) -> str | None:
+        """Ce qu'une tâche a noté sous cette clé (date de son dernier passage, élément déjà signalé)."""
+        with self._lock:
+            row = self.db.execute('SELECT le FROM deja_signale WHERE cle=?', (key,)).fetchone()
+        return row[0] if row else None
+
+    def stamp_set(self, key: str, value: str) -> None:
+        with self._lock, self.db:
+            self.db.execute('INSERT INTO deja_signale(cle, le) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET le=excluded.le',
+                            (key, value))
 
     def set_active(self, task_id: str, active: bool, now: datetime | None = None) -> bool:
         with self._lock, self.db:
@@ -584,6 +607,11 @@ class Runner:
                     f"Le {item['date'].strftime('%d/%m/%Y')} — « {item['extrait']} »\nDocument : {item['path']}",
                     task['id'], once_key=f"echeance:{item['sha']}:{item['date'].isoformat()}:{stage}")
             return f'{len(soon)} échéance(s) dans les {self.deadline_days} jours'
+        if task['type'] in ('guet-document', 'guet-courriel', 'apercu'):      # tâches sur mesure : lire et prévenir
+            from . import routines
+            watch = {'guet-document': routines.watch_documents, 'guet-courriel': routines.watch_mail,
+                     'apercu': routines.overview}[task['type']]
+            return watch(self, task, now)
         if task['type'] == 'savoir-faire':
             from .reports import REPORTS
             from .skills import fill

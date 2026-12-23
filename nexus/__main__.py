@@ -283,6 +283,34 @@ def cmd_taches(args, settings: Settings) -> int:
             last = f"  · dernière : {task['derniere']} ({task['resultat'] or '—'})" if task['derniere'] else ''
             print(f"  [{state}] {task['id']:24} {task['nom']} — {task['horaire'].describe()}{last}")
         print('\nActiver : nexus taches activer ID · Lancer maintenant : nexus taches lancer ID')
+        print('En créer une : nexus taches ajouter "Tous les vendredis, vérifie que la facture d\'eau est arrivée"')
+    elif action == 'ajouter':
+        # Le code seul lit la phrase ici. Les tournures qu'il ne reconnaît pas passent par la conversation,
+        # où le modèle choisit un type et où la tâche n'est que proposée.
+        from . import routines
+        wanted = routines.parse(value, runner.skills)
+        if wanted is None or wanted.kind in ('inconnu', 'lister', 'supprimer', 'rappel'):
+            print('Je n\'ai pas reconnu une tâche régulière que je sais créer. ' + routines.HELP)
+            return 1
+        if wanted.kind == 'refus':
+            print(wanted.text)
+            return 1
+        detail, _ = routines.plan(wanted.routine)
+        try:
+            print(routines.create(planner, detail)[1])
+        except (routines.RoutineError, ValueError) as exc:
+            print(f'Impossible : {exc}')
+            return 1
+        print(f"La retirer : nexus taches supprimer {detail['id']} · L'essayer : nexus taches lancer {detail['id']}")
+    elif action == 'supprimer':
+        from . import routines
+        found = routines.find(planner, value)
+        if len(found) != 1:
+            print('Aucune tâche sur mesure de ce nom (les tâches d\'origine se désactivent, elles ne se suppriment pas).'
+                  if not found else 'Plusieurs tâches correspondent : ' + ', '.join(task['id'] for task in found))
+            return 1
+        planner.delete(found[0]['id'])
+        print(f"Tâche supprimée : {found[0]['nom']}")
     elif action in ('activer', 'desactiver'):
         if action == 'activer' and value == 'veille-tempo':
             print('La veille Tempo lit chaque soir la couleur du lendemain sur Internet '
@@ -1359,9 +1387,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('action', nargs='?', default='liste',
                    help='liste, installer (PdfCraft), nettoyage (aperçu), ou la demande entre guillemets')
     p.add_argument('texte', nargs='?', help='suite de la demande')
-    p = sub.add_parser('taches', help='tâches planifiées (liste, activer, desactiver, lancer, horaire)')
-    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'activer', 'desactiver', 'lancer', 'horaire'])
-    p.add_argument('valeur', nargs='?', help='identifiant de la tâche')
+    p = sub.add_parser('taches', help='tâches planifiées (liste, activer, desactiver, lancer, horaire, ajouter, supprimer)')
+    p.add_argument('action', nargs='?', default='liste',
+                   choices=['liste', 'activer', 'desactiver', 'lancer', 'horaire', 'ajouter', 'supprimer'])
+    p.add_argument('valeur', nargs='?', help='identifiant de la tâche ; pour « ajouter », la phrase entre guillemets : '
+                                             '"Tous les vendredis, vérifie que la facture d\'eau est arrivée"')
     p.add_argument('horaire', nargs='?', help='horaire JSON, ex. {"type": "quotidien", "heure": "19:30"}')
     p = sub.add_parser('notifications', help='notifications des tâches planifiées')
     p.add_argument('--toutes', action='store_true', help='aussi les notifications déjà lues')

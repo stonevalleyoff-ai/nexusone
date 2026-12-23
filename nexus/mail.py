@@ -323,6 +323,13 @@ class Mailbox:
         return [{'boite': a['nom'], 'essai': rows[a['nom']][1], 'reussie': rows[a['nom']][2], 'erreur': rows[a['nom']][3]}
                 for a in self.accounts() if a['nom'] in rows]
 
+    def since(self, start: datetime) -> list[dict[str, Any]]:
+        """Tous les courriels relevés depuis `start`, importants ou non (pour une tâche qui en guette un)."""
+        with self._lock:
+            rows = self.db.execute('SELECT cle, boite, de, adresse, objet, recu, resume FROM courriels WHERE vu_le >= ? '
+                                   'ORDER BY vu_le', (start.isoformat(timespec='minutes'),)).fetchall()
+        return [dict(zip(('cle', 'boite', 'de', 'adresse', 'objet', 'recu', 'resume'), row)) for row in rows]
+
     def important(self, now: datetime | None = None, hours: int = 30) -> list[dict[str, Any]]:
         """Les courriels importants vus depuis `hours` heures (pour le journal et l'appli)."""
         now = now or datetime.now()
