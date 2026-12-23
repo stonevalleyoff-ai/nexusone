@@ -181,11 +181,13 @@ def ocr_image(path: Path, run: Run | None = None, languages: str = 'fra+eng') ->
 
 
 def ocr_pdf_pages(path: Path, numbers: list[int], run: Run | None = None,
-                  languages: str = 'fra+eng') -> dict[int, str]:
+                  languages: str = 'fra+eng', progress: Callable[[int], None] | None = None) -> dict[int, str]:
     """Texte reconnu des pages demandées d'un PDF (chacune est d'abord rendue en image)."""
     found: dict[int, str] = {}
     with tempfile.TemporaryDirectory(prefix='nexus-ocr-') as tmp:
         for number in numbers:
+            if progress is not None:
+                progress(number)
             base = Path(tmp) / f'page-{number}'
             # Image PGM (non compressée) : bien plus rapide à produire qu'un PNG sur un scan bruité.
             code, _out = _exec(['pdftoppm', '-r', str(OCR_DPI), '-gray', '-singlefile',
@@ -208,7 +210,8 @@ class Extraction:
     ocr_tried: bool = False
 
 
-def extract(path: Path, run: Run | None = None, languages: str = '') -> Extraction:
+def extract(path: Path, run: Run | None = None, languages: str = '', *, max_pages: int = MAX_PAGES,
+            max_ocr_pages: int = MAX_OCR_PAGES, progress: Callable[[int], None] | None = None) -> Extraction:
     """Texte de chaque page ; si `languages` est donné, les pages sans texte sont reconnues."""
     suffix = path.suffix.lower()
     if suffix in IMAGE_SUFFIXES:
@@ -216,13 +219,13 @@ def extract(path: Path, run: Run | None = None, languages: str = '') -> Extracti
             return Extraction([''])
         text = ocr_image(path, run, languages)
         return Extraction([text], int(len(clean(text)) >= OCR_MIN_CHARS), True)
-    pages = extract_pages(path, run)
+    pages = extract_pages(path, run, max_pages)
     if suffix != '.pdf' or not languages:
         return Extraction(pages)
     empty = [number for number, text in enumerate(pages, 1) if len(clean(text)) < OCR_MIN_CHARS]
     if not empty:
         return Extraction(pages)
-    recognised = ocr_pdf_pages(path, empty[:MAX_OCR_PAGES], run, languages)
+    recognised = ocr_pdf_pages(path, empty[:max_ocr_pages], run, languages, progress)
     count = 0
     for number, text in recognised.items():
         if len(clean(text)) >= OCR_MIN_CHARS:
@@ -231,18 +234,19 @@ def extract(path: Path, run: Run | None = None, languages: str = '') -> Extracti
     return Extraction(pages, count, True)
 
 
-def extract_pages(path: Path, run: Callable[[list[str]], tuple[int, bytes]] | None = None) -> list[str]:
+def extract_pages(path: Path, run: Callable[[list[str]], tuple[int, bytes]] | None = None,
+                  max_pages: int = MAX_PAGES) -> list[str]:
     """Texte de chaque page. PDF : pdftotext (arguments figés, pas de shell)."""
     if path.suffix.lower() != '.pdf':
         return [path.read_text(encoding='utf-8', errors='replace')]
-    argv = ['pdftotext', '-layout', '-enc', 'UTF-8', '-l', str(MAX_PAGES), str(path), '-']
+    argv = ['pdftotext', '-layout', '-enc', 'UTF-8', '-l', str(max_pages), str(path), '-']
     if run is not None:
         code, out = run(argv)
     else:
         program = shutil.which('pdftotext', path='/usr/bin:/bin')
         if program is None:
             raise OllamaError('pdftotext est absent (paquet poppler-utils)')
-        done = subprocess.run([program, *argv[1:]], capture_output=True, timeout=60,
+        done = subprocess.run([program, *argv[1:]], capture_output=True, timeout=60 + max_pages // 5,
                               stdin=subprocess.DEVNULL, check=False)
         code, out = done.returncode, done.stdout
     if code != 0:
@@ -258,21 +262,25 @@ def clean(text: str) -> str:
     return '\n'.join(line for line in lines if line)
 
 
-def chunk_pages(pages: list[str]) -> list[tuple[int, str]]:
+def chunk_pages(pages: list[str], size: int = CHUNK_CHARS, overlap: int = CHUNK_OVERLAP) -> list[tuple[int, str]]:
     """(numéro de page, passage) ; les passages se chevauchent un peu pour ne rien couper."""
     chunks = []
     for number, raw in enumerate(pages, 1):
         text = clean(raw)
         start = 0
         while start < len(text):
-            end = min(len(text), start + CHUNK_CHARS)
+            end = min(len(text), start + size)
             if end < len(text):  # couper sur une fin de ligne ou de phrase si possible
-                cut = max(text.rfind('\n', start + CHUNK_CHARS // 2, end), text.rfind('. ', start + CHUNK_CHARS // 2, end))
+                cut = max(text.rfind('\n', start + size // 2, end), text.rfind('. ', start + size // 2, end))
                 end = cut + 1 if cut > 0 else end
             chunks.append((number, text[start:end].strip()))
             if end >= len(text):
                 break
-            start = max(end - CHUNK_OVERLAP, start + 1)
+            start = max(end - overlap, start + 1)
+            # Reprendre au début d'un mot plutôt qu'au milieu (« ice maximale »).
+            space = max(text.find(' ', start, start + 40), text.find('\n', start, start + 40))
+            if 0 < space < end and text[start - 1] not in ' \n':
+                start = space + 1
     return [(page, text) for page, text in chunks if text]
 
 
@@ -401,10 +409,17 @@ class VectorIndex:
 
 # ------------------------------------------------------------------------- bibliothèque
 class Library:
+    # Limites par bibliothèque : celle des notices de travail (nexus/technique.py) en a de plus larges.
+    max_pages, max_ocr_pages, max_file_bytes = MAX_PAGES, MAX_OCR_PAGES, MAX_FILE_BYTES
+    chunk_chars, chunk_overlap = CHUNK_CHARS, CHUNK_OVERLAP
+
     def __init__(self, db_path: Path | str, root: Path, client: OllamaClient | None = None, *,
                  embed_model: str | None = 'bge-m3', llm_model: str | None = None,
-                 run: Callable[[list[str]], tuple[int, bytes]] | None = None, ocr: bool | None = None):
+                 run: Callable[[list[str]], tuple[int, bytes]] | None = None, ocr: bool | None = None,
+                 exclude: Path | None = None):
         self.root = Path(root).expanduser().resolve()
+        # Dossier laissé de côté (les notices de travail, si elles sont rangées dans les documents).
+        self.exclude = Path(exclude).expanduser().resolve() if exclude is not None else None
         self.client, self.embed_model, self.llm_model, self._run = client, embed_model, llm_model, run
         self._lock = threading.RLock()
         self._index: VectorIndex | None = None
@@ -472,7 +487,8 @@ class Library:
     def _files(self) -> list[Path]:
         found = []
         for current, dirs, files in os.walk(self.root):
-            dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+            dirs[:] = sorted(d for d in dirs if not d.startswith('.')
+                             and (self.exclude is None or (Path(current) / d).resolve() != self.exclude))
             for name in sorted(files):
                 path = Path(current) / name
                 if (not name.startswith('.') and path.suffix.lower() in SUFFIXES and path.is_file()
@@ -510,7 +526,7 @@ class Library:
         rel = self._relative(path)
         try:
             size = path.stat().st_size
-            if size > MAX_FILE_BYTES:
+            if size > self.max_file_bytes:
                 raise ValueError('fichier trop gros')
             digest = sha256(path)
             row = self.db.execute('SELECT id, sha256, category, status, ocr FROM documents WHERE path=?',
@@ -569,9 +585,10 @@ class Library:
 
     def _index_file(self, path: Path, rel: str, digest: str, size: int, old_id: int | None,
                     classify: bool) -> str:
-        extraction = extract(path, self._run, self.ocr_languages)
+        extraction = extract(path, self._run, self.ocr_languages, max_pages=self.max_pages,
+                             max_ocr_pages=self.max_ocr_pages, progress=self._ocr_progress)
         pages = extraction.pages
-        chunks = chunk_pages(pages)
+        chunks = chunk_pages(pages, self.chunk_chars, self.chunk_overlap)
         chars = sum(len(text) for _, text in chunks)
         status = 'indexé' if chars >= 20 else 'sans_texte'
         ocr = 1 if extraction.ocr_pages else 2 if extraction.ocr_tried else 0
@@ -589,9 +606,15 @@ class Library:
                 if vectors:
                     self.db.execute('INSERT INTO vectors VALUES (?,?,?)',
                                     (chunk_id, self.embed_model, to_blob(vectors[index])))
+        self._after_index(doc_id, path, pages)
         if classify and status == 'indexé':
             self.classify(doc_id)
         return status
+
+    _ocr_progress: Callable[[int], None] | None = None     # appelé avant chaque page reconnue (longs scans)
+
+    def _after_index(self, doc_id: int, path: Path, pages: list[str]) -> None:
+        """Crochet : ce qu'une bibliothèque spécialisée ajoute après avoir indexé un fichier."""
 
     def _reembed_missing(self, progress: Callable[[str], None]) -> int:
         """Après un changement de modèle d'embedding : recalcule les vecteurs manquants."""
@@ -886,6 +909,7 @@ class Library:
                use_vectors: bool = True) -> list[dict[str, Any]]:
         """Passages les plus pertinents : fusion pondérée des rangs mots-clés + sens (RRF)."""
         ranks: dict[int, float] = {}
+        cosines: dict[int, float] = {}       # similarité de sens, quand elle a pu être calculée
         query = self._fts_query(question)
         if fts_weight is None:
             fts_weight = FTS_WEIGHT_IDENTIFIER if IDENTIFIER_RE.search(question) else FTS_WEIGHT
@@ -911,8 +935,9 @@ class Library:
                 self._index = VectorIndex(self.db.execute(
                     'SELECT chunk_id, data FROM vectors WHERE model=?', (self.embed_model,)))
                 self._index_signature = signature
-            for position, (chunk_id, _score) in enumerate(self._index.search(vector, 30)):
+            for position, (chunk_id, score) in enumerate(self._index.search(vector, 30)):
                 ranks[chunk_id] = ranks.get(chunk_id, 0) + 1 / (60 + position)
+                cosines[chunk_id] = score
         best = sorted(ranks, key=lambda cid: -ranks[cid])[:k]
         results = []
         for chunk_id in best:
@@ -920,7 +945,8 @@ class Library:
                                      JOIN documents d ON d.id=c.doc_id WHERE c.id=?''', (chunk_id,)).fetchone()
             if row:
                 results.append({'text': row[0], 'page': row[1], 'path': row[2], 'title': row[3],
-                                'date': row[4], 'ocr': row[5] == 1, 'score': round(ranks[chunk_id], 5)})
+                                'date': row[4], 'ocr': row[5] == 1, 'score': round(ranks[chunk_id], 5),
+                                'cos': round(cosines[chunk_id], 4) if chunk_id in cosines else None})
         return results
 
     def expenses(self, category: str | None = None, year: int | None = None,

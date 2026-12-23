@@ -50,6 +50,7 @@ class Env:
     library: Any = None  # nexus.library.Library, si la bibliothèque de documents est configurée
     agenda: Any = None   # nexus.agenda.Agenda : rendez-vous et choses à faire
     mailbox: Any = None  # nexus.mail.Mailbox : courriels importants déjà relevés (résumés)
+    technique: Any = None  # nexus.technique.Technique : notices et schémas de travail, à part des papiers
     maison: Any = None   # nexus.maison.Maison : Home Assistant (lecture ; les commandes passent par l'activité)
     autonomy: Any = None # nexus.autonomy.Autonomy : où une commande d'appareil devient un geste, proposé ou fait
 
@@ -465,6 +466,24 @@ def rechercher_documents(env: Env, question: str) -> str:
     return '\n\n'.join(lines)
 
 
+def notices(env: Env, question: str) -> str:
+    """Notices et schémas de travail : extraits pertinents et emplacement des repères cités."""
+    technique = env.technique
+    if technique is None or not technique.has_documents():
+        return 'Aucune notice de travail indexée (commande : nexus notices indexer).'
+    found = technique.lookup(question)
+    if found.refused:
+        return found.refused + ' Dire que l\'information ne figure pas dans les notices.'
+    if found.empty:
+        return 'Rien de pertinent dans les notices de travail : dire que l\'information n\'y figure pas.'
+    parts = []
+    if found.passages:
+        parts.append('Extraits des notices (répondre uniquement d\'après eux, citer [fichier, page]) :\n\n'
+                     + found.excerpts())
+    parts += [text for text in (found.places(), found.nearby(), found.caution()) if text]
+    return '\n\n'.join(parts)
+
+
 def depenses(env: Env, categorie: str = 'toutes', annee: int = 0, emetteur: str = '') -> str:
     from .library import CATEGORIES, money
     library = env.library
@@ -519,6 +538,7 @@ class Tool:
     params: dict[str, dict] = field(default_factory=dict)
     required: tuple[str, ...] = ()
     func: Callable[..., str] = lambda env: ''
+    available: Callable[[Env], bool] | None = None   # None : toujours proposé au modèle
 
     def schema(self) -> dict[str, Any]:
         props = {k: {kk: vv for kk, vv in v.items() if kk != 'default'} for k, v in self.params.items()}
@@ -566,6 +586,11 @@ TOOLS = [
          "Cherche la réponse à une question DANS le contenu des documents de l'utilisateur "
          "(factures, contrats, impôts, santé…) et renvoie les passages avec leur source.",
          {'question': {'type': 'string', 'maxLength': 300}}, ('question',), func=rechercher_documents),
+    Tool('notices', 'Notices de travail',
+         "Cherche dans les notices, manuels et schémas techniques du travail (matériel, réglages, codes de défaut, "
+         "repères de schéma) et renvoie les extraits avec leur source.",
+         {'question': {'type': 'string', 'maxLength': 300}}, ('question',), func=notices,
+         available=lambda env: env.technique is not None and env.technique.has_documents()),
     Tool('depenses', 'Dépenses',
          "Additionne les montants des factures et documents classés, par catégorie, année ou émetteur.",
          {'categorie': {'type': 'string', 'enum': ['toutes', 'energie', 'logement', 'impots', 'banque', 'sante',
@@ -595,7 +620,7 @@ class Toolbox:
         self.tools = {t.name: t for t in (tools or TOOLS)}
 
     def schemas(self) -> list[dict[str, Any]]:
-        return [t.schema() for t in self.tools.values()]
+        return [t.schema() for t in self.tools.values() if t.available is None or t.available(self.env)]
 
     def label(self, name: str) -> str:
         tool = self.tools.get(name)

@@ -1,4 +1,4 @@
-# NEXUS 0.30 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.31 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -170,6 +170,8 @@ Une ligne **« Sources consultées »** indique les fichiers et les pages sur le
 - **Un petit modèle peut encore broder** à partir d'un document (vu : une étape de résiliation inventée, des « charges comprises » qui ne l'étaient pas). D'où les sources affichées : **pour une décision importante, ouvre le document**.
 - **Le classement prend environ 10 s par document** sur un processeur sans carte graphique. Une première indexation de 1 000 documents prendrait donc quelques heures, en arrière-plan.
 - **Les scans sans texte ne sont pas encore lus.**
+
+Pour les notices et les schémas du travail, voir « Les notices de travail » plus bas : une bibliothèque à part, qui ne classe rien et cite sa ligne.
 
 Réglages : `NEXUS_BIBLIOTHEQUE` (dossier), `NEXUS_EMBED_MODEL`. Le modèle d'embedding s'installe avec `ollama pull bge-m3`. Après un changement de modèle, `nexus docs indexer` recalcule les vecteurs sans relire les PDF.
 
@@ -1036,6 +1038,78 @@ Ce qu'il faut savoir :
 
 **Vérifié aussi, sans rien avoir à changer : le classement en série avec le gros modèle.** Les essais d'Omni montraient que colibrì ne relit pas le début d'une demande qu'il a déjà lu. NEXUS envoie les consignes de classement avant le document, toujours les mêmes : mesuré avec le moteur tenu par NEXUS (Inkling-2-Mini, 4 cœurs, sans carte graphique), trois documents courts à la suite, le premier mot arrive après 118 s, 131 s, puis 65 s. Les consignes (356 jetons sur 700 environ) sont relues pour les deux premiers documents, puis reprises sans être relues. Régler `COLI_PARK_MIN=256` ne fait pas gagner le deuxième. Une tournée de nuit de plusieurs documents en profite donc déjà ; un document isolé, non.
 
+## Les notices de travail : un assistant technique qui cite sa ligne (0.31)
+
+NEXUS peut répondre à partir des **notices et des schémas de ton travail** : couples de serrage, codes de défaut, réglages d'usine, « où est le relais K12 ? ». Le modèle n'est **pas entraîné** sur ces documents : NEXUS les lit, les indexe, retrouve les bons passages à chaque question et le modèle répond à partir d'eux seulement. Retire les notices, NEXUS redevient exactement ce qu'il était. Une notice mise à jour est prise en compte en la réindexant.
+
+C'est une bibliothèque **à part** de tes papiers personnels : son propre dossier (`~/Notices`), sa propre base, jamais de classement ni de rangement. La bibliothèque personnelle ne lit pas ce dossier, même s'il se trouve dans `~/Documents`.
+
+```bash
+nexus notices indexer                    # lit les notices du dossier (PDF, scans, photos, texte)
+nexus notices liste                      # ce qui est indexé : pages, planches de schéma, repères
+nexus notices demander "Quel couple pour l'écrou de roue ?"
+nexus notices chercher "couple écrou"    # les extraits retrouvés, sans passer par le modèle
+nexus notices repere K12                 # où ce repère est écrit : fichier, planche, zone
+nexus notices repere K12 --image k12.png # la planche en image, le repère encadré (--entiere : toute la planche)
+nexus notices essai questions.json       # mesure les réponses sur TES questions (voir plus bas)
+```
+
+Dans la fenêtre : le bouton **Notices techniques** (liste, mise à jour, recherche d'un repère) et la case **Notices seulement** au-dessus de la conversation. Case cochée, NEXUS ne répond qu'à partir des notices. Case décochée, il y passe de lui-même quand la question nomme un repère qu'elles contiennent (« le variateur affiche E047 ») ou parle de notice, de schéma, de planche.
+
+![Une réponse avec la ligne de la notice recopiée dessous](docs/notices-reponse.png)
+
+![Un repère retrouvé sur un folio, encadré](docs/notices-planche.png)
+
+**Ce que le code garantit, sans s'en remettre au modèle.**
+
+- **Rien dans les notices, pas de réponse.** Un code ou un repère écrit nulle part (« E099 »), un sujet dont aucune notice ne parle (« réducteur du convoyeur ») : NEXUS répond « Je ne trouve pas… » sans même interroger le modèle.
+- **La ligne de la notice, recopiée sous la réponse.** `Dans la notice : « Écrou de roue M16 : 95 Nm. » [Pompe…, page 2]`. C'est le code qui la recopie, pas le modèle. Si cette ligne ne parle pas de ce que tu demandais, un avertissement le dit : un modèle peut donner la référence d'une garniture pour celle d'un roulement, la ligne citée le montre aussitôt.
+- **Un chiffre absent des extraits est signalé** (« ⚠ À vérifier dans la notice : « 120 » ne figure dans aucun extrait cité »).
+- **Un mot de la question que les notices n'écrivent nulle part est signalé** (« culasse » dans une notice de pompe).
+- **« Où est K12 ? » est répondu par le code** : fichier, planche, zone du folio. Un bouton ouvre la planche, zoomée sur le repère encadré.
+- **Le modèle n'a aucun outil en main** pendant une réponse sur les notices, et les extraits lui sont présentés comme des données, pas comme des consignes.
+
+**Les schémas : NEXUS les retrouve et les montre, il ne les lit pas.** Sur une page de schéma, chaque mot est indexé avec sa position : repères de composants (`-KM1`, `=A1+S2-K7` se retrouve aussi par `K7`), bornes (`X1` donne `X1:1` à `X1:4`), cartouche. Quand le folio porte une grille (colonnes 1 à 8, lignes A à F), la réponse donne la case : « planche 1, zone C6 ». Sinon, et souvent sur un scan où la grille est mal lue, elle dit « en haut à gauche ». Suivre un fil d'une borne à l'autre reste ton travail : aucun modèle de cette taille ne le fait de façon fiable, et NEXUS ne s'y risque pas.
+
+**PDF sortis d'un logiciel et scans.** Un PDF vectoriel donne le texte exact. Un scan ou une photo passe par la reconnaissance de texte (tesseract) : les repères y sont retrouvés avec la mention « lu sur un scan », et une lecture voisine est proposée comme telle (« KA5 », écrit « -KAS » sur le scan). Sur un scan, vérifie toujours un chiffre à l'image : un 8 peut avoir été lu 3.
+
+### Mesurer sur tes questions
+
+Avant de te fier à l'assistant, écris une trentaine de vraies questions de ton métier, avec la réponse attendue, et quelques questions dont la réponse **n'est pas** dans tes notices :
+
+```json
+[
+ {"question": "Quel est le couple de serrage de l'écrou de roue ?", "attendu": ["95 Nm"], "fichier": "Pompe", "page": 2},
+ {"question": "Quel est le couple de serrage de la culasse ?", "absent": true}
+]
+```
+
+`nexus notices essai questions.json` dit, question par question, si le bon extrait a été retrouvé, si la réponse contient la valeur attendue, et si NEXUS a bien refusé quand la notice n'en dit rien. `--sans-modele` ne mesure que la recherche (quelques secondes). Un exemple complet : `docs/notices-questions.exemple.json`.
+
+**Mesures.** Jeu inventé pour les tests (`tests/notices.py` : une notice de pompe, un guide de variateur, un folio d'armoire avec grille, et les mêmes en scans), vrai bge-m3, vrais modèles, processeur seul :
+
+| Mesure | qwen3:1.7b | qwen3.5:2b |
+| --- | --- | --- |
+| 14 questions de `docs/notices-questions.exemple.json` (11 avec réponse, 3 sans) | 14 / 14 | 14 / 14 |
+| 20 autres questions, tournées autrement (« A combien je serre le bouchon de vidange ? »), dont 7 sans réponse dans les notices | 20 / 20 | 20 / 20 |
+| Bon extrait retrouvé (recherche seule, 24 questions avec réponse) | 24 / 24 | 24 / 24 |
+| Réponses contenant un chiffre absent des extraits | 0 | 0 |
+
+À lire avec prudence. Ce jeu est petit (trois documents, six pages et un folio), et c'est moi qui l'ai écrit. Les 20 « autres » questions ont été écrites avant les trois derniers réglages, mais deux de ces réglages corrigent des échecs vus sur elles : au premier passage, le petit modèle en réussissait 17 sur 20 (deux refus à tort, et la référence de la garniture donnée pour celle d'un roulement, cas que la ligne citée signale désormais). Ces chiffres disent que la mécanique marche, pas ce qu'elle vaudra sur tes notices : c'est à `nexus notices essai` de le dire, avec tes questions. Les réponses sont rédigées à température zéro : la même question donne la même réponse.
+
+Indexation mesurée ici (processeur seul) : 13 s pour ces cinq fichiers dont deux scans ; 30 s pour un vrai schéma électronique d'une page (750 mots posés, grille reconnue) et sa fiche technique de 14 pages. Une réponse prend quelques secondes, à environ 11 jetons par seconde avec le petit modèle.
+
+**Limites.**
+
+- Le modèle rédige encore la réponse : il peut mal recopier ou refuser à tort. Les garde-fous ci-dessus rattrapent les chiffres inventés et montrent la ligne source ; ils ne remplacent pas un coup d'œil à cette ligne avant un geste qui compte.
+- Les tableaux passent selon le PDF : une valeur dont l'intitulé est sur une autre ligne est moins bien retrouvée.
+- Les schémas sont cherchés par leur texte seulement. Un symbole sans repère n'est pas retrouvé.
+- Sans le modèle de sens `bge-m3` (c'est le cas de la clé Live), la recherche se fait par mots : elle rate les questions posées avec d'autres mots que ceux de la notice.
+- Le dossier des notices n'est pas dans la sauvegarde de NEXUS (seul son index l'est) : garde tes originaux ailleurs.
+- Vérifie que tu as le droit de copier ces documents sur cette machine. Rien n'en sort, mais certaines notices sont confidentielles.
+
+Réglages : `NEXUS_NOTICES` (dossier, `~/Notices` par défaut). Jusqu'à 2 000 pages par fichier, dont 800 reconnues sur image.
+
 ## 6. Garder ses données : la persistance (avancé)
 
 Par défaut, rien n'est conservé à l'extinction : c'est voulu. Pour garder conversations, modèles téléchargés et réglages, on peut créer une partition de persistance dans l'espace libre de la clé :
@@ -1079,7 +1153,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 354 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 384 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1161,6 +1235,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.28 : mises à jour sous un vrai systemd, compte ordinaire : installation, passage de témoin, version qui plante, annulation | OK (7 vérifications dans la section) ; vrai dépôt GitHub sur un vrai mini-PC non essayé |
 | 0.30 : Home Assistant 2026.12.0 réel (conteneur officiel, Podman et Docker) : installation finie par NEXUS, lecture, commande, annulation, refus ; serveur HTTPS et parcours de l'appli rejoué requête par requête | OK (détail dans la section) ; vrais appareils et vrai téléphone non essayés |
 | 0.29 : tâche en échec relancée, avec les vraies bases et la vraie commande ; image ISO construite et démarrée en machine virtuelle (BIOS, émulation) | relance réussie, puis relance en échec sans boucle ; bureau ouvert, fenêtre NEXUS 0.29.0, modèle annoncé prêt ; le 08/12, image retéléchargée : UEFI et Secure Boot, et l'IA de l'image répond (hors machine virtuelle) ; vrai PC non essayé |
+| 0.31 : notices de travail, vrais modèles (qwen3:1.7b, qwen3.5:2b), vrai bge-m3, vrais tesseract et poppler : jeu inventé de 34 questions, PDF, scans et photo d'un folio ; fenêtre lancée sous X virtuel (réponse, liste, planche zoomée) | 34 / 34 avec chaque modèle après réglage (17 / 20 au premier passage sur les questions nouvelles, voir la section) ; repères d'un scan retrouvés, grille non lue sur scan ; jamais essayé sur de vraies notices de métier |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

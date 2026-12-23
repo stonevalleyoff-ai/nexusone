@@ -5,6 +5,7 @@ les widgets ne sont manipulés que par le fil principal, via une file.
 """
 from __future__ import annotations
 
+import base64
 from queue import Empty, Queue
 import re
 import threading
@@ -78,7 +79,9 @@ class NexusDesktop:
         self.library = settings.open_library(self.client, lambda: self.chooser.pick('fond').name)
         self.agenda = settings.open_agenda()
         self.mailbox = settings.open_mailbox(self.client, self.chooser)
-        toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox, maison=settings.open_maison()))
+        self.technique = settings.open_technique(self.client)
+        toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox,
+                              maison=settings.open_maison(), technique=self.technique))
         self.assistant = Assistant(self.client, self.store, num_ctx=settings.num_ctx, toolbox=toolbox,
                                    souvenirs=settings.open_souvenirs(self.client), agenda=self.agenda,
                                    skills=settings.open_skills(toolbox), chooser=self.chooser)
@@ -155,6 +158,7 @@ class NexusDesktop:
         self._button(side, 'Ce que NEXUS sait de moi', self.open_memory).pack(fill='x')
         self._button(side, 'Savoir-faire', self.open_skills).pack(fill='x', pady=(6, 0))
         self._button(side, 'Agenda', self.open_agenda).pack(fill='x', pady=(6, 0))
+        self._button(side, 'Notices techniques', self.open_notices).pack(fill='x', pady=(6, 0))
         self._button(side, 'Activité de NEXUS', self.open_activity).pack(fill='x', pady=(6, 0))
         self._button(side, 'Tâches planifiées', self.open_tasks).pack(fill='x', pady=(6, 0))
         self.notes_button = self._button(side, 'Notifications', self.open_notifications)
@@ -194,6 +198,11 @@ class NexusDesktop:
         tk.Checkbutton(top, text='Consulter la machine', variable=self.use_tools, bg=BG, fg=MUTED,
                        selectcolor=FIELD, activebackground=BG, activeforeground=INK,
                        highlightthickness=0, bd=0, font=(FONT, 9)).pack(side='right')
+        # Coché : NEXUS ne répond qu'à partir des notices de travail, page à l'appui, ou dit qu'il ne trouve pas.
+        self.tech_mode = tk.BooleanVar(value=False)
+        tk.Checkbutton(top, text='Notices seulement', variable=self.tech_mode, bg=BG, fg=MUTED,
+                       selectcolor=FIELD, activebackground=BG, activeforeground=INK,
+                       highlightthickness=0, bd=0, font=(FONT, 9)).pack(side='right', padx=(0, 12))
 
         self.banner = tk.Label(main, text='', bg='#3a2a10', fg=WARN, justify='left', anchor='w',
                                padx=12, pady=8, font=(FONT, 9), wraplength=760)
@@ -398,6 +407,206 @@ class NexusDesktop:
         count = self.planner.unread() if getattr(self, 'planner', None) else 0
         self.notes_button.configure(text=f'Notifications ({count})' if count else 'Notifications',
                                     bg='#1f7fa8' if count else LINE)
+
+    # -- notices techniques ---------------------------------------------------------
+    def _offer_sheets(self, sheets: list[dict]) -> None:
+        """Sous la réponse : un bouton par page ou planche à regarder."""
+        line = tk.Frame(self.transcript, bg=PANEL)
+        tk.Label(line, text='Voir :', bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side='left')
+        for sheet in sheets[:4]:
+            title = sheet['titre'] if len(sheet['titre']) <= 46 else sheet['titre'][:20] + '…' + sheet['titre'][-24:]
+            tk.Button(line, text=title, relief='flat', bd=0, bg=LINE, fg=INK, font=(FONT, 9), padx=8,
+                      highlightthickness=0, cursor='hand2',
+                      command=lambda s=sheet: self.open_sheet(s['fichier'], s['page'], s.get('cadre'), s['titre'])
+                      ).pack(side='left', padx=(8, 0))
+        self.transcript.configure(state='normal')
+        self.transcript.window_create('end', window=line)
+        self.transcript.insert('end', '\n')
+        self.transcript.configure(state='disabled')
+        self.transcript.see('end')
+
+    def open_sheet(self, path: str, page: int, box=None, title: str = '') -> None:
+        """La page ou la planche en image, le repère encadré ; on bascule entre la vue entière et le zoom."""
+        if self.technique is None:
+            return
+        window = tk.Toplevel(self.root, bg=BG, padx=12, pady=10)
+        window.title(title or f'{path}, page {page}')
+        window.geometry('1100x760')
+        bar = tk.Frame(window, bg=BG)
+        bar.pack(fill='x')
+        info = tk.Label(bar, text=f'{path} — page {page}', bg=BG, fg=MUTED, font=(FONT, 9))
+        info.pack(side='left')
+        frame = tk.Frame(window, bg=PANEL)
+        frame.pack(fill='both', expand=True, pady=(8, 0))
+        scroll_y = ttk.Scrollbar(frame, orient='vertical')
+        scroll_x = ttk.Scrollbar(frame, orient='horizontal')
+        canvas = tk.Canvas(frame, bg='#ffffff', highlightthickness=0, xscrollcommand=scroll_x.set,
+                           yscrollcommand=scroll_y.set)
+        scroll_y.configure(command=canvas.yview)
+        scroll_x.configure(command=canvas.xview)
+        scroll_y.pack(side='right', fill='y')
+        scroll_x.pack(side='bottom', fill='x')
+        canvas.pack(fill='both', expand=True)
+        canvas.bind('<ButtonPress-1>', lambda event: canvas.scan_mark(event.x, event.y))     # glisser pour déplacer
+        canvas.bind('<B1-Motion>', lambda event: canvas.scan_dragto(event.x, event.y, gain=1))
+        state = {'zoom': box is not None}
+
+        def show(data, error: str = '') -> None:
+            if not window.winfo_exists():
+                return
+            canvas.delete('all')
+            if error:
+                info.configure(text=error, fg=BAD)
+                return
+            image = tk.PhotoImage(data=base64.b64encode(data))
+            canvas.image = image        # sans cette référence, Tk efface l'image
+            canvas.create_image(0, 0, image=image, anchor='nw')
+            canvas.configure(scrollregion=(0, 0, image.width(), image.height()))
+            if box is not None and not state['zoom']:       # amener le repère dans la fenêtre
+                canvas.xview_moveto(max(0.0, (box[0] + box[2]) / 2 - 0.35))
+                canvas.yview_moveto(max(0.0, (box[1] + box[3]) / 2 - 0.35))
+            info.configure(text=f'{path} — page {page}' + (' — autour du repère' if state['zoom'] else ''), fg=MUTED)
+
+        def load() -> None:
+            info.configure(text='Préparation de l\'image…', fg=MUTED)
+            zoom = state['zoom']
+
+            def work() -> None:
+                try:
+                    data = self.technique.render(path, page, tuple(box) if box else None, zoom=zoom)
+                    self.events.put(('call', lambda: show(data)))
+                except Exception as exc:
+                    self.events.put(('call', lambda text=str(exc): show(None, f'Image impossible : {text}')))
+            threading.Thread(name='nexus-planche', target=work, daemon=True).start()
+
+        def toggle() -> None:
+            state['zoom'] = not state['zoom']
+            switch.configure(text='Voir la planche entière' if state['zoom'] else 'Zoom sur le repère')
+            load()
+
+        if box is not None:
+            switch = self._button(bar, 'Voir la planche entière', toggle)
+            switch.pack(side='right')
+        load()
+
+    def open_notices(self) -> None:
+        """Les notices de travail : ce qui est indexé, mise à jour de l'index, recherche d'un repère."""
+        if self.technique is None:
+            folder = self.settings.technique_root
+            if folder is None or not messagebox.askyesno(
+                    'Notices techniques', f'Le dossier des notices n\'existe pas encore.\n\nCréer {folder} ?\n\n'
+                    'Tu y déposeras ensuite tes notices et tes schémas (PDF, scans, photos).', parent=self.root):
+                return
+            folder.mkdir(parents=True, exist_ok=True)
+            self.technique = self.settings.open_technique(self.client)
+            if self.technique is None:
+                return
+            self.assistant.toolbox.env.technique = self.technique
+        tech = self.technique
+        window = tk.Toplevel(self.root, bg=BG, padx=18, pady=16)
+        window.title('Notices techniques')
+        window.geometry('760x600')
+        tk.Label(window, text='Notices techniques', bg=BG, fg=ACCENT, font=(FONT, 14, 'bold')).pack(anchor='w')
+        tk.Label(window, text=f'Dépose tes notices et tes schémas (PDF, scans, photos) dans {tech.root} puis '
+                              'touche « Mettre à jour ». Coche « Notices seulement » au-dessus de la conversation : '
+                              'NEXUS ne répond alors qu\'à partir d\'elles, page à l\'appui. Il retrouve et montre les '
+                              'planches, mais ne lit pas le câblage à ta place.',
+                 bg=BG, fg=MUTED, font=(FONT, 9), wraplength=720, justify='left').pack(anchor='w', pady=(2, 8))
+        summary = tk.Label(window, text='', bg=BG, fg=INK, font=(FONT, 10), justify='left', wraplength=720)
+        summary.pack(anchor='w')
+        row = tk.Frame(window, bg=BG)
+        row.pack(fill='x', pady=(10, 0))
+        tk.Label(row, text='Repère', bg=BG, fg=MUTED, font=(FONT, 10)).pack(side='left')
+        entry = tk.Entry(row, bg=FIELD, fg=INK, insertbackground=INK, relief='flat', font=(FONT, 11), width=18)
+        entry.pack(side='left', padx=(8, 0), ipady=5)
+        progress = tk.Label(window, text='', bg=BG, fg=ACCENT, font=(FONT, 9), wraplength=720, justify='left')
+        progress.pack(anchor='w', pady=(6, 0))
+        frame = tk.Frame(window, bg=PANEL)
+        frame.pack(fill='both', expand=True, pady=(8, 0))
+        scroll = ttk.Scrollbar(frame, orient='vertical')
+        scroll.pack(side='right', fill='y')
+        listing = tk.Listbox(frame, bg=PANEL, fg=INK, selectbackground=LINE, selectforeground=INK, relief='flat',
+                             highlightthickness=0, activestyle='none', font=(FONT, 10), bd=0,
+                             yscrollcommand=scroll.set)
+        listing.pack(fill='both', expand=True, padx=10, pady=8)
+        scroll.configure(command=listing.yview)
+        rows: list = []          # ce que chaque ligne ouvre : (fichier, page, cadre, titre) ou None
+
+        def alive() -> bool:
+            return bool(window.winfo_exists())
+
+        def overview() -> None:
+            if not alive():
+                return
+            stats = tech.stats()
+            summary.configure(text=(
+                f"{stats['notices']} notice(s) · {stats['pages']} page(s) · {stats['planches']} planche(s) de schéma · "
+                f"{stats['repères']} repère(s)"
+                + ('' if stats['sens'] else '\nRecherche par mots seulement : le modèle de recherche par le sens '
+                                            '(bge-m3) n\'est pas installé.')
+                + ('' if stats['reconnaissance'] else '\nLes scans ne sont pas lus : tesseract n\'est pas installé.')))
+            listing.delete(0, 'end')
+            rows.clear()
+            for doc in tech.notices():
+                scanned = ' · scan' if doc['ocr'] else ''
+                state = '' if doc['status'] == 'indexé' else f" · {doc['status']}"
+                listing.insert('end', f"{doc['path']}   ({doc['pages']} p., {doc['planches']} planche(s), "
+                                      f"{doc['repères']} repère(s){scanned}{state})")
+                rows.append((doc['path'], 1, None, doc['path']) if doc['status'] == 'indexé' else None)
+            if not rows:
+                listing.insert('end', 'Aucune notice indexée pour l\'instant.')
+
+        def find(_event=None) -> None:
+            label = entry.get().strip()
+            if not label:
+                overview()
+                return
+            hits = tech.find_label(label, 40)
+            listing.delete(0, 'end')
+            rows.clear()
+            progress.configure(text=f'{len(hits)} endroit(s) pour « {label} » — touche une ligne pour voir la planche.'
+                               if hits else f'« {label} » ne figure dans aucune notice.')
+            for hit in hits:
+                listing.insert('end', hit.describe())
+                rows.append((hit.path, hit.page, list(hit.box), f'{label} — {hit.path}, page {hit.page}'))
+
+        def pick(_event=None) -> None:
+            chosen = listing.curselection()
+            if chosen and chosen[0] < len(rows) and rows[chosen[0]] is not None:
+                self.open_sheet(*rows[chosen[0]])
+
+        def update() -> None:
+            button.configure(state='disabled')
+
+            def say(text: str) -> None:
+                self.events.put(('call', lambda: alive() and progress.configure(text=text.strip())))
+
+            def work() -> None:
+                try:
+                    stats = tech.scan(progress=say)
+                    text = (f"Terminé : {stats['nouveaux']} nouvelle(s), {stats['modifiés']} modifiée(s), "
+                            f"{stats['retirés']} retirée(s)"
+                            + (f", {stats['erreurs']} illisible(s)" if stats['erreurs'] else '') + '.')
+                except Exception as exc:
+                    text = f'Mise à jour interrompue : {exc}'
+
+                def done() -> None:
+                    if alive():
+                        progress.configure(text=text)
+                        button.configure(state='normal')
+                        overview()
+                self.events.put(('call', done))
+            threading.Thread(name='nexus-notices', target=work, daemon=True).start()
+
+        self._button(row, 'Chercher', find).pack(side='left', padx=(8, 0))
+        self._button(row, 'Toutes les notices', lambda: (entry.delete(0, 'end'), progress.configure(text=''),
+                                                         overview())).pack(side='left', padx=(8, 0))
+        button = self._button(row, 'Mettre à jour', update, primary=True)
+        button.pack(side='right')
+        entry.bind('<Return>', find)
+        listing.bind('<<ListboxSelect>>', pick)
+        overview()
+        entry.focus_set()
 
     def open_agenda(self) -> None:
         """Rendez-vous et choses à faire ; ajout par une phrase (« Dentiste demain à 14h »)."""
@@ -795,16 +1004,17 @@ class NexusDesktop:
         model = AUTO if model == AUTO_LABEL else model
         context = machine_context(self.sample, self.watcher.active())
         threading.Thread(name='nexus-reply_worker', target=self._reply_worker,
-                         args=(self.conversation, model, question, context, self.use_tools.get()),
+                         args=(self.conversation, model, question, context, self.use_tools.get(),
+                               self.tech_mode.get()),
                          daemon=True).start()
 
     def _reply_worker(self, conversation: int, model: str, question: str, context: str,
-                      use_tools: bool) -> None:
+                      use_tools: bool, technique: bool = False) -> None:
         turn = Turn()
         try:
             for item in self.assistant.reply(conversation, model, question, context,
                                              cancelled=self.cancel.is_set, use_tools=use_tools,
-                                             turn=turn):
+                                             turn=turn, technique=technique):
                 if isinstance(item, ToolUse):
                     self.events.put(('tool', item.label))
                 else:
@@ -844,6 +1054,8 @@ class NexusDesktop:
                 self.model.set('')
                 self._set_status(f'{self.client.name} prêt, mais aucun modèle installé', WARN)
             self._memory_banner()
+        elif kind == 'call':       # un fil secondaire demande au fil principal d'exécuter ceci
+            value()
         elif kind == 'notes':
             self._update_notes_button()
             if value:
@@ -893,6 +1105,8 @@ class NexusDesktop:
                                 'tool')
                 if turn.sources:
                     self._write('Sources consultées : ' + ' · '.join(turn.sources) + '\n', 'tool')
+                if turn.planches:
+                    self._offer_sheets(turn.planches)
                 for souvenir_id, text in turn.proposals:
                     self._propose_memory(souvenir_id, text)
                 if turn.skill_proposal:

@@ -36,7 +36,7 @@ def write_png(path: Path, image: Gray) -> None:
                      + chunk(b'IDAT', zlib.compress(rows, 6)) + chunk(b'IEND', b''))
 
 
-def write_scan_pdf(path: Path, images: list[Gray]) -> None:
+def write_scan_pdf(path: Path, images: list[Gray], size: tuple[int, int] = (595, 842)) -> None:
     """Un PDF fait uniquement d'images (une par page), comme en produit un scanner."""
     objects: list[bytes] = []
 
@@ -51,11 +51,11 @@ def write_scan_pdf(path: Path, images: list[Gray]) -> None:
         image_id = add(b'<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray '
                        b'/BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n' % (width, height, len(packed))
                        + packed + b'\nendstream')
-        content = b'q 595 0 0 842 0 0 cm /Im0 Do Q'
+        content = b'q %d 0 0 %d 0 0 cm /Im0 Do Q' % size
         content_id = add(b'<< /Length %d >>\nstream\n' % len(content) + content + b'\nendstream')
-        page_ids.append(add(b'<< /Type /Page /Parent %d 0 R /MediaBox [0 0 595 842] '
+        page_ids.append(add(b'<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
                             b'/Resources << /XObject << /Im0 %d 0 R >> >> /Contents %d 0 R >>'
-                            % (pages_id, image_id, content_id)))
+                            % (pages_id, size[0], size[1], image_id, content_id)))
     kids = b' '.join(b'%d 0 R' % i for i in page_ids)
     assert add(b'<< /Type /Pages /Kids [%s] /Count %d >>' % (kids, len(page_ids))) == pages_id
     catalog = add(b'<< /Type /Catalog /Pages %d 0 R >>' % pages_id)

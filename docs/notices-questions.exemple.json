@@ -1,0 +1,102 @@
+[
+ {
+  "question": "Quel est le couple de serrage de l'écrou de roue de la pompe ?",
+  "attendu": [
+   "95 Nm"
+  ],
+  "fichier": "Pompe Hydrolis",
+  "page": 2
+ },
+ {
+  "question": "À quel couple serrer les vis du corps de pompe ?",
+  "attendu": [
+   "70 Nm"
+  ],
+  "fichier": "Pompe Hydrolis",
+  "page": 2
+ },
+ {
+  "question": "Quelle est la référence de la garniture mécanique ?",
+  "attendu": [
+   "GM-2240-C"
+  ],
+  "fichier": "Pompe Hydrolis",
+  "page": 2
+ },
+ {
+  "question": "Tous les combien faut-il regraisser les roulements ?",
+  "attendu": [
+   "4000"
+  ],
+  "fichier": "Pompe Hydrolis",
+  "page": 1
+ },
+ {
+  "question": "Quelle est la tolérance d'alignement de l'accouplement ?",
+  "attendu": [
+   "0,05 mm"
+  ],
+  "fichier": "Pompe Hydrolis",
+  "page": 3
+ },
+ {
+  "question": "Que signifie le défaut E034 du variateur ?",
+  "attendu": [
+   "surchauffe"
+  ],
+  "fichier": "Variateur Varitec",
+  "page": 2
+ },
+ {
+  "question": "Que faire en cas de défaut E021 ?",
+  "attendu": [
+   "P06"
+  ],
+  "fichier": "Variateur Varitec",
+  "page": 2
+ },
+ {
+  "question": "Quel est le réglage usine de la rampe d'accélération du variateur ?",
+  "attendu": [
+   "8 s"
+  ],
+  "fichier": "Variateur Varitec",
+  "page": 1
+ },
+ {
+  "question": "Combien de temps attendre après la coupure avant d'intervenir sur le variateur ?",
+  "attendu": [
+   "5 minutes"
+  ],
+  "fichier": "Variateur Varitec",
+  "page": 1
+ },
+ {
+  "question": "Où est le contacteur KM1 ?",
+  "attendu": [
+   "B2"
+  ],
+  "fichier": "Armoire A1",
+  "page": 1
+ },
+ {
+  "question": "Sur quelle planche se trouve le relais K12 ?",
+  "attendu": [
+   "page 1"
+  ],
+  "fichier": "Armoire A1",
+  "page": 1
+ },
+ {
+  "question": "Quel est le couple de serrage de la culasse ?",
+  "absent": true
+ },
+ {
+  "question": "Quelle huile mettre dans le réducteur du convoyeur ?",
+  "absent": true
+ },
+ {
+  "question": "Que signifie le défaut E099 du variateur ?",
+  "absent": true
+ }
+]

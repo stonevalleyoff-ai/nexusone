@@ -225,7 +225,7 @@ class MailAutonomyTest(MailCase):
         self.assertEqual(self.autonomy.levels()['rendez-vous-courriel'], 'demander')
         self.autonomy.set_level('rendez-vous-courriel', 'prevenir')
         box = self.mailbox()
-        box.collect(NOW, self.autonomy.handle_mail)
+        box.collect(NOW, lambda message: self.autonomy.handle_mail(message, NOW))   # la date du test, pas celle du jour
         self.assertEqual(len(self.agenda.events(NOW, NOW + timedelta(days=60))), 1)      # fait, parce que tu l'as réglé ainsi
         self.assertEqual(self.agenda.todos(), [])                                        # l'autre geste demande toujours
         box.close()

@@ -115,14 +115,14 @@ def cmd_status(args, settings: Settings) -> int:
 
 def _answer(assistant: Assistant, conversation: int, model: str, question: str,
             telemetry: Telemetry, watcher: Watcher, use_tools: bool = True, interactive: bool = False,
-            deep: bool = False) -> None:
+            deep: bool = False, technique: bool = False) -> None:
     sample = telemetry.sample()
     watcher.update(sample)
     turn = Turn()
     try:
         for item in assistant.reply(conversation, model, question,
                                     machine_context(sample, watcher.active()),
-                                    use_tools=use_tools, turn=turn, deep=deep):
+                                    use_tools=use_tools, turn=turn, deep=deep, technique=technique):
             if isinstance(item, ToolUse):
                 sys.stdout.write(f'[consulte : {item.label}]\n')
             else:
@@ -137,6 +137,8 @@ def _answer(assistant: Assistant, conversation: int, model: str, question: str,
         print('\n  Souvenirs utilisés : ' + ' · '.join(f'« {t} »' for t in turn.recalled), end='')
     if turn.sources:
         print('\n  Sources consultées : ' + ' · '.join(turn.sources), end='')
+    if turn.planches:
+        print('\n  Pour voir une planche : nexus notices repere <repère> --image planche.png', end='')
     if turn.stats and turn.stats.tokens:
         chosen = f' · {turn.model} : {turn.model_reason}' if turn.model_reason else ''
         print(f'\n  ({turn.stats.tokens} jetons, {turn.stats.tokens_per_second:.1f}/s{chosen})')
@@ -166,7 +168,8 @@ def cmd_chat(args, settings: Settings) -> int:
     with Store(settings.db_path) as store:
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
-        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison()))
+        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison(),
+                              technique=settings.open_technique(client)))
         toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
@@ -203,7 +206,8 @@ def cmd_ask(args, settings: Settings) -> int:
     with Store(':memory:') as store:  # rien n'est conservé
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
-        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison()))
+        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison(),
+                              technique=settings.open_technique(client)))
         toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
@@ -254,7 +258,8 @@ def _runner(settings: Settings):
     library = settings.open_library(client, lambda: chooser.pick('fond').name)
     agenda = settings.open_agenda()
     mailbox = settings.open_mailbox(client, chooser)
-    toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=mailbox, maison=settings.open_maison()))
+    toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=mailbox, maison=settings.open_maison(),
+                          technique=settings.open_technique(client)))
     planner = settings.open_planner()
     autonomy = settings.open_autonomy(library, agenda, planner)
     toolbox.env.autonomy = autonomy
@@ -1127,6 +1132,115 @@ def cmd_docs(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_notices(args, settings: Settings) -> int:
+    """Notices et schémas de travail : une bibliothèque à part des papiers personnels."""
+    from .technique import judge, load_questions, summarise
+    if args.dossier:
+        settings = replace(settings, technique_root=Path(args.dossier).expanduser())
+    client = settings.open_client(timeout=900)
+    notices = settings.open_technique(client)
+    if notices is None:
+        raise ValueError(f'dossier introuvable : {settings.technique_root}\n'
+                         'Crée-le et dépose-y les notices (PDF, scans), ou donne --dossier / NEXUS_NOTICES.')
+    with notices:
+        if args.action == 'indexer':
+            print(f'Indexation des notices de {notices.root}')
+            stats = notices.scan(progress=lambda m: print('  ' + m, flush=True))
+            print('Terminé : ' + ', '.join(f'{v} {k}' for k, v in stats.items() if v))
+            if notices.degraded:
+                print('  Le modèle de recherche par le sens n\'a pas répondu : recherche par mots seulement.\n'
+                      f'  Pour l\'installer : ollama pull {settings.embed_model}   puis relancer cette commande.')
+            if stats['sans_texte']:
+                print('  Notices sans texte lisible : ' + ('rien de reconnaissable dedans.' if notices.ocr_languages
+                      else 'installer la reconnaissance de texte, puis relancer :\n'
+                           '    sudo apt install tesseract-ocr tesseract-ocr-fra'))
+            if notices.stats()['reconnus']:
+                print('  Des pages ont été lues par reconnaissance de texte (scans) : '
+                      'leurs chiffres peuvent contenir des erreurs de lecture.')
+            return 0
+        if args.action == 'liste':
+            for d in notices.notices():
+                print(f"{d['pages']:5} p.  {d['planches']:4} planche(s)  {d['repères']:6} repère(s)  {d['path']}"
+                      + ('  [sans texte]' if d['status'] == 'sans_texte' else '')
+                      + ('  [texte reconnu]' if d['ocr'] == 1 else ''))
+            print(notices.stats())
+            return 0
+        if not args.texte:
+            raise ValueError({'chercher': 'préciser la question : nexus notices chercher "…"',
+                              'repere': 'préciser le repère : nexus notices repere K12',
+                              'demander': 'préciser la question : nexus notices demander "…"',
+                              'essai': 'donner le fichier de questions : nexus notices essai questions.json'}[args.action])
+        if args.action == 'chercher':
+            found = notices.lookup(args.texte)
+            for r in found.passages:
+                print(f"\n[{r['path']}, page {r['page']}]" + (f"  (proximité {r['cos']:.2f})" if r.get('cos') else '')
+                      + '\n  ' + r['text'][:500].replace('\n', '\n  '))
+            for text in (found.places(), found.nearby()):
+                if text:
+                    print('\n' + text)
+            if found.caution():
+                print('\n' + found.caution())
+            if found.refused or found.empty:
+                print(found.refused or 'Rien de pertinent dans les notices.')
+        elif args.action == 'repere':
+            hits = notices.find_label(args.texte, limit=40)
+            if not hits:
+                print(f'Repère {args.texte} introuvable dans les notices.')
+                return 1
+            for number, hit in enumerate(hits, 1):
+                print(f'{number:3}. {hit.describe()}')
+            if args.image:
+                if not 1 <= args.numero <= len(hits):
+                    raise ValueError(f'--numero va de 1 à {len(hits)}')
+                hit = hits[args.numero - 1]
+                target = Path(args.image).expanduser()
+                target.write_bytes(notices.render(hit.path, hit.page, hit.box, zoom=not args.entiere))
+                print(f'Image écrite : {target}  (n° {args.numero}, ' + ('planche entière' if args.entiere else 'abords du repère') + ')')
+        elif args.action in ('demander', 'essai'):
+            chooser = settings.open_chooser(client)
+            model = AUTO
+            if not (args.action == 'essai' and args.sans_modele):
+                model = _model(client, settings, args.model) if args.model else AUTO
+            telemetry, watcher = Telemetry(), Watcher(load_rules_file(settings.rules_path))
+            telemetry.sample()
+            with Store(':memory:') as store:     # rien n'est conservé
+                assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=Toolbox(Env(technique=notices)),
+                                      chooser=chooser)
+                if args.action == 'demander':
+                    _answer(assistant, store.new_conversation(), model, args.texte, telemetry, watcher, technique=True)
+                    return 0
+                questions = load_questions(Path(args.texte).expanduser())
+                verdicts = []
+                for number, item in enumerate(questions, 1):
+                    found = notices.lookup(item['question'])
+                    answer = None
+                    if not args.sans_modele:
+                        turn = Turn()
+                        for _piece in assistant.reply(store.new_conversation(), model, item['question'], '',
+                                                      turn=turn, technique=True):
+                            pass
+                        answer = turn.text
+                    verdict = judge(item, found, answer)
+                    verdicts.append(verdict)
+                    marks = {True: 'oui', False: 'NON', None: '—'}
+                    print(f"{number:3}. extrait retrouvé : {marks[verdict['retrouvé']]:3}  réponse juste : "
+                          f"{marks[verdict['juste']]:3}  {item['question'][:70]}", flush=True)
+                    if verdict['juste'] is False and answer is not None:
+                        print('       attendu : ' + (', '.join(item['attendu']) or '(un refus : la notice n\'en dit rien)')
+                              + '\n       réponse : ' + ' '.join(answer.split())[:240])
+                    if verdict['à_vérifier']:
+                        print('       valeurs absentes des extraits : ' + ', '.join(verdict['à_vérifier']))
+                total = summarise(verdicts)
+                pct = lambda value: '—' if value is None else f'{round(value * 100)} %'
+                print(f"\n{total['questions']} question(s) · bon extrait retrouvé : {pct(total['retrouvé'])}"
+                      f" · réponse juste : {pct(total['juste'])}"
+                      f" · réponses avec une valeur à vérifier : {total['à_vérifier']}")
+                if args.json:
+                    Path(args.json).expanduser().write_text(
+                        json.dumps({'bilan': total, 'questions': verdicts}, ensure_ascii=False, indent=2), encoding='utf-8')
+    return 0
+
+
 def cmd_outils(args, settings: Settings) -> int:
     toolbox = Toolbox()
     print('Outils de consultation, en lecture seule (aucun ne modifie la machine) :')
@@ -1184,6 +1298,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--categorie', help='catégorie (depenses)')
     p.add_argument('--appliquer', action='store_true', help='ranger pour de bon (ranger)')
     p.add_argument('--sans-classement', action='store_true', help='indexer sans classer (plus rapide)')
+    p = sub.add_parser('notices', help='notices et schémas de travail (indexer, liste, chercher, repere, demander, essai)')
+    p.add_argument('action', choices=['indexer', 'liste', 'chercher', 'repere', 'demander', 'essai'])
+    p.add_argument('texte', nargs='?', help='question, repère (K12) ou fichier de questions (essai)')
+    p.add_argument('--dossier', help='dossier des notices (défaut : ~/Notices)')
+    p.add_argument('--model', help='modèle qui rédige (demander, essai)')
+    p.add_argument('--image', help='repere : écrire la planche en image PNG, le repère encadré')
+    p.add_argument('--numero', type=int, default=1, help='repere : quelle occurrence montrer (défaut : la première)')
+    p.add_argument('--entiere', action='store_true', help='repere : la planche entière plutôt que les abords du repère')
+    p.add_argument('--sans-modele', action='store_true', help='essai : ne mesurer que la recherche des extraits')
+    p.add_argument('--json', help='essai : écrire le détail dans ce fichier')
     p = sub.add_parser('taches', help='tâches planifiées (liste, activer, desactiver, lancer, horaire)')
     p.add_argument('action', nargs='?', default='liste', choices=['liste', 'activer', 'desactiver', 'lancer', 'horaire'])
     p.add_argument('valeur', nargs='?', help='identifiant de la tâche')
@@ -1274,7 +1398,7 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, 'interval', 2.0) < 0.5:
         parser.error('--interval doit valoir au moins 0.5')
     handlers = {'status': cmd_status, 'chat': cmd_chat, 'ask': cmd_ask, 'watch': cmd_watch,
-                'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
+                'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'notices': cmd_notices, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
                 'planificateur': cmd_planificateur, 'moteur': cmd_moteur, 'serveur': cmd_serveur, 'modeles': cmd_modeles, 'agenda': cmd_agenda, 'maison': cmd_maison, 'activite': cmd_activite, 'journal': cmd_journal, 'courrier': cmd_courrier, 'voix': cmd_voix, 'vpn': cmd_vpn, 'alertes': cmd_alertes, 'service': cmd_service, 'sauvegarde': cmd_sauvegarde, 'sante': cmd_sante, 'mise-a-jour': cmd_mise_a_jour, 'diagnostic': cmd_diagnostic, 'outil': cmd_outil, 'desktop': cmd_desktop, None: cmd_desktop}
     settings = Settings.load()
     if args.command not in (None, 'desktop'):

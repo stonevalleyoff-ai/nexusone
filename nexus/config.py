@@ -60,6 +60,8 @@ class Settings:
     tools: bool = True  # outils de consultation en lecture seule
     library_root: Path | None = None   # dossier des documents à indexer
     library_db: Path | None = None
+    technique_root: Path | None = None  # dossier des notices et schémas de travail (à part des papiers)
+    technique_db: Path | None = None
     embed_model: str = 'bge-m3'
     souvenirs_db: Path | None = None
     memory: bool = True  # mémoire à long terme
@@ -101,6 +103,8 @@ class Settings:
             tools=os.environ.get('NEXUS_TOOLS', '1').strip().lower() not in ('0', 'non', 'no', 'false'),
             library_root=Path(os.environ.get('NEXUS_BIBLIOTHEQUE', str(Path.home() / 'Documents'))).expanduser(),
             library_db=data / 'bibliotheque.sqlite3',
+            technique_root=Path(os.environ.get('NEXUS_NOTICES', str(Path.home() / 'Notices'))).expanduser(),
+            technique_db=data / 'notices.sqlite3',
             souvenirs_db=data / 'souvenirs.sqlite3',
             skills_dir=conf / 'savoir-faire',
             planner_db=data / 'taches.sqlite3',
@@ -183,7 +187,7 @@ class Settings:
     def databases(self) -> list:
         """Toutes les bases de données de NEXUS (pour la sauvegarde et les mises à jour)."""
         data = self.db_path.parent
-        return [p for p in (self.db_path, self.library_db, self.souvenirs_db, self.planner_db, self.agenda_db,
+        return [p for p in (self.db_path, self.library_db, self.technique_db, self.souvenirs_db, self.planner_db, self.agenda_db,
                             self.autonomy_db, self.mail_db, data / 'appareils.sqlite3') if p is not None]
 
     def open_updater(self):
@@ -273,4 +277,11 @@ class Settings:
         if self.library_root is None or self.library_db is None or not self.library_root.is_dir():
             return None
         return Library(self.library_db, self.library_root, client, embed_model=self.embed_model,
-                       llm_model=llm_model)
+                       llm_model=llm_model, exclude=self.technique_root)
+
+    def open_technique(self, client):
+        """Les notices de travail si leur dossier existe, sinon None (aucun dossier n'est créé d'office)."""
+        from .technique import Technique
+        if self.technique_root is None or self.technique_db is None or not self.technique_root.is_dir():
+            return None
+        return Technique(self.technique_db, self.technique_root, client, embed_model=self.embed_model)
