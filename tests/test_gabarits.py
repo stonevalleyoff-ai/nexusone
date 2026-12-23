@@ -329,6 +329,7 @@ class InConversation(unittest.TestCase):
         self.assistant = Assistant(OllamaClient(self.fake.url), self.store, num_ctx=32768,
                                    toolbox=Toolbox(Env(autonomy=self.autonomy)))
         self.conv = self.store.new_conversation()
+        self.assistant.speller = None           # le dictionnaire de la machine ne décide pas des essais
 
     def tearDown(self):
         self.store.close()
@@ -368,6 +369,39 @@ class InConversation(unittest.TestCase):
                          ['Madame, Monsieur,', 'Je résilie mon abonnement au [date].', DEFAULT_CLOSING])
         self.assertEqual(self.typst.data['style'], 'bleu')
         self.assertEqual(turn.files, [str(self.docs / 'Résiliation de mon abonnement.pdf')])
+
+    def test_the_code_rereads_and_the_model_rewrites_what_can_be_measured(self):
+        days = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi']
+        same = {'titre': 'Repas', 'colonnes': ['Jour', 'Midi', 'Soir'], 'lignes': [[d, 'Pâtes', 'Soupe'] for d in days]}
+        varied = dict(same, lignes=[[d, meal, 'Soupe'] for d, meal in zip(days, ['Pâtes', 'Riz', 'Salade', 'Poisson'])])
+        self.fake.rounds = [json.dumps(same), json.dumps(varied)]
+        answer, _turn = self.ask('Fais-moi un planning des repas de la semaine en PDF')
+        self.assertIn('Relu par le code (répétitions ; pas de dictionnaire sur cette machine pour l\'orthographe) : 1 défaut '
+                      'constaté, corrigé en 1 réécriture.', answer)
+        self.assertEqual([row[1] for row in self.typst.data['blocs'][0]['lignes'][1:]], ['Pâtes', 'Riz', 'Salade', 'Poisson'])
+        retry = self.chats()[1]['messages']
+        self.assertEqual(retry[2]['role'], 'assistant')                       # sa première réponse, puis ce que le code y constate
+        self.assertIn('- 4 lignes du tableau ont exactement le même contenu', retry[3]['content'])
+        self.assertEqual(self.chats()[1]['options']['temperature'], 0.5)
+
+    def test_when_rewriting_does_not_help_the_best_version_is_kept_and_the_rest_is_said(self):
+        class Words:
+            def available(self):
+                return True
+
+            def unknown(self, text, known=()):
+                return [word for word in ('Signalation', 'tonalitée') if word in text]
+
+        self.assistant.speller = Words()
+        letter = {'objet': 'Signalation de fuite', 'destinataire': [], 'paragraphes': [
+            'Madame, Monsieur,', 'Je vous écris au sujet de la fuite constatée dans la cave de mon immeuble, que je vous ai déjà '
+            'signalée et qui continue de couler depuis lors sans que personne ne soit venu la réparer. La tonalitée est grave.']}
+        better = dict(letter, objet='Signalement de fuite')
+        self.fake.rounds = [json.dumps(letter), json.dumps(better), json.dumps(letter)]
+        answer, _turn = self.ask('Fais-moi une lettre au syndic pour une fuite dans la cave, en PDF')
+        self.assertEqual(len(self.chats()), 3)                                # deux réécritures au plus
+        self.assertEqual(self.typst.data['titre'], 'Signalement de fuite')    # la version qui a le moins de défauts
+        self.assertIn('après 2 réécritures, il reste des mots que le dictionnaire ne connaît pas (tonalitée). À vérifier', answer)
 
     def test_a_content_that_does_not_hold_creates_nothing(self):
         self.fake.json_reply = {'titre': '', 'groupes': []}

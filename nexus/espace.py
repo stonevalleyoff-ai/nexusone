@@ -9,7 +9,8 @@ cette liberté sans danger tient au code, pas au modèle :
   symbolique : refusés. Rien n'est lu ni écrit hors du dossier.
 - **Du texte, borné.** Des fichiers texte (UTF-8), une taille maximale par fichier, pour l'ensemble, et
   un nombre maximal de fichiers. Un modèle qui boucle ne remplit pas le disque.
-- **Rien n'est exécuté.** NEXUS écrit un programme, il ne le lance pas.
+- **Le modèle n'exécute rien.** Il n'a aucune action pour lancer quoi que ce soit. L'essai d'un programme est
+  fait à part, par le code, dans un bac à sable (nexus/bac.py) : sans réseau, sans tes fichiers, sur une copie.
 - **Rien n'est perdu.** Avant chaque remplacement, suppression ou renommage, la version précédente part dans
   l'historique (.historique, trente jours). Tout le travail d'une demande s'annule d'un coup, et un fichier
   se restaure à une version passée. NEXUS ne défait pas par-dessus ton travail : un fichier que tu as
@@ -312,22 +313,54 @@ class Workspace:
         verb = 'Créé' if before is None else 'Remplacé'
         return f'{verb} : « {clean} » ({lines_of(content)} lignes).'
 
-    def edit(self, name: str, old: Any, new: Any, lot: str = '') -> str:
-        """Remplace un passage par un autre. Le passage doit se trouver une seule fois dans le fichier."""
-        if not isinstance(old, str) or not isinstance(new, str) or not old:
+    def edit(self, name: str, old: Any, new: Any, lot: str = '', *, every: bool = False) -> str:
+        """Remplace un passage par un autre. Le passage doit se trouver une seule fois dans le fichier, sauf avec
+        `every` (corriger partout le même nom fautif). Un passage recopié avec d'autres espaces en début de ligne
+        est retrouvé quand même."""
+        if not isinstance(old, str) or not isinstance(new, str) or not old.strip():
             raise WorkspaceError('il faut le passage à remplacer et son remplacement')
+        if old == new:
+            raise WorkspaceError('« ancien » et « nouveau » sont identiques : rien ne changerait')
         text = self.read(name)
         count = text.count(old)
-        if count == 0 and old.strip() and text.count(old.strip()) == 1:
-            old, new, count = old.strip(), new.strip(), 1
+        if count == 0 and text.count(old.strip()):
+            old, new, count = old.strip(), new.strip(), text.count(old.strip())
         if count == 0:
-            raise WorkspaceError('ce passage n\'est pas dans le fichier tel quel. Relis le fichier (lire_fichier), ou '
-                                 'réécris-le en entier (ecrire_fichier)')
-        if count > 1:
+            # Les mêmes lignes, à l'indentation près : chaque ligne garde la sienne.
+            wanted = [line.strip() for line in old.strip().split('\n')]
+            lines = text.split('\n')
+            spots = [index for index in range(len(lines) - len(wanted) + 1)
+                     if [line.strip() for line in lines[index:index + len(wanted)]] == wanted]
+            if len(spots) == 1 or (spots and every):
+                fresh = new.strip('\n').split('\n')
+                shift = min((len(line) - len(line.lstrip()) for line in fresh if line.strip()), default=0)
+                for index in reversed(spots):
+                    indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+                    lines[index:index + len(wanted)] = [indent + line[shift:] if line.strip() else '' for line in fresh]
+                self.write(name, '\n'.join(lines), lot)
+                clean, _path = self._resolve(name)
+                return f'Modifié : « {clean} » (' + ('un passage remplacé' if len(spots) == 1 else f'{len(spots)} passages remplacés') + ').'
+            count = len(spots)
+        if count == 0:
+            raise WorkspaceError('ce passage n\'est pas dans le fichier tel quel : recopie exactement une ligne du fichier, '
+                                 'ou réécris le fichier en entier (ecrire)')
+        if count > 1 and not every:
             raise WorkspaceError(f'ce passage se trouve {count} fois : donne un passage plus long, qui ne se trouve qu\'une fois')
         self.write(name, text.replace(old, new), lot)
         clean, _path = self._resolve(name)
-        return f'Modifié : « {clean} » (un passage remplacé).'
+        return f'Modifié : « {clean} » (' + ('un passage remplacé' if count == 1 else f'{count} passages remplacés') + ').'
+
+    def open_page(self, name: str) -> str:
+        """Ouvre une page de l'espace dans le navigateur."""
+        import shutil
+        import subprocess
+        path = self.path(str(name))
+        program = shutil.which('xdg-open')
+        if program is None or not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            raise WorkspaceError(f'pas d\'écran ici : la page est {path}')
+        subprocess.Popen([program, str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,   # noqa: S603
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return f'Ouvert dans le navigateur : {path.relative_to(self.root).as_posix()}'
 
     def append(self, name: str, content: Any, lot: str = '') -> str:
         if not isinstance(content, str) or not content.strip():
@@ -541,6 +574,32 @@ PROMPT = ('Tu es NEXUS et tu travailles dans ton espace de travail : un dossier 
           'État de l\'espace :\n{listing}')
 
 
+FIX_ROUNDS = 3                     # tours de correction sur une même erreur, avant d'abandonner
+FIX_MAX = 8                        # tours de correction en tout pour un fichier (chaque erreur corrigée peut en découvrir une autre)
+FIX_SECONDS = 900                  # temps laissé aux corrections d'une demande : au-delà, NEXUS s'arrête et le dit
+FIX_LONG = 80                      # lignes : au-delà, une correction se fait par un passage, pas en réécrivant tout le fichier
+
+
+def fix_prompt(name: str, allowed: list[str]) -> str:
+    """La consigne d'une correction, selon ce qui est permis (un long fichier ne se réécrit pas en entier)."""
+    forms = {'modifier': f'{{"action": "modifier", "nom": "{name}", "ancien": "la ligne fautive, recopiée exactement", "nouveau": '
+                         '"la ligne corrigée"} : pour une faute localisée (un nom faux est corrigé partout dans le fichier)',
+             'ecrire': f'{{"action": "ecrire", "nom": "{name}", "contenu": "le fichier entier corrigé"}} : '
+                       + ('seulement si plusieurs endroits sont à reprendre' if 'modifier' in allowed else 'le fichier complet')}
+    return ('Tu es NEXUS. Un fichier de ton espace de travail a un défaut, constaté par le code. Corrige-le par UNE action, '
+            'en JSON :\n' + ' ;\n'.join(f'- {forms[action]}' for action in allowed) + '.\n'
+            'Lis bien le message d\'erreur : il dit la ligne et souvent la correction (« Did you mean »). Ne change que ce '
+            'qui est nécessaire.')
+
+
+def fix_request(name: str, text: str, verdict: Any, tried: list[str]) -> str:
+    """Ce que le code dit au modèle après un essai raté : le défaut constaté, et le fichier."""
+    how = 'Lancé, il s\'arrête sur cette erreur' if verdict.checked == 'lancé' else 'Le code y trouve ce défaut'
+    return (f'Le fichier « {name} » ne marche pas. {how} :\n{verdict.detail or verdict.defect}\n'
+            + (('Déjà tenté, sans succès :\n' + '\n'.join(f'- {item}' for item in tried[-3:]) + '\n') if tried else '')
+            + f'\nContenu actuel de « {name} » :\n{text}\n\nCorrige « {name} ».')
+
+
 def schema(actions: list[str] | tuple[str, ...], names: list[str] | None = None) -> dict[str, Any]:
     """La forme imposée à la réponse : une des `actions` ; `names` restreint le champ « nom » à ces fichiers-là."""
     shapes = []
@@ -604,7 +663,47 @@ def read_action(raw: str) -> tuple[Any, bool]:
     return None, True
 
 
-def act(space: Workspace, action: Any, lot: str, protected: set[str] | frozenset[str] = frozenset()) -> str:
+def mend_python(text: str) -> tuple[str, int]:
+    """Un programme Python dont des chaînes sont coupées par un vrai retour à la ligne : le modèle a écrit « \\n » dans
+    une chaîne, et sa réponse en JSON en a fait un saut de ligne. Il refait la même faute en corrigeant, donc c'est le
+    code qui recolle chaque chaîne. Rend (le texte, le nombre de chaînes recollées). S'il reste ensuite une autre faute,
+    plus bas, les chaînes recollées sont gardées (cette faute-là, le modèle sait la corriger) ; si la faute est sur une
+    ligne recollée, ce n'était pas un retour à la ligne en trop : le texte d'origine est rendu, inchangé."""
+    lines, mended, last = text.split('\n'), 0, -1
+    for _round in range(80):
+        try:
+            compile('\n'.join(lines), 'programme.py', 'exec', dont_inherit=True)        # lit le programme, ne l'exécute pas
+            return ('\n'.join(lines), mended) if mended else (text, 0)
+        except SyntaxError as exc:
+            message = exc.msg or ''
+            index = (exc.lineno or 0) - 1
+            if not ('unterminated' in message and 'string' in message and 'triple' not in message):
+                return ('\n'.join(lines), mended) if mended and index > last else (text, 0)
+            if index < 0 or index + 1 >= len(lines):
+                return text, 0
+            lines[index:index + 2] = [lines[index] + '\\n' + lines[index + 1]]
+            mended, last = mended + 1, index
+        except (ValueError, RecursionError, MemoryError):
+            return text, 0
+    return text, 0
+
+
+def _mended(space: Workspace, name: Any, lot: str, result: str) -> str:
+    """Après une écriture dans un .py : recolle les chaînes coupées, et le dit dans le résultat."""
+    if not isinstance(name, str) or not name.lower().endswith('.py'):
+        return result
+    try:
+        text, count = mend_python(space.read(name))
+        if count:
+            space.write(name, text, lot)
+            return result + f' (Le code a recollé {count} chaîne' + ('s' if count > 1 else '') + ' coupée' + ('s' if count > 1 else '') +                 ' par un retour à la ligne : dans une chaîne, il faut écrire \\n.)'
+    except (WorkspaceError, OSError):
+        pass
+    return result
+
+
+def act(space: Workspace, action: Any, lot: str, protected: set[str] | frozenset[str] = frozenset(), *,
+        every: bool = False) -> str:
     """Exécute une action du modèle ; un refus revient comme un texte « ERREUR : … » qu'il peut lire. `protected` : les
     fichiers que la personne n'a pas nommés, auxquels cette demande ne touche pas."""
     action = action if isinstance(action, dict) else {}
@@ -624,11 +723,11 @@ def act(space: Workspace, action: Any, lot: str, protected: set[str] | frozenset
             text = space.read(name)
             return text if len(text) <= READ_LIMIT else text[:READ_LIMIT] + f'\n[… coupé : {len(text)} caractères en tout]'
         if kind == 'ecrire':
-            return space.write(name, action.get('contenu'), lot)
+            return _mended(space, name, lot, space.write(name, action.get('contenu'), lot))
         if kind == 'modifier':
-            return space.edit(name, action.get('ancien'), action.get('nouveau'), lot)
+            return _mended(space, name, lot, space.edit(name, action.get('ancien'), action.get('nouveau'), lot, every=every))
         if kind == 'ajouter':
-            return space.append(name, action.get('contenu'), lot)
+            return _mended(space, name, lot, space.append(name, action.get('contenu'), lot))
         if kind == 'supprimer':
             return space.delete(name, lot)
         if kind == 'renommer':
@@ -672,7 +771,8 @@ def _fold(text: str) -> str:
 def parse(question: str, names: list[str] | None = None, *, implicit: bool = True) -> dict[str, str] | None:
     """Reconnaît une demande qui concerne l'espace : {'genre', 'nom', 'demande'} ou None.
 
-    genres : lister, dossier, ouvrir, restaurer, vider, absent (lus par le code, sans modèle) et travail (le modèle
+    genres : lister, dossier, ouvrir, restaurer, vider, absent, lancer (lus par le code, sans modèle), tester (le code
+    essaie le fichier ; le modèle ne sert que s'il faut corriger) et travail (le modèle
     travaille avec ses outils). `names` : les fichiers présents ; une demande qui en nomme un (« corrige pong.py »)
     est pour l'espace. `implicit` faux : seul « dans ton espace » y mène (niveau « demander avant »)."""
     original = unicodedata.normalize('NFC', question).strip()
@@ -701,6 +801,17 @@ def parse(question: str, names: list[str] | None = None, *, implicit: bool = Tru
     match = re.fullmatch(rf"ouvre[rsz]?\s+(?:moi\s+)?(?:le\s+fichier\s+)?{_NAMED}(?:\s+(?:dans|de|depuis)\s+{_PLACE})?", bare)
     if match and (mentions or (named(match) in (names or []) and not named(match).lower().endswith(('.txt', '.md', '.pdf')))):
         return {'genre': 'ouvrir', 'nom': named(match), 'demande': ''}
+    for genre, verbs in (('lancer', r"lance[rsz]?|demarre[rsz]?|execute[rsz]?|fai[st]\s+tourner|affiche[rsz]?\s+la\s+page"),
+                         ('tester', r"(?:teste[rsz]?|essaie[rsz]?|essaye[rsz]?|verifie[rsz]?|controle[rsz]?)"
+                                    r"(?:\s+et\s+corrige[rsz]?)?")):
+        match = re.fullmatch(rf"(?:{verbs})\s+(?:moi\s+)?(?:le\s+(?:fichier|programme|script|jeu)\s+|la\s+page\s+)?{_NAMED}"
+                             rf"(?:\s+(?:dans|de|depuis)\s+{_PLACE})?", bare)
+        if match:
+            name = closest_name(named(match), [], names or [], new=False)
+            if name in (names or []):
+                return {'genre': genre, 'nom': name, 'demande': ''}
+            if mentions or (names and not named(match).lower().endswith(('.txt', '.md', '.pdf', '.csv'))):
+                return {'genre': 'absent', 'nom': named(match), 'demande': ''}
     match = re.fullmatch(rf"(?:restaure[rsz]?|remets?|recupere[rsz]?|reviens?\s+a)\s+(?:moi\s+)?(?:le\s+fichier\s+|"
                          rf"l\s+ancienne\s+version\s+de\s+|la\s+version\s+(?:precedente|d\s+avant)\s+de\s+)?{_NAMED}"
                          rf"(?:\s+(?:comme\s+avant|a\s+(?:la|sa)\s+version\s+(?:precedente|d\s+avant)|d\s+avant))?"

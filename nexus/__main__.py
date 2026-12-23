@@ -1259,6 +1259,24 @@ def cmd_espace(args, settings: Settings) -> int:
             print(space.restore(args.nom or '', int(args.version) if args.version else None))
         elif args.action == 'vider':
             print(space.clear())
+        elif args.action in ('tester', 'lancer'):
+            # Dans le bac à sable : sans réseau, sans tes fichiers, sur une copie. Sans lui, rien n'est lancé.
+            from .bac import Sandbox, SandboxError, verify
+            name = space.path(args.nom or '').relative_to(space.root).as_posix()
+            box = Sandbox()
+            try:
+                if args.action == 'lancer':
+                    print(box.launch(space.root, name))
+                else:
+                    verdict = verify(box, space.root, name, space.read(name))
+                    print((verdict.sentence or f'{name} : ce genre de fichier ne se vérifie pas') + '.')
+                    if verdict.defect and verdict.detail and verdict.detail != verdict.defect:
+                        print(verdict.detail)
+                    if verdict.defect:
+                        print(f'Pour que NEXUS le corrige, dans la conversation : « Teste {name} ».')
+                        return 1
+            except SandboxError as exc:
+                raise ValueError(str(exc)) from None
         else:
             raise ValueError('action inconnue')
     except WorkspaceError as exc:
@@ -1449,8 +1467,9 @@ def main(argv: list[str] | None = None) -> int:
                         'nettoyage (aperçu), ou la demande entre guillemets')
     p.add_argument('texte', nargs='?', help='suite de la demande')
     p = sub.add_parser('espace', help='l\'espace de travail de NEXUS : son dossier à lui (liste, lire, historique, '
-                                      'restaurer, vider)')
-    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'lire', 'historique', 'restaurer', 'vider'])
+                                      'restaurer, vider ; tester et lancer un programme dans le bac à sable)')
+    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'lire', 'historique', 'restaurer', 'vider',
+                                                                    'tester', 'lancer'])
     p.add_argument('nom', nargs='?', help='nom du fichier dans l\'espace')
     p.add_argument('version', nargs='?', help='pour « restaurer » : le n° de version (nexus espace historique <nom>)')
     p = sub.add_parser('taches', help='tâches planifiées (liste, activer, desactiver, lancer, horaire, ajouter, supprimer)')

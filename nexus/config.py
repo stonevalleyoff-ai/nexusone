@@ -166,6 +166,9 @@ class Settings:
         autonomy.maison = self.open_maison()
         autonomy.atelier = self.open_atelier()
         autonomy.espace = self.open_workspace()
+        if autonomy.espace is not None:
+            from .bac import Sandbox
+            autonomy.bac = Sandbox()
         return autonomy
 
     def open_workspace(self):

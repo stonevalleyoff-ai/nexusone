@@ -1,4 +1,4 @@
-# NEXUS 0.35 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.36 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -1338,8 +1338,9 @@ NEXUS_ESPACE=/chemin nexus …         # un autre dossier (jamais dans tes docum
 
 - **Libre dedans, enfermé.** Il ne sort pas du dossier : pas de `..`, pas de chemin absolu, pas de fichier caché, pas de
   lien symbolique suivi. Le dossier n'est jamais dans tes documents : là, il n'écrit que par les gestes de l'atelier.
-- **Il n'exécute rien.** Il écrit un programme, il ne le lance pas, et il n'a aucune action pour le faire. Sa réponse le
-  dit à chaque fois, et une phrase du modèle qui prétend que « ça fonctionne » ou que c'est « testé » est retirée.
+- **Le modèle n'exécute rien.** Il n'a aucune action pour lancer quoi que ce soit, et une phrase de lui qui prétend que
+  « ça fonctionne » ou que c'est « testé » est retirée. Depuis la 0.36, c'est le **code** qui essaie les programmes, dans
+  un bac à sable (section suivante), et qui dit ce qu'il a constaté.
 - **Du texte, et borné** : programmes, pages, notes, données (une liste d'extensions), 400 Ko par fichier, 50 Mo et
   400 fichiers en tout.
 - **Rien n'est perdu.** Chaque version remplacée ou supprimée est gardée trente jours. Une demande se défait **d'un
@@ -1377,10 +1378,126 @@ modèles ont écrit : leurs scripts de nombres premiers affichent la bonne liste
 démarrage** (un nom d'attribut de pygame inventé chez l'un, un attribut posé sur un rectangle chez l'autre). NEXUS ne peut
 pas le savoir : il ne lance rien. Les demandes sont les miennes.
 
-**Limites.** NEXUS **ne lance pas** ce qu'il écrit : pas de bouton « Lancer », pas de correction d'après une erreur
-d'exécution, pas d'installation de bibliothèque. Pour essayer `pong.py`, c'est à toi de le lancer (`python3 pong.py`,
-avec `pygame` installé). Pas d'image ni de fichier binaire dans l'espace. Une correction dans un long fichier est lente
-avec un petit modèle, qui réécrit souvent le fichier entier.
+**Limites.** En 0.35, NEXUS ne lançait pas ce qu'il écrivait ; la 0.36 (section suivante) ajoute l'essai dans un bac à
+sable et la correction d'après l'erreur. Pas d'image ni de fichier binaire dans l'espace. Une correction dans un long
+fichier est lente avec un petit modèle, qui réécrit souvent le fichier entier.
+
+## Il essaie ce qu'il écrit, et se corrige (0.36)
+
+Jusqu'ici NEXUS écrivait un programme sans savoir s'il démarrait. Maintenant le **code** l'essaie, lit l'erreur, la rend
+au modèle, qui corrige ; puis on recommence. La même boucle relit les textes et les PDF que le modèle rédige, pour ce
+qui se mesure. Le juge n'est jamais le modèle : un petit modèle qui se relit se trouve bon.
+
+```
+Dans ton espace, écris pong.py : un jeu de Pong avec pygame      → écrit, essayé, corrigé s'il plante
+Teste pong.py                                                     → essayé ; corrigé seulement s'il le faut
+Corrige pong.py                                                   → lancé d'abord : l'erreur réelle est donnée au modèle
+Lance pong.py                                                     → à l'écran, dans le bac à sable
+```
+
+Dans le panneau **Espace**, chaque programme a un bouton **Lancer** et un bouton **Tester**. En ligne de commande :
+`nexus espace tester pong.py` et `nexus espace lancer pong.py`.
+
+**Le bac à sable** (`nexus/bac.py`). Lancer du code écrit par un modèle ne se fait pas à la légère. Ce qui tient au
+code, et que les tests vérifient avec le vrai bubblewrap :
+
+- **Enfermé par le noyau** : pas de réseau, pas de dossier personnel, pas de documents, le système en lecture seule,
+  rien de l'environnement de NEXUS. Le programme ne voit qu'une **copie** de l'espace, jetée ensuite : il ne peut ni
+  abîmer ni remplir l'espace, et l'historique n'y est pas.
+- **Borné** : 6 secondes pour un essai, 1,5 Go de mémoire, 5 Mo par fichier écrit.
+- **Choisi par le code** : seulement un fichier de l'espace, avec une commande fixée (`python3` pour un `.py`). Le
+  modèle ne fournit ni commande ni option, et n'a toujours aucune action pour lancer quoi que ce soit.
+- **Sans bubblewrap, rien n'est lancé.** Il n'y a pas de mode « sans bac à sable » : NEXUS vérifie la syntaxe et le dit.
+
+**Ce qui est vérifié, selon le fichier.**
+
+| Fichier | Vérification | Lancé ? |
+| --- | --- | --- |
+| `.py` | syntaxe, puis un vrai démarrage dans le bac à sable | oui |
+| `.json` | le fichier se lit comme du JSON | non |
+| `.html` | balises refermées ; syntaxe du JavaScript si Node.js est installé | non (« Lance page.html » l'ouvre dans le navigateur) |
+| `.js`, `.sh` | syntaxe | non |
+| notes, tableaux, autres | rien : ça ne se vérifie pas, et la réponse le dit | non |
+
+Un essai a quatre issues qui ne sont pas des fautes à corriger : terminé sans erreur, tournait encore au bout de 6 s (un
+jeu), attendait une saisie au clavier, ou il lui manque une bibliothèque (NEXUS dit laquelle et comment l'installer, il
+ne boucle pas dessus).
+
+**La boucle de correction.** Le code rend au modèle la fin de l'erreur et le fichier. Une erreur corrigée en découvre
+souvent une autre plus loin : tant que l'erreur **change**, c'est un progrès et la boucle continue. Elle s'arrête après
+3 tours sur la même erreur, 8 tours en tout, ou un quart d'heure. Un fichier de plus de 80 lignes se corrige par un
+passage (un nom faux est remplacé partout), pas en le réécrivant. Toutes les corrections font partie de la même demande :
+« Annuler » défait tout. La réponse est écrite par le code : « pong.py a démarré et tourné 6 s sans erreur (après 4
+corrections) », ou « pong.py plante : … (encore, après 3 corrections) ».
+
+**La relecture des textes et des PDF** (`nexus/relecture.py`). Quand le modèle rédige une lettre, un planning, une
+liste ou un document, le code relit ce qui se mesure :
+
+- une réponse **coupée** par la limite de longueur ;
+- des **phrases répétées** mot pour mot ;
+- un tableau aux **lignes identiques** (les mêmes repas tous les jours) ou à moitié vide ;
+- une lettre de quelques mots ;
+- des **mots inconnus du dictionnaire** français (hunspell) : « Signalation », « tonalitée ». Les noms propres, les
+  sigles, les passages entre crochets et les mots de ta propre demande ne comptent pas.
+
+Les défauts sont rendus au modèle, qui réécrit, deux fois au plus ; le code garde la version qui en a le moins et dit ce
+qui reste : « Relu par le code (répétitions, orthographe) : 1 défaut constaté, corrigé en 1 réécriture », ou « il reste
+des mots que le dictionnaire ne connaît pas (…). À vérifier avant de t'en servir ». Pour un texte, les phrases encore
+répétées après deux réécritures sont retirées par le code.
+
+**Un geste de son activité** (`lancer`) : « prévenir » par défaut (il essaie seul ce qu'il vient d'écrire), « demander
+avant » pour qu'il n'essaie que si tu dis « teste » ou « lance », « jamais » pour tout fermer.
+
+**Installer sur un PC déjà en place** (c'est dans l'image Live) :
+
+```bash
+sudo apt install bubblewrap hunspell hunspell-fr-classical python3-pygame
+```
+
+**Mesuré.** Le bac à sable est essayé pour de vrai par les tests (8 essais avec bubblewrap : réseau fermé, dossier
+personnel et historique invisibles, copie jetée, système non modifiable, mémoire et taille d'écriture bornées). Les
+demandes aux modèles sont les miennes, et il y en a peu : ce sont des constats, pas des statistiques.
+
+- **Les deux Pong de la 0.35, qui plantaient au démarrage.** « Teste pong.py » : `qwen3:1.7b` le fait démarrer en
+  4 corrections et 63 s (un nom d'attribut inventé, puis trois autres découverts l'un après l'autre) ; `qwen3.5:2b` en
+  1 correction et 196 s. Refait deux fois dans la vraie fenêtre : **Lancer** signale le plantage, **Tester** corrige
+  (4 corrections en 68 s, puis 5 en 101 s : le modèle ne prend pas deux fois le même chemin), **Lancer** ouvre le jeu à
+  l'écran.
+
+  ![« Teste pong.py » : cinq corrections, puis le programme démarre](docs/bac.png)
+
+- **Écrire et essayer d'un coup.** Un script de nombres premiers : écrit, lancé, liste juste, 19 s et 24 s. Un Pong :
+  cette fois il démarre du premier coup chez les deux modèles (47 s et 204 s). Un `villes.json` : le petit modèle écrit
+  « Paris, Londres, Marseille… » sans guillemets ; avec le seul message d'erreur il réécrit trois fois la même chose,
+  avec un rappel de ce qu'est un fichier JSON il corrige en 1 tour (13 s).
+- **Un morpion de 75 lignes, où le petit modèle échoue.** Ses chaînes étaient coupées par de vrais retours à la ligne
+  (il écrit `\n` dans une chaîne, sa réponse en JSON en fait un saut de ligne), et il refaisait la faute en corrigeant :
+  14 minutes pour rien. Maintenant le **code** recolle ces chaînes lui-même, sans modèle. Il restait une seconde faute
+  (`def __main__:`) : `qwen3:1.7b` ne la corrige pas en 3 tours et la réponse le dit ; `qwen3.5:2b` la corrige en
+  1 tour (104 s).
+- **Un long fichier.** Un Pong de 245 lignes de `qwen3.5:2b` plantait ; le réécrire en entier prenait près de 6 minutes
+  par tour. D'où la règle du passage au-delà de 80 lignes et la limite d'un quart d'heure.
+- **La relecture, 7 demandes par modèle** (5 PDF, 2 textes). `qwen3.5:2b` : 6 sans défaut mesuré, 1 planning aux lignes
+  identiques non corrigé en 2 réécritures, et signalé. `qwen3:1.7b`, sur deux passes : lignes identiques d'un planning
+  de repas corrigées, une liste coupée corrigée en 1 réécriture, un mot inconnu resté et signalé (« Diner »), un mot
+  aux voisins de 8 mots resté tel quel et signalé, des phrases répétées qui ont résisté à 2 réécritures (le code les
+  retire désormais lui-même).
+- **Ce que la relecture n'a pas vu** : une « lettre de réclamation » où le petit modèle présente ses excuses à la place
+  du transporteur. Aucun défaut mesurable, donc la réponse dit seulement cela, et ajoute que le fond n'est pas jugé.
+
+**Limites.**
+
+- **« Démarre sans erreur » n'est pas « fait ce que tu voulais ».** L'essai dure 6 secondes, sans clavier ni souris : une
+  raquette qui ne bouge pas ou un score faux ne se voient pas. La réponse le rappelle à chaque essai réussi.
+- **Le fond n'est pas jugé.** Un `villes.json` valide qui range Londres parmi les villes de France passe. Le
+  dictionnaire ne voit ni la grammaire ni un mot juste mal employé.
+- **Une page web n'est pas exécutée** : seules ses balises et la syntaxe de son JavaScript sont lues.
+- **Pas d'installation de bibliothèque** : s'il manque `pygame`, NEXUS le dit et s'arrête là.
+- **En service durci** (`nexus service`), le bac à sable ne peut pas fonctionner : le service n'a pas le droit de créer
+  des espaces isolés, et ce verrou reste. NEXUS y vérifie la syntaxe et ne lance rien.
+- **« Lance » donne l'écran au programme.** Sous X11, un programme qui a l'écran peut observer le clavier des autres
+  fenêtres. Il n'a ni réseau ni fichiers pour en faire quoi que ce soit, mais c'est pour cela que le lancement à l'écran
+  n'arrive que sur ta demande, jamais de lui-même.
 
 ## 6. Garder ses données : la persistance (avancé)
 
@@ -1396,7 +1513,8 @@ Une partition de persistance non chiffrée est lisible par quiconque possède la
 
 Ce qui est garanti par construction :
 - **L'IA ne peut que lire, et proposer.** Ses outils de consultation ne modifient rien. Ce qui modifie (rangement, agenda, appareils de la maison, atelier) est une liste fermée de gestes exécutés par le code, chacun avec son niveau, son journal et son annulation ; le modèle n'y fournit jamais de commande.
-  - **Son espace de travail est le seul endroit où il écrit ce qu'il veut** : des fichiers texte, dans un dossier à lui, hors de tes documents. Il n'en sort pas (ni `..`, ni chemin absolu, ni lien symbolique), n'y exécute rien, et chaque version remplacée ou supprimée est gardée trente jours.
+  - **Son espace de travail est le seul endroit où il écrit ce qu'il veut** : des fichiers texte, dans un dossier à lui, hors de tes documents. Il n'en sort pas (ni `..`, ni chemin absolu, ni lien symbolique), et chaque version remplacée ou supprimée est gardée trente jours.
+  - **Ce qu'il y écrit n'est lancé que dans un bac à sable** (0.36) : c'est le code qui lance, jamais le modèle, un fichier de l'espace avec une commande fixée (`python3` pour un `.py`), enfermé par bubblewrap sans réseau, sans dossier personnel ni documents, sur une copie jetée ensuite, quelques secondes, mémoire bornée. Sans bubblewrap, rien n'est lancé. C'est la seule exécution de code écrit par le modèle dans tout NEXUS.
   - Les quelques commandes système utilisées (`journalctl`, `nmcli`, `pdftotext`, `pdftoppm`, `tesseract`) ont leurs arguments fixés dans le code.
   - L'IA ne choisit que des valeurs vérifiées : une liste de choix, un nombre borné, un chemin confiné au dossier personnel.
   - Aucun interpréteur de commandes n'est utilisé, et un outil inconnu est refusé.
@@ -1426,7 +1544,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 529 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 565 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1513,6 +1631,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.33 : tâches sur mesure, vrais modèles : 24 demandes par l'assistant complet ; tâche lancée sur un dossier jetable avec une facture inventée ; fenêtre lancée sous X virtuel (création, « Oui », liste, fenêtre des tâches) | 24 / 24 avec `qwen3:1.7b`, 23 / 24 avec `qwen3.5:2b` (une proposition incomplète) ; guet de courriel essayé sur un faux serveur IMAP seulement ; service sous systemd non essayé |
 | 0.34 : gabarits PDF, vrai Typst 0.14.2, vrais modèles : 8 demandes par l'assistant complet, 3 mises en page depuis un fichier texte ; pages relues à l'image et par `pdftotext` | 8 / 8 avec chaque modèle ; texte du petit modèle maladroit ; `nexus atelier installer` lancé pour de vrai (PdfCraft et Typst téléchargés, empreintes vérifiées, PDF créé avec) ; fenêtre lancée sous X virtuel (un PDF depuis un fichier, une affiche écrite par le modèle, « Annuler ») |
 | 0.35 : espace de travail, vrais modèles : 8 demandes enchaînées par l'assistant complet ; fenêtre lancée sous X virtuel (3 demandes, panneau Espace, version précédente, Mousepad, « Annuler ») ; programmes écrits lancés à la main | 8 / 8 avec `qwen3:1.7b`, 7 / 8 avec `qwen3.5:2b` (1 / 8 au premier essai, par appels d'outils) ; scripts simples justes, les deux Pong plantent au démarrage |
+| 0.36 : bac à sable et boucles de correction : 8 essais avec le vrai bubblewrap ; vrais modèles : les deux Pong qui plantaient, écriture avec essai (script, Pong, JSON, morpion), relecture de 7 demandes (5 PDF, 2 textes) ; fenêtre lancée deux fois sous X virtuel (Lancer, Tester, Lancer) | Pong corrigés : 4 corrections et 63 s avec `qwen3:1.7b`, 1 correction et 196 s avec `qwen3.5:2b` ; morpion : échec avec `qwen3:1.7b`, 1 correction avec `qwen3.5:2b` ; relecture : défauts mesurables corrigés ou signalés, le fond n'est pas jugé |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

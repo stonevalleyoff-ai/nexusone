@@ -119,6 +119,12 @@ fonts-noto-color-emoji
 # NEXUS
 python3
 python3-tk
+# Le bac à sable où NEXUS essaie les programmes qu'il écrit (nexus/bac.py), pygame pour les petits jeux,
+# et le dictionnaire qui relit ses textes (nexus/relecture.py)
+bubblewrap
+python3-pygame
+hunspell
+hunspell-fr-classical
 ca-certificates
 curl
 zstd

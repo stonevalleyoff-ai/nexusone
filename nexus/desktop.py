@@ -965,7 +965,9 @@ class NexusDesktop:
     def open_espace(self) -> None:
         """L'espace de travail de NEXUS : ses fichiers, leurs versions passées, et comment lui demander d'y travailler."""
         from .espace import EXAMPLES, WorkspaceError
-        espace = getattr(getattr(self, 'autonomy', None), 'espace', None)
+        autonomy = getattr(self, 'autonomy', None)
+        espace = getattr(autonomy, 'espace', None)
+        sandbox = getattr(autonomy, 'bac', None)
         if espace is None:
             messagebox.showinfo('Espace', 'Pas d\'espace de travail ici : il lui faut un dossier hors de tes documents '
                                           '(variable NEXUS_ESPACE).', parent=self.root)
@@ -975,7 +977,8 @@ class NexusDesktop:
         window.geometry('820x640')
         tk.Label(window, text='Espace de travail', bg=BG, fg=ACCENT, font=(FONT, 14, 'bold')).pack(anchor='w')
         tk.Label(window, text='Un dossier à NEXUS, où il crée, modifie et supprime des fichiers texte librement, autant de fois '
-                              'qu\'il faut. Il ne peut pas en sortir et n\'exécute rien. Chaque version remplacée ou supprimée '
+                              'qu\'il faut. Il ne peut pas en sortir. « Tester » essaie un programme dans un bac à sable (sans réseau, sans '
+                              'tes fichiers) et le fait corriger ; « Lancer » l\'y ouvre à l\'écran. Chaque version remplacée ou supprimée '
                               'est gardée trente jours : tout se restaure.',
                  bg=BG, fg=MUTED, font=(FONT, 9), wraplength=760, justify='left').pack(anchor='w', pady=(2, 8))
         status = tk.Label(window, text=f'Dossier : {espace.root}', bg=BG, fg=MUTED, font=(FONT, 9), wraplength=760, justify='left')
@@ -1017,6 +1020,24 @@ class NexusDesktop:
             if messagebox.askyesno('Espace', f'Supprimer « {name} » ? Il reste trente jours dans l\'historique.', parent=window):
                 attempt(lambda: espace.delete(name))
 
+        def launch(name: str) -> None:
+            """À l'écran, dans le bac à sable (sans réseau, sur une copie) ; une page s'ouvre dans le navigateur."""
+            from .bac import SandboxError
+            try:
+                if autonomy.levels().get('lancer') == 'jamais':
+                    say('Le lancement est désactivé (« lancer » réglé sur « jamais » dans Activité).')
+                elif name.lower().endswith(('.html', '.htm')):
+                    say(espace.open_page(name))
+                elif sandbox is None:
+                    say('Pas de bac à sable ici : je ne lance rien sans lui.')
+                else:
+                    status.configure(text=sandbox.launch(espace.root, name))     # tel quel : il commence par un nom de fichier
+                    autonomy.record_run(name, source='bouton Lancer')
+            except SandboxError as exc:
+                status.configure(text=f'{exc} — « Tester » le fait corriger par NEXUS.' if 'plante' in str(exc) else str(exc))
+            except (WorkspaceError, OSError) as exc:
+                say(str(exc))
+
         def fill() -> None:
             for child in body.winfo_children():
                 child.destroy()
@@ -1033,6 +1054,10 @@ class NexusDesktop:
                 if past:
                     self._button(box, 'Version précédente', lambda n=name: attempt(lambda: espace.restore(n))).pack(side='right', padx=(0, 6))
                 self._button(box, 'Ouvrir', lambda n=name: attempt(lambda: espace.open_file(n))).pack(side='right', padx=(0, 6))
+                if name.lower().endswith(('.py', '.html', '.htm')):
+                    if name.lower().endswith('.py'):
+                        self._button(box, 'Tester', lambda n=name: ask(f'Teste {n}')).pack(side='right', padx=(0, 6))
+                    self._button(box, 'Lancer', lambda n=name: launch(n)).pack(side='right', padx=(0, 6))
                 text = tk.Frame(box, bg=PANEL)
                 text.pack(side='left', fill='x', expand=True)
                 tk.Label(text, text=name, bg=PANEL, fg=INK, font=(FONT, 10, 'bold'), anchor='w').pack(fill='x')

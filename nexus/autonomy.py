@@ -66,6 +66,8 @@ GESTURES = {
     'planifier': 'Créer une tâche planifiée demandée en une phrase (elle lit et prévient, elle n\'agit pas)',
     'espace': 'Travailler dans son espace de travail : créer, modifier, supprimer ses propres fichiers (tout se défait). '
               '« Demander avant » : seulement quand tu dis « dans ton espace »',
+    'lancer': 'Essayer dans un bac à sable (sans réseau, sans tes fichiers, sur une copie) les programmes qu\'il écrit '
+              'dans son espace, pour corriger leurs erreurs. « Demander avant » : seulement quand tu dis « teste » ou « lance »',
 }
 WORKSHOP = ('pdf', 'ecrire', 'nettoyer')     # nexus/atelier.py : des logiciels libres, par des gestes fermés
 ASKED = (*WORKSHOP, 'planifier')             # gestes demandés dans le dialogue : un échec dit sa raison
@@ -141,6 +143,7 @@ class Autonomy:
         self.maison: Any = None      # nexus/maison.py : Home Assistant, pour le geste « appareil »
         self.atelier: Any = None     # nexus/atelier.py : PDF, fichiers texte, nettoyage
         self.espace: Any = None      # nexus/espace.py : le dossier à lui, où il travaille librement
+        self.bac: Any = None         # nexus/bac.py : le bac à sable où il essaie ce qu'il y écrit
         self.levels_path, self.daily_limit = levels_path, daily_limit
         if str(path) != ':memory:':
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -308,6 +311,8 @@ class Autonomy:
         detail = act['detail']
         if act['geste'] == 'reprendre-tache':
             return 'Rien à défaire : la tâche a seulement été relancée.'
+        if act['geste'] == 'lancer':
+            return 'Rien à défaire : le programme a tourné sur une copie, dans le bac à sable.'
         if act['geste'] == 'espace':
             from .espace import WorkspaceError
             if self.espace is None:
@@ -570,6 +575,12 @@ class Autonomy:
         """Le travail d'une demande dans l'espace de NEXUS, déjà fait : une ligne du journal, qui se défait d'un coup."""
         now = now or datetime.now()
         return self._record(f'espace:{lot}', 'espace', f'Espace de travail : {what}', {'lot': lot, 'fichiers': changes[:40]},
+                            source, 'fait', now)
+
+    def record_run(self, name: str, *, source: str = 'demande', now: datetime | None = None) -> int | None:
+        """Un programme de l'espace lancé à l'écran, dans le bac à sable : une ligne du journal."""
+        now = now or datetime.now()
+        return self._record(f'lancer:{name}:{now.isoformat()}', 'lancer', f'Lancé dans le bac à sable : {name}', {'nom': name},
                             source, 'fait', now)
 
     def handle_routine(self, detail: dict[str, Any], what: str, *, source: str = 'demande', sure: bool = True,

@@ -521,6 +521,7 @@ class InConversation(unittest.TestCase):
         self.assistant = Assistant(OllamaClient(self.fake.url), self.store, num_ctx=32768,
                                    toolbox=Toolbox(Env(autonomy=self.autonomy)))
         self.conv = self.store.new_conversation()
+        self.assistant.speller = None           # le dictionnaire de la machine ne décide pas des essais
 
     def tearDown(self):
         self.store.close()
@@ -574,6 +575,20 @@ class InConversation(unittest.TestCase):
         self.assertIn('Créé : « Lettre de résiliation.txt » (2 lignes)', answer)
         self.assertEqual(turn.files, [str(saved)])
         self.assertNotIn('tools', self.chats()[0])
+
+    def test_a_drafted_text_is_reread_and_rewritten_once_when_a_sentence_repeats(self):
+        loop = 'Madame, Monsieur,\n' + 'Je reste à votre disposition pour tout renseignement utile. ' * 3
+        self.fake.rounds = [loop, 'Madame, Monsieur,\nJe résilie mon abonnement. Je reste à votre disposition pour tout renseignement utile.']
+        answer, _turn = self.ask('Rédige une lettre de résiliation pour ma salle de sport dans un fichier')
+        saved = self.docs / 'Lettre de résiliation.txt'
+        self.assertEqual(saved.read_text(encoding='utf-8'), 'Madame, Monsieur,\nJe résilie mon abonnement. Je reste à votre disposition pour tout renseignement utile.\n')
+        self.assertIn('— Relecture par le code : 1 phrase répétée mot pour mot. Je réécris. —', answer)
+        self.assertIn('1 défaut constaté, corrigé en 1 réécriture. Le fichier contient la dernière version, pas la première.', answer)
+        self.assertIn('- 1 phrase est répétée mot pour mot', self.chats()[1]['messages'][-1]['content'])
+        self.fake.rounds = [loop, loop, loop]                                   # le modèle n'y arrive pas : le code ôte lui-même
+        self.ask('Rédige une note pour le voisin dans un fichier')
+        note = next(path for path in self.docs.glob('*.txt') if path != saved and path.name != 'courses.txt')
+        self.assertEqual(note.read_text(encoding='utf-8').count('Je reste à votre disposition'), 1)
 
     def test_cleaning_asked_in_conversation_waits_for_yes(self):
         junk = Path(self.tmp.name) / 'corbeille' / 'vieux.pdf'

@@ -12,6 +12,7 @@ from datetime import date
 from datetime import datetime
 import json
 import re
+import time
 from typing import Any, Callable, Iterator
 
 from .agenda import apply_command as apply_agenda_command
@@ -185,6 +186,7 @@ class Assistant:
                  agenda: Any = None):
         self.client, self.store, self.toolbox, self.souvenirs = client, store, toolbox, souvenirs
         self.agenda = agenda        # nexus/agenda.py : « rappelle-moi… », « ajoute… à ma liste »
+        self.speller: Any = 'auto'  # nexus/relecture.py : le dictionnaire qui relit ce que le modèle écrit (None : sans)
         self.chooser = chooser      # nexus/models.py : choisit le modèle quand on demande « auto »
         self.skills = skills
         self._last_calls: dict[int, tuple[str, list[tuple[str, dict]]]] = {}  # pour « enregistre ça »
@@ -521,6 +523,12 @@ class Assistant:
         turn.model, turn.model_reason = model, reason
         return routine_from_choice(''.join(parts), wanted, question)
 
+    def _speller(self) -> Any:
+        if self.speller == 'auto':
+            from .relecture import system_speller
+            self.speller = system_speller()
+        return self.speller
+
     @staticmethod
     def _workshop(atelier: Any, autonomy: Any, command: Any, question: str, turn: Turn, *, sure: bool = True) -> str:
         """Fait ou propose le geste demandé ; renseigne ce que l'écran doit offrir (Oui/Non, Ouvrir)."""
@@ -569,8 +577,10 @@ class Assistant:
         autant de tours qu'il faut ; chaque refus lui revient en clair et il réessaie. Le code tient le compte de ce
         qui a changé, l'inscrit au journal, et tout se défait d'un coup."""
         from datetime import datetime
-        from .espace import (ACTIONS, CLAIM, EXAMPLES, MAX_STEPS, PROMPT, WorkspaceError, act, brief, closest_name, direct,
-                             honest, lines_of, loop_in_stream, read_action, schema as action_schema, summary as summarise, trim_loop)
+        from .bac import SandboxError, verify
+        from .espace import (ACTIONS, CLAIM, EXAMPLES, FIX_LONG, FIX_MAX, FIX_ROUNDS, FIX_SECONDS, MAX_STEPS, PROMPT, WorkspaceError, act, brief,
+                             closest_name, direct, fix_prompt, fix_request, honest, lines_of, loop_in_stream, mend_python, read_action,
+                             schema as action_schema, summary as summarise, trim_loop)
         from .gabarits import clean as clean_text
         author = model
         lot = 'd' + datetime.now().strftime('%Y%m%d%H%M%S%f')
@@ -595,7 +605,9 @@ class Assistant:
             yield from done('L\'espace de travail est désactivé (« espace » réglé sur « jamais » dans l\'activité de NEXUS).')
             return
         kind = wanted['genre']
-        if kind != 'travail':
+        sandbox = getattr(autonomy, 'bac', None)
+        run_level = autonomy.levels().get('lancer', 'prevenir')
+        if kind not in ('travail', 'tester'):
             try:
                 if kind == 'lister':
                     files = espace.files()
@@ -610,6 +622,22 @@ class Assistant:
                 elif kind == 'restaurer':
                     text = espace.restore(wanted['nom'], lot=lot)
                     record()
+                elif kind == 'lancer':
+                    name = wanted['nom']
+                    if run_level == 'jamais':
+                        text = 'Le lancement est désactivé (« lancer » réglé sur « jamais » dans l\'activité de NEXUS).'
+                    elif name.lower().endswith(('.html', '.htm')):
+                        text = espace.open_page(name) + '.'
+                    elif sandbox is None:
+                        text = 'Pas de bac à sable ici : je ne lance rien sans lui.'
+                    else:
+                        try:
+                            text = sandbox.launch(espace.root, name)
+                            autonomy.record_run(name, source=f'demande : {question[:120]}')
+                        except SandboxError as exc:
+                            reason = str(exc)
+                            text = (reason[:1].upper() + reason[1:] + '.'
+                                    + (f' Dis « Teste {name} » pour que je le corrige.' if 'plante' in reason else ''))
                 elif kind == 'absent':
                     names = [item['nom'] for item in espace.files()]
                     same = [name for name in names if name.rpartition('.')[2] == wanted['nom'].rpartition('.')[2]]
@@ -625,7 +653,7 @@ class Assistant:
             yield from done(text)
             return
 
-        quick = direct(question, [item['nom'] for item in espace.files()])
+        quick = direct(question, [item['nom'] for item in espace.files()]) if kind == 'travail' else None
         if quick is not None:
             # « Supprime pong.py », « renomme a.md en b.md » : rien à inventer, le code le fait seul.
             yield ToolUse(f"{quick['action']}_fichier", ACTIONS[quick['action']][1], dict(quick))
@@ -634,85 +662,197 @@ class Assistant:
             yield from done(result[len('ERREUR : '):].capitalize() + '.' if result.startswith('ERREUR : ') else
                             result + (f' Pour défaire : « Annuler », ou nexus activite annuler {turn.undo}.' if turn.undo else ''))
             return
+        if kind == 'tester' and run_level == 'jamais':
+            yield from done('L\'essai des programmes est désactivé (« lancer » réglé sur « jamais » dans l\'activité de NEXUS).')
+            return
 
         model, turn.model_reason = self.resolve(model, question, deep)
         turn.model = author = model
         info = self.info(model)
         num_ctx = self.context_size(info)
         num_predict = min(max(self.num_predict, 3072), num_ctx // 2)
-        # Ce que le code lit dans la demande : le fichier visé, son contenu, et par quoi le travail doit commencer.
-        plan = brief(question, espace)
-        allowed, names = plan['premieres'], plan['noms']
-        # Le modèle ne voit pas les réponses passées : il les imiterait (« créé pong.py ») au lieu d'agir. Ce qu'il doit
-        # savoir de la suite est dans l'état de l'espace, tenu par le code.
-        messages = [{'role': 'system', 'content': PROMPT.format(listing=espace.listing())},
-                    {'role': 'user', 'content': wanted['demande'] + plan['contexte']}]
+        # Essayer ce qui est écrit : seul après une écriture si le niveau le permet, toujours quand on dit « teste ».
+        trials = sandbox if (sandbox is not None and (run_level in ('prevenir', 'silence') or kind == 'tester')) else None
+
+        def generate(messages: list[dict[str, str]], allowed: list[str], names: list[str], hot: bool) -> tuple[Any, bool, bool]:
+            """Une réponse du modèle dans la forme imposée : (action, coupée, en boucle)."""
+            filt, pieces, looped = ThinkFilter(), [], False
+            for item in self.client.chat_stream(info, messages, num_ctx=num_ctx, num_predict=num_predict,
+                                                temperature=0.7 if hot else 0.2,
+                                                format=action_schema(allowed, names), cancelled=cancelled):
+                if isinstance(item, Stats):
+                    turn.stats = item
+                elif isinstance(item, str):
+                    pieces.append(filt.feed(item))
+                    if len(pieces) % 60 == 0 and loop_in_stream(''.join(pieces)):
+                        looped = True            # il tourne en boucle sur les mêmes lignes : inutile d'attendre sa limite
+                        break
+            action, cut = read_action((''.join(pieces) + filt.flush()).strip())
+            return action, cut or looped, looped
+
+        def shown(action: dict[str, Any]) -> dict[str, Any]:
+            return {key: (value if not isinstance(value, str) or len(value) <= 120 else f'{lines_of(value)} lignes')
+                    for key, value in action.items() if key != 'action'}
+
+        repaired: dict[str, int] = {}
+
+        def check(name: str) -> Any:
+            """Vérifie un fichier ; avant, le code recolle lui-même les chaînes Python coupées par un retour à la ligne."""
+            text = espace.read(name)
+            if name.lower().endswith('.py'):
+                mended, count = mend_python(text)
+                if count:
+                    espace.write(name, mended, lot)
+                    text, repaired[name] = mended, repaired.get(name, 0) + count
+            return verify(trials, espace.root, name, text)
+
         said = refusal = ''
-        previous: Any = None
-        unreadable = steps = 0
-        cut = looped = retried = False
+        cut = looped = late = False
+        steps = 0
+        verdicts: dict[str, Any] = {}
+        fixes: dict[str, int] = {}
         try:
-            while steps < MAX_STEPS:
-                steps += 1
-                filt, pieces, looped = ThinkFilter(), [], False
-                for item in self.client.chat_stream(info, messages, num_ctx=num_ctx, num_predict=num_predict,
-                                                    temperature=0.7 if retried else 0.2,
-                                                    format=action_schema(allowed, names), cancelled=cancelled):
-                    if isinstance(item, Stats):
-                        turn.stats = item
-                    elif isinstance(item, str):
-                        pieces.append(filt.feed(item))
-                        if len(pieces) % 60 == 0 and loop_in_stream(''.join(pieces)):
-                            looped = True            # il tourne en boucle sur les mêmes lignes : inutile d'attendre sa limite
+            if kind == 'travail':
+                # Ce que le code lit dans la demande : le fichier visé, son contenu, et par quoi le travail doit commencer.
+                plan = brief(question, espace)
+                allowed, names = plan['premieres'], plan['noms']
+                context = plan['contexte']
+                if context and trials is not None and plan['cibles'] and trials.runnable(plan['cibles'][0]):
+                    # « Corrige pong.py » : le code le lance d'abord, et donne l'erreur réelle au modèle.
+                    target = plan['cibles'][0]
+                    yield ToolUse('essayer_fichier', 'Espace : essai', {'nom': target})
+                    before = verify(trials, espace.root, target, espace.read(target))
+                    if before.defect:
+                        context += f'\n\nLancé, ce fichier s\'arrête sur cette erreur :\n{before.detail or before.defect}'
+                # Le modèle ne voit pas les réponses passées : il les imiterait (« créé pong.py ») au lieu d'agir. Ce
+                # qu'il doit savoir de la suite est dans l'état de l'espace, tenu par le code.
+                messages = [{'role': 'system', 'content': PROMPT.format(listing=espace.listing())},
+                            {'role': 'user', 'content': wanted['demande'] + context}]
+                previous: Any = None
+                unreadable = 0
+                retried = False
+                while steps < MAX_STEPS:
+                    steps += 1
+                    action, cut, looped = generate(messages, allowed, names, retried)
+                    if looped and not retried:
+                        retried = True                       # un second essai, plus libre, avant de garder un fichier abîmé
+                        continue
+                    if looped and isinstance(action, dict) and isinstance(action.get('contenu'), str):
+                        action['contenu'] = trim_loop(action['contenu'])[0]
+                    if not isinstance(action, dict) or action.get('action') not in ACTIONS:
+                        unreadable += 1
+                        if unreadable >= 2:
                             break
-                raw = (''.join(pieces) + filt.flush()).strip()
-                action, cut = read_action(raw)               # coupée par sa limite de longueur : on garde ce qui était écrit
-                if looped and not retried:
-                    retried = True                           # un second essai, plus libre, avant de garder un fichier abîmé
-                    continue
-                if looped and isinstance(action, dict) and isinstance(action.get('contenu'), str):
-                    action['contenu'], cut = trim_loop(action['contenu'])[0], True
-                if not isinstance(action, dict) or action.get('action') not in ACTIONS:
-                    unreadable += 1
-                    if unreadable >= 2:
+                        continue
+                    if action == previous:
+                        break                                # il tourne en rond : la même action deux fois de suite
+                    previous = action
+                    step = str(action['action'])
+                    if step == 'fini':
+                        said = honest(clean_text(str(action.get('message') or ''), 500))
                         break
-                    continue
-                if action == previous:
-                    break                                    # il tourne en rond : la même action deux fois de suite
-                previous = action
-                kind = str(action['action'])
-                if kind == 'fini':
-                    said = honest(clean_text(str(action.get('message') or ''), 500))
-                    break
-                existing = [item['nom'] for item in espace.files()]
-                action['nom'] = closest_name(action.get('nom'), plan['nouveaux'], existing, new=kind == 'ecrire')
-                shown = {key: (value if not isinstance(value, str) or len(value) <= 120 else f'{lines_of(value)} lignes')
-                         for key, value in action.items() if key != 'action'}
-                yield ToolUse(f'{kind}_fichier', ACTIONS[kind][1], shown)
-                turn.tools_used.append(ACTIONS[kind][1])
-                result = act(espace, action, lot, plan['proteges'])
-                refusal = result if result.startswith('ERREUR') else ''
-                if cut:
-                    break
-                messages.append({'role': 'assistant', 'content': json.dumps(action, ensure_ascii=False)})
-                messages.append({'role': 'user', 'content': f'Résultat : {result}\nAction suivante ? (« fini » si le travail '
-                                                            'demandé est fait.)'})
-                allowed, names = list(ACTIONS), []
-                # Quand la conversation devient longue, les contenus déjà écrits (les plus anciens d'abord) en sortent :
-                # ils sont dans les fichiers, que le modèle peut relire.
-                for message in messages[2:]:
-                    if sum(len(m['content']) for m in messages) <= num_ctx * 3 // 2:
+                    existing = [item['nom'] for item in espace.files()]
+                    action['nom'] = closest_name(action.get('nom'), plan['nouveaux'], existing, new=step == 'ecrire')
+                    yield ToolUse(f'{step}_fichier', ACTIONS[step][1], shown(action))
+                    turn.tools_used.append(ACTIONS[step][1])
+                    result = act(espace, action, lot, plan['proteges'])
+                    refusal = result if result.startswith('ERREUR') else ''
+                    if cut:
                         break
-                    if message['role'] == 'assistant':
-                        old = json.loads(message['content'])
-                        message['content'] = json.dumps({key: (value if len(str(value)) <= 200 else '(déjà écrit : « lire » pour '
-                                                               'le relire)') for key, value in old.items()}, ensure_ascii=False)
+                    messages.append({'role': 'assistant', 'content': json.dumps(action, ensure_ascii=False)})
+                    messages.append({'role': 'user', 'content': f'Résultat : {result}\nAction suivante ? (« fini » si le '
+                                                                'travail demandé est fait.)'})
+                    allowed, names = list(ACTIONS), []
+                    # Quand la conversation devient longue, les contenus déjà écrits (les plus anciens d'abord) en
+                    # sortent : ils sont dans les fichiers, que le modèle peut relire.
+                    for message in messages[2:]:
+                        if sum(len(m['content']) for m in messages) <= num_ctx * 3 // 2:
+                            break
+                        if message['role'] == 'assistant':
+                            old = json.loads(message['content'])
+                            message['content'] = json.dumps({key: (value if len(str(value)) <= 200 else '(déjà écrit : « lire » '
+                                                                   'pour le relire)') for key, value in old.items()}, ensure_ascii=False)
+                    if cancelled():
+                        raise Cancelled()
+                targets = [change['nom'] for change in espace.changes(lot) if change['etat'] != 'supprimé'][:4]
+            else:
+                targets = [wanted['nom']]
+
+            # La vérification : le code relit chaque fichier écrit et lance les programmes dans le bac à sable. Un défaut
+            # constaté revient au modèle avec le fichier, qui corrige ; puis on relance, trois fois au plus.
+            for name in targets:
+                yield ToolUse('essayer_fichier', 'Espace : essai', {'nom': name})
+                verdicts[name] = check(name)
+            # Une erreur corrigée en découvre souvent une autre, plus loin : tant que l'erreur change, c'est un progrès et
+            # la boucle continue (FIX_MAX tours au plus) ; elle s'arrête après FIX_ROUNDS tours sur la même erreur.
+            tried: dict[str, list[str]] = {}
+            stuck: dict[str, int] = {}
+            attempts: dict[str, int] = {}
+            fixing = time.monotonic()
+            while not cut or kind == 'tester':
+                bad = next((v for v in verdicts.values() if v.fixable and stuck.get(v.name, 0) < FIX_ROUNDS
+                            and attempts.get(v.name, 0) < FIX_MAX), None)
+                if bad is None:
+                    break
+                if time.monotonic() - fixing > FIX_SECONDS:
+                    late = True                                  # le temps des corrections est passé : on s'arrête, et on le dit
+                    break
+                name = bad.name
+                attempts[name] = attempts.get(name, 0) + 1
+                stuck[name] = stuck.get(name, 0) + 1
+                steps += 1
+                current = espace.read(name)
+                # Un long fichier se corrige par un passage : le réécrire en entier prend des minutes et crée d'autres fautes.
+                # La réécriture ne revient qu'au dernier tour sur une même erreur.
+                ways = ['modifier'] if lines_of(current) > FIX_LONG and stuck[name] < FIX_ROUNDS else ['modifier', 'ecrire']
+                messages = [{'role': 'system', 'content': fix_prompt(name, ways)},
+                            {'role': 'user', 'content': fix_request(name, current, bad, tried.get(name, []))}]
+                action, broken, _looped = generate(messages, ways, [name], stuck[name] > 1)
                 if cancelled():
                     raise Cancelled()
+                if not isinstance(action, dict) or action.get('action') not in ways or broken:
+                    tried.setdefault(name, []).append('une réponse illisible ou coupée : fais plus court, avec « modifier »')
+                    continue                                 # une correction coupée n'est pas écrite : elle abîmerait le fichier
+                action['nom'] = name
+                yield ToolUse(f"{action['action']}_fichier", 'Espace : correction', shown(action))
+                turn.tools_used.append('Espace : correction')
+                result = act(espace, action, lot, every=True)
+                if result.startswith('ERREUR') or 'rien à changer' in result or espace.read(name) == current:
+                    tried.setdefault(name, []).append('le même contenu qu\'avant, donc la même erreur : change vraiment le fichier'
+                                                      if not result.startswith('ERREUR') else f"{action['action']} refusé : {result[:160]}")
+                    continue
+                tried.setdefault(name, []).append((f"remplacer « {str(action.get('ancien'))[:80]} » par « {str(action.get('nouveau'))[:80]} »"
+                                                   if action['action'] == 'modifier' else 'une réécriture complète')
+                                                  + ' : une erreur restait')
+                fixes[name] = fixes.get(name, 0) + 1
+                yield ToolUse('essayer_fichier', 'Espace : essai', {'nom': name})
+                verdicts[name] = check(name)
+                if verdicts[name].defect != bad.defect:
+                    stuck[name], tried[name] = 0, []     # une autre erreur : la précédente est corrigée
         except Cancelled:
             turn.cancelled = True
+        except WorkspaceError as exc:
+            refusal = str(exc)
         except OllamaError as exc:
             refusal = f'le modèle s\'est arrêté ({exc})'
+
+        # Ce qui a été vérifié, dit par le code : il l'a lancé lui-même.
+        checks = []
+        for verdict in verdicts.values():
+            count = fixes.get(verdict.name, 0)
+            if verdict.defect:
+                checks.append(f'{verdict.sentence}' + (f' (encore, après {count} correction' + ('s' if count > 1 else '') + ')' if count else '')
+                              + ('. Je me suis arrêté : un quart d\'heure de corrections est passé' if late else '')
+                              + f'. Dis « Teste {verdict.name} » pour que je réessaie de le corriger.')
+            elif verdict.sentence:
+                checks.append(verdict.sentence + (f' (après {count} correction' + ('s' if count > 1 else '') + ')' if count else '') + '.')
+        for name, count in repaired.items():
+            checks.append(f'Dans {name}, j\'ai recollé moi-même {count} chaîne' + ('s' if count > 1 else '') + ' coupée'
+                          + ('s' if count > 1 else '') + ' par un retour à la ligne.')
+        ran = any(verdict.checked == 'lancé' for verdict in verdicts.values())
+        started = any(verdict.checked == 'lancé' and not verdict.defect for verdict in verdicts.values())
+        checked = ((('Essayé dans le bac à sable (sans réseau, sur une copie) : ' if ran else 'Vérifié sans rien lancer : ')
+                    + ' '.join(checks)) if checks else '')
         what = record()
         if what:
             # Ce qui a changé, c'est le code qui le dit : il l'a compté. Le message du modèle ne vient qu'en complément.
@@ -721,10 +861,15 @@ class Assistant:
                          'écrit est incomplet.' if looped else
                          ' Le modèle a atteint sa limite de longueur : le dernier fichier écrit est sans doute incomplet.' if cut else '')
                       + (f'\n\n{said}' if said else '')
-                      + '\n\nJe n\'ai rien exécuté ni essayé : je ne sais pas lancer un programme. '
-                        f'Pour tout défaire : « Annuler », ou nexus activite annuler {turn.undo}.')
+                      + (f'\n\n{checked}' if checked else '\n\nJe n\'ai rien essayé : ce genre de fichier ne se vérifie pas.')
+                      + (' Un essai réussi dit que le programme démarre sans erreur, pas qu\'il fait tout ce que tu voulais.' if started else '')
+                      + f'\n\nPour tout défaire : « Annuler », ou nexus activite annuler {turn.undo}.')
         elif turn.cancelled:
             answer = ''
+        elif kind == 'tester':
+            answer = checked or (f'Je n\'ai pas pu essayer {wanted["nom"]} : {refusal}.' if refusal else
+                                 f'{wanted["nom"]} : ce genre de fichier ne se vérifie pas. Je sais essayer un programme Python, et '
+                                 'relire un fichier .json, .html, .js ou .sh.')
         elif said and not CLAIM.search(said):
             answer = f'{said}\n\nRien n\'a changé dans mon espace.'
         else:
@@ -733,7 +878,7 @@ class Assistant:
                       + (f' Dernier refus : {refusal[len("ERREUR : "):] if refusal.startswith("ERREUR : ") else refusal}.' if refusal else '')
                       + ' Redemande plus simplement en nommant le fichier (« Dans ton espace, écris pong.py : un jeu de Pong »), '
                         'ou choisis un modèle plus gros dans la liste « Modèle ».')
-        if steps >= MAX_STEPS and not turn.cancelled:
+        if kind == 'travail' and steps >= MAX_STEPS and not turn.cancelled and not fixes:
             answer += f'\n\nJe me suis arrêté après {MAX_STEPS} actions : le travail est peut-être incomplet.'
         if answer:
             yield answer
@@ -749,6 +894,8 @@ class Assistant:
         from datetime import date
         from .atelier import AtelierError
         from .gabarits import CHOICES, PROMPTS, command as layout_command, data_from_choice, from_file
+        from .relecture import (ROUNDS as REVIEW_ROUNDS, report as review_report, request as review_request, review_layout,
+                                strip_repeats)
         author = model
 
         def done(text: str) -> Iterator[str]:
@@ -780,33 +927,70 @@ class Assistant:
             memory = context_block(recalled)
         messages = [{'role': 'system', 'content': PROMPTS[layout.template] + ('\n\n' + memory if memory else '')},
                     {'role': 'user', 'content': layout.subject}]
-        parts = []
-        try:
-            for item in self.client.chat_stream(info, messages, num_ctx=num_ctx,
+        speller = self._speller()
+        known = [question, *atelier.sender()]
+
+        def write(asked: list[dict[str, str]], temperature: float) -> tuple[str, dict[str, Any] | None, Any]:
+            """Une réponse du modèle, relue par le code : (le brut, le contenu ou None, les défauts constatés)."""
+            parts = []
+            for item in self.client.chat_stream(info, asked, num_ctx=num_ctx,
                                                 num_predict=min(max(self.num_predict, 1024), num_ctx // 2),
-                                                temperature=0.2, format=CHOICES[layout.template], cancelled=cancelled):
+                                                temperature=temperature, format=CHOICES[layout.template], cancelled=cancelled):
                 if isinstance(item, Stats):
                     turn.stats = item
                 elif isinstance(item, str):
                     parts.append(item)
+            raw = ''.join(parts)
+            data = data_from_choice(layout.template, raw, layout, question, sender=atelier.sender(), today=date.today())
+            try:
+                json.loads(raw)
+                cut = False
+            except ValueError:
+                cut = True
+            review = review_layout(layout.template, data or {}, speller, known=known, cut=cut)
+            if data is None:
+                review.add('la réponse n\'a pas la forme demandée', 10)
+            return raw, data, review
+
+        # Le modèle écrit ; le code relit ce qui se mesure (réponse coupée, répétitions, lignes identiques, mots inconnus
+        # du dictionnaire) et lui rend les défauts ; la version qui en a le moins est gardée.
+        rounds = 0
+        try:
+            raw, data, first = write(messages, 0.2)
+            review = first
+            while not review.clean and rounds < REVIEW_ROUNDS and not cancelled():
+                rounds += 1
+                yield ToolUse('relire', 'Relecture', {'défauts': ' ; '.join(review.labels)[:200]})
+                again = messages + ([{'role': 'assistant', 'content': raw}] if data is not None and len(raw) < num_ctx else []) + [
+                    {'role': 'user', 'content': review_request(review)}]
+                raw2, data2, review2 = write(again, 0.5)
+                if data2 is not None and review2.weight < review.weight:
+                    raw, data, review = raw2, data2, review2
         except Cancelled:
             turn.cancelled = True
             return
         except OllamaError as exc:
-            yield from done(f'Le modèle n\'a pas répondu ({exc}) : rien n\'a été créé.')
-            return
-        data = data_from_choice(layout.template, ''.join(parts), layout, question, sender=atelier.sender(),
-                                today=date.today())
+            if rounds == 0:
+                yield from done(f'Le modèle n\'a pas répondu ({exc}) : rien n\'a été créé.')
+                return
         if data is None:
             yield from done('Je n\'ai pas réussi à préparer ce contenu : rien n\'a été créé. Tu peux l\'écrire dans un '
                             'fichier texte, puis demander « mets en page <fichier> ».')
             return
-        yield from done(self._workshop(atelier, autonomy, layout_command(layout.template, data), question, turn))
+        trimmed = ''
+        if strip_repeats(data):
+            # Ce que deux réécritures n'ont pas ôté, le code l'ôte : une phrase déjà écrite plus haut ne l'est pas deux fois.
+            review = review_layout(layout.template, data, speller, known=known)
+            trimmed = ' J\'ai retiré moi-même les phrases répétées.'
+        yield from done(self._workshop(atelier, autonomy, layout_command(layout.template, data), question, turn)
+                        + '\n\n' + review_report(first, review, rounds) + trimmed)
 
     def _run_draft(self, atelier: Any, autonomy: Any, command: Any, conversation: int, model: str, question: str,
                    turn: Turn, cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:
         """« Rédige … dans un fichier » : le modèle écrit le texte (on le voit arriver), le code l'enregistre."""
         from .atelier import DRAFT_PROMPT, Command, draft_name
+        from .relecture import (ROUNDS as REVIEW_ROUNDS, repeated, report as review_report, request as review_request, review_text,
+                                without_repeats)
         model, turn.model_reason = self.resolve(model, question, deep)
         turn.model = model
         info = self.info(model)
@@ -818,11 +1002,14 @@ class Assistant:
             memory = context_block(recalled)
         messages = [{'role': 'system', 'content': DRAFT_PROMPT + ('\n\n' + memory if memory else '')},
                     {'role': 'user', 'content': command.subject}]
-        filt, parts = ThinkFilter(), []
-        try:
-            for item in self.client.chat_stream(info, messages, num_ctx=num_ctx,
-                                                num_predict=min(max(self.num_predict, 1024), num_ctx // 2),
-                                                temperature=0.2, cancelled=cancelled):
+        speller = self._speller()
+        limit = min(max(self.num_predict, 1024), num_ctx // 2)
+
+        def write(asked: list[dict[str, str]], temperature: float) -> Iterator[str]:
+            """Le texte, qu'on voit arriver ; le dernier élément rendu est le texte entier, précédé de « \0 »."""
+            filt, parts = ThinkFilter(), []
+            for item in self.client.chat_stream(info, asked, num_ctx=num_ctx, num_predict=limit, temperature=temperature,
+                                                cancelled=cancelled):
                 if isinstance(item, Stats):
                     turn.stats = item
                 elif isinstance(item, str):
@@ -830,23 +1017,67 @@ class Assistant:
                     if text:
                         parts.append(text)
                         yield text
+            rest = filt.flush()
+            if rest:
+                parts.append(rest)
+                yield rest
+            yield '\0' + ''.join(parts).strip()
+
+        def judge(text: str) -> Any:
+            cut = turn.stats is not None and turn.stats.done_reason == 'length'
+            return review_text(text, speller, known=[question], cut=cut, min_words=12)
+
+        written, shown, first, review, rounds = '', [], None, None, 0
+        try:
+            for piece in write(messages, 0.2):
+                if piece.startswith('\0'):
+                    written = piece[1:]
+                else:
+                    shown.append(piece)
+                    yield piece
+            first = review = judge(written) if written else None
+            # Le code relit ce qui se mesure et rend les défauts au modèle ; la version qui en a le moins est gardée.
+            while review is not None and not review.clean and rounds < REVIEW_ROUNDS and not cancelled():
+                rounds += 1
+                note = '\n\n— Relecture par le code : ' + ' ; '.join(review.labels) + '. Je réécris. —\n\n'
+                shown.append(note)
+                yield note
+                again = messages + ([{'role': 'assistant', 'content': written}] if len(written) < num_ctx else []) + [
+                    {'role': 'user', 'content': review_request(review)}]
+                candidate = ''
+                for piece in write(again, 0.5):
+                    if piece.startswith('\0'):
+                        candidate = piece[1:]
+                    else:
+                        shown.append(piece)
+                        yield piece
+                judged = judge(candidate) if candidate else None
+                if judged is not None and judged.weight < review.weight:
+                    written, review = candidate, judged
         except Cancelled:
             turn.cancelled = True
-        rest = filt.flush()
-        if rest:
-            parts.append(rest)
-            yield rest
-        written = ''.join(parts).strip()
+        except OllamaError:
+            if not written:
+                raise
         if turn.cancelled or not written:
-            turn.text = written
-            if written:
+            turn.text = ''.join(shown).strip()
+            if turn.text:
                 self.store.add(conversation, 'user', question, model)
-                self.store.add(conversation, 'assistant', written, model)
+                self.store.add(conversation, 'assistant', turn.text, model)
             return
+        trimmed = ''
+        if repeated(written):
+            # Ce que deux réécritures n'ont pas ôté, le code l'ôte : une phrase déjà écrite plus haut ne l'est pas deux fois.
+            written = without_repeats(written)
+            review = judge(written)
+            trimmed = ' J\'ai retiré moi-même les phrases répétées.'
         save = Command('creer', name=command.name or draft_name(command.subject), text=written)
-        note = '\n\n' + self._workshop(atelier, autonomy, save, question, turn)
+        note = ('\n\n' + self._workshop(atelier, autonomy, save, question, turn)
+                + ('\n\n' + review_report(first, review, rounds) + trimmed
+                   + (' Le fichier contient la dernière version, pas la première.' if rounds and review is not first and not trimmed else '')
+                   if first is not None else ''))
         yield note
-        turn.text = written + note
+        turn.text = ''.join(shown).strip() + note
         self.store.add(conversation, 'user', question, model)
         self.store.add(conversation, 'assistant', turn.text, model)
 

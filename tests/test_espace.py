@@ -10,8 +10,9 @@ import unittest
 
 from nexus.assistant import Assistant, ToolUse, Turn
 from nexus.autonomy import Autonomy
+from nexus.bac import Sandbox, Trial
 from nexus.config import Settings
-from nexus.espace import (ACTIONS, HISTORY, Workspace, WorkspaceError, act, brief, direct, honest, loop_in_stream, parse, schema, summary,
+from nexus.espace import (ACTIONS, HISTORY, Workspace, WorkspaceError, act, brief, direct, honest, loop_in_stream, mend_python, parse, schema, summary,
                           trim_loop)
 from nexus.memory import Store
 from nexus.ollama import OllamaClient
@@ -63,6 +64,33 @@ class Freedom(Space):
         with self.assertRaisesRegex(WorkspaceError, 'n\'existe pas'):
             self.space.edit('absent.py', 'a', 'b')
         self.assertEqual(self.space.read('a.py'), 'x = 1\ny = 1\n')
+
+    def test_an_edit_forgives_indentation_and_can_fix_a_name_everywhere(self):
+        self.space.write('a.py', 'def f():\n    x = r.center_y\n    return x\n\ndef g():\n        y = r.center_y\n')
+        with self.assertRaisesRegex(WorkspaceError, 'se trouve 2 fois'):
+            self.space.edit('a.py', 'r.center_y', 'r.centery')
+        self.assertIn('2 passages remplacés', self.space.edit('a.py', 'r.center_y', 'r.centery', every=True))
+        self.assertIn('un passage remplacé', self.space.edit('a.py', 'x = r.centery\nreturn x', 'x = r.centery\nreturn x + 1'))
+        self.assertEqual(self.space.read('a.py'), 'def f():\n    x = r.centery\n    return x + 1\n\ndef g():\n        y = r.centery\n')
+        with self.assertRaisesRegex(WorkspaceError, 'identiques'):
+            self.space.edit('a.py', 'return', 'return')
+
+    def test_strings_cut_by_a_real_line_break_are_glued_back_by_the_code(self):
+        broken = "joueur = 'X'\nprint(f'Au tour de {joueur}.\n')\nprint('fin\n\n')\n"            # le « \\n » du modèle, devenu saut de ligne
+        self.assertEqual(mend_python(broken), ("joueur = 'X'\nprint(f'Au tour de {joueur}.\\n')\nprint('fin\\n\\n')\n", 3))
+        self.assertEqual(mend_python('a = 1\n'), ('a = 1\n', 0))
+        self.assertEqual(mend_python("print('a\n"), ("print('a\n", 0))                             # irréparable : laissé tel quel
+        self.assertEqual(mend_python("def f(:\n  pass\n"), ("def f(:\n  pass\n", 0))               # une autre faute : pas touchée
+        # Une autre faute plus bas : les chaînes recollées sont gardées, le modèle corrigera le reste.
+        self.assertEqual(mend_python("print('a\n')\ndef __main__:\n    pass\n"), ("print('a\\n')\ndef __main__:\n    pass\n", 1))
+        # Un guillemet oublié n'est pas un retour à la ligne en trop : rien n'est recollé.
+        self.assertEqual(mend_python("print('a)\nb = 'c'\nd = 1\n")[1], 0)
+        result = act(self.space, {'action': 'ecrire', 'nom': 'jeu.py', 'contenu': broken}, 'd1')
+        self.assertIn('Le code a recollé 3 chaînes coupées', result)
+        compile(self.space.read('jeu.py'), 'jeu.py', 'exec')
+        self.assertNotIn('recollé', act(self.space, {'action': 'ecrire', 'nom': 'notes.md', 'contenu': "print('a\nb')"}, 'd1'))
+        self.space.rollback('d1')
+        self.assertEqual(self.space.files(), [])
 
     def test_a_folder_is_deleted_with_what_it_holds(self):
         self.space.write('site/index.html', '<p>a</p>')
@@ -306,6 +334,9 @@ class Understanding(unittest.TestCase):
             'Qu\'est-ce qu\'il y a dans ton espace de travail ?': 'lister',
             'Ouvre ton espace': 'dossier', 'Ouvre pong.py': 'ouvrir', 'Ouvre notes.md dans ton espace': 'ouvrir',
             'Restaure pong.py': 'restaurer', 'Remets pong.py comme avant': 'restaurer', 'Vide ton espace': 'vider',
+            'Lance pong.py': 'lancer', 'Peux-tu lancer le jeu pong.py ?': 'lancer', 'Affiche la page index.html': 'lancer',
+            'Teste pong.py': 'tester', 'Essaie pong.py dans ton espace': 'tester', 'Vérifie et corrige pong.py': 'tester',
+            'Lance fusee.py': 'absent',
         }
         for question, kind in cases.items():
             wanted = parse(question, self.NAMES)
@@ -376,9 +407,10 @@ class InConversation(unittest.TestCase):
         self.assertEqual(self.space.read('pong.py'), 'print("pong")\n')
         self.assertEqual([item['nom'] for item in self.space.files()], ['pong.py'])
         self.assertTrue(answer.startswith('Dans mon espace : créé pong.py.\n\nLe jeu se joue avec les flèches.'), answer)
-        self.assertIn('Je n\'ai rien exécuté ni essayé', answer)
+        self.assertIn('Vérifié sans rien lancer : pong.py : syntaxe vérifiée, non lancé.', answer)     # pas de bac à sable ici
         self.assertEqual(turn.files, [str(self.space.root / 'pong.py')])
-        self.assertEqual([event.name for event in self.events], ['ecrire_fichier', 'ecrire_fichier', 'ecrire_fichier', 'supprimer_fichier'])
+        self.assertEqual([event.name for event in self.events], ['ecrire_fichier', 'ecrire_fichier', 'ecrire_fichier', 'supprimer_fichier',
+                                                                 'essayer_fichier'])
         chats = self.chats()
         self.assertEqual(len(chats), 5)
         self.assertNotIn('tools', chats[0])
@@ -390,6 +422,146 @@ class InConversation(unittest.TestCase):
         self.assertIn('Défait dans l\'espace : pong.py', self.autonomy.undo(turn.undo))
         self.assertEqual(self.space.files(), [])
         self.assertEqual(self.autonomy.get(turn.undo)['etat'], 'annule')
+
+    def sandbox(self, *trials):
+        """Un faux bac à sable : chaque essai rend le résultat suivant du scénario."""
+        outer = self
+
+        class Fake(Sandbox):
+            def available(self):
+                return ''
+
+            def trial(self, root, name, *, seconds=None):
+                outer.ran.append((name, (Path(root) / name).read_text(encoding='utf-8')))
+                state, text = trials[min(len(outer.ran), len(trials)) - 1]
+                return Trial(name, state, text, text.splitlines()[-1] if text else '', 1.0)
+
+        self.ran = []
+        self.autonomy.bac = Fake(bwrap='/nulle/part')
+
+    CRASH = ('erreur', 'Traceback (most recent call last):\n  File "/travail/pong.py", line 1, in <module>\n'
+                       "AttributeError: 'Rect' object has no attribute 'center_y'. Did you mean: 'centery'?")
+
+    def test_a_program_is_run_and_its_error_goes_back_to_the_model_until_it_starts(self):
+        self.sandbox(self.CRASH, self.CRASH, ('tourne', ''))
+        self.script(self.write('pong.py', 'a = r.center_y\nb = r.center_y\n'), self.FINI,
+                    {'action': 'modifier', 'nom': 'pong.py', 'ancien': 'r.center_y', 'nouveau': 'r.center_x'},      # mauvaise correction
+                    {'action': 'modifier', 'nom': 'autre.py', 'ancien': '  r.center_x', 'nouveau': 'r.centery'})    # la bonne, nom faux
+        answer, turn = self.ask('Dans ton espace, écris pong.py : un jeu de Pong')
+        self.assertEqual(self.space.read('pong.py'), 'a = r.centery\nb = r.centery\n')       # corrigé partout, dans le bon fichier
+        self.assertEqual(len(self.ran), 3)
+        self.assertIn('Essayé dans le bac à sable (sans réseau, sur une copie) : pong.py a démarré et tourné 1 s sans erreur '
+                      '(après 2 corrections).', answer)
+        self.assertIn('pas qu\'il fait tout ce que tu voulais', answer)
+        fix = self.chats()[2]
+        self.assertIn("Lancé, il s'arrête sur cette erreur :\nTraceback", fix['messages'][1]['content'])
+        self.assertIn('Contenu actuel de « pong.py » :\na = r.center_y', fix['messages'][1]['content'])
+        self.assertEqual([shape['properties']['nom']['enum'] for shape in fix['format']['anyOf']], [['pong.py'], ['pong.py']])
+        self.assertIn('Déjà tenté, sans succès :\n- remplacer « r.center_y » par « r.center_x »', self.chats()[3]['messages'][1]['content'])
+        self.assertEqual(self.chats()[3]['options']['temperature'], 0.7)
+        self.assertEqual([event.label for event in self.events].count('Espace : correction'), 2)
+        self.autonomy.undo(turn.undo)                                       # tout part d'un coup, corrections comprises
+        self.assertEqual(self.space.files(), [])
+
+    def test_each_new_error_is_progress_up_to_a_limit(self):
+        crashes = [('erreur', f'Traceback\nNameError: nom{n}') for n in range(20)]
+        self.sandbox(*crashes[:5], ('ok', 'fin'))
+        self.script(self.write('a.py', 'a = 0\n'), self.FINI, *[self.write('a.py', f'a = {n}\n') for n in range(1, 12)])
+        answer, _turn = self.ask('Dans ton espace, écris a.py')
+        self.assertIn('a.py s\'est terminé sans erreur ; il affiche : fin (après 5 corrections).', answer)
+        self.space.clear()
+        self.sandbox(*crashes)
+        self.script(self.write('a.py', 'a = 0\n'), self.FINI, *[self.write('a.py', f'a = {n}\n') for n in range(1, 12)])
+        answer, _turn = self.ask('Dans ton espace, écris a.py')
+        self.assertEqual(len(self.ran), 9)                                  # huit corrections au plus, même si l'erreur change
+        self.assertIn('a.py plante : NameError: nom8 (encore, après 8 corrections)', answer)
+        self.assertNotIn('Un essai réussi', answer)
+
+    def test_a_long_file_is_fixed_by_a_passage_not_rewritten(self):
+        self.sandbox(self.CRASH, ('ok', ''))
+        long_file = 'a = r.center_y\n' + ''.join(f'x{n} = {n}\n' for n in range(100))
+        self.script(self.write('pong.py', long_file), self.FINI, {'action': 'modifier', 'nom': 'pong.py', 'ancien': 'center_y', 'nouveau': 'centery'})
+        self.ask('Dans ton espace, écris pong.py')
+        fix = self.chats()[2]
+        self.assertEqual(fix['format']['properties']['action']['enum'], ['modifier'])      # une seule forme permise
+        self.assertNotIn('"ecrire"', fix['messages'][0]['content'])
+        self.assertTrue(self.space.read('pong.py').startswith('a = r.centery\n'))
+
+    def test_after_three_failed_corrections_it_says_the_program_still_crashes(self):
+        self.sandbox(self.CRASH)
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in (2, 3, 4, 5)])
+        answer, _turn = self.ask('Dans ton espace, écris pong.py')
+        self.assertEqual(len(self.ran), 4)                                  # un essai, puis un après chaque correction
+        self.assertEqual(self.space.read('pong.py'), 'a = 4\n')
+        self.assertIn("pong.py plante : AttributeError: 'Rect' object has no attribute 'center_y'. Did you mean: 'centery'? "
+                      '(encore, après 3 corrections). Dis « Teste pong.py »', answer)
+
+    def test_a_syntax_error_is_fixed_without_any_sandbox(self):
+        self.script(self.write('calc.py', 'def f(:\n    return 1\n'), self.FINI, self.write('calc.py', 'def f():\n    return 1\n'))
+        answer, _turn = self.ask('Dans ton espace, écris calc.py')
+        self.assertIn('erreur de syntaxe ligne 1', self.chats()[2]['messages'][1]['content'])
+        self.assertIn('Vérifié sans rien lancer : calc.py : syntaxe vérifiée, non lancé (après 1 correction).', answer)
+        self.script(self.write('data.json', '{"a": 1,}'), self.FINI, self.write('data.json', '{"a": 1}'))
+        answer, _turn = self.ask('Dans ton espace, écris data.json')
+        self.assertIn('data.json : JSON valide (après 1 correction).', answer)
+        self.assertIn('Un fichier .json ne contient que du JSON', self.chats()[-1]['messages'][1]['content'])
+        self.script(self.write('v.json', 'Paris, Lyon'), self.FINI, self.write('v.json', 'Paris, Lyon'), self.write('v.json', '["Paris", "Lyon"]'))
+        answer, _turn = self.ask('Dans ton espace, écris v.json')
+        self.assertIn('Déjà tenté, sans succès :\n- le même contenu qu\'avant', self.chats()[-1]['messages'][1]['content'])
+        self.assertIn('v.json : JSON valide (après 1 correction).', answer)
+        self.script(self.write('notes.md', '# Idées'), self.FINI)
+        answer, _turn = self.ask('Dans ton espace, écris notes.md')
+        self.assertIn('Je n\'ai rien essayé : ce genre de fichier ne se vérifie pas.', answer)
+
+    def test_fixing_a_named_program_starts_by_running_it(self):
+        self.space.write('pong.py', 'a = r.center_y\n')
+        self.sandbox(self.CRASH, ('ok', 'gagné'))
+        self.script({'action': 'modifier', 'nom': 'pong.py', 'ancien': 'center_y', 'nouveau': 'centery'}, self.FINI)
+        answer, _turn = self.ask('Corrige pong.py')
+        self.assertIn("Lancé, ce fichier s'arrête sur cette erreur :\nTraceback", self.chats()[0]['messages'][1]['content'])
+        self.assertIn('pong.py s\'est terminé sans erreur ; il affiche : gagné.', answer)
+
+    def test_test_and_run_requests(self):
+        self.space.write('pong.py', 'a = r.center_y\n')
+        self.space.write('page.html', '<p>bonjour</p>')
+        self.sandbox(('ok', '42'))
+        answer, turn = self.ask('Teste pong.py')
+        self.assertEqual(answer, 'Essayé dans le bac à sable (sans réseau, sur une copie) : pong.py s\'est terminé sans erreur ; il affiche : 42.')
+        self.assertEqual(self.chats(), [])                                  # rien à corriger : pas de modèle
+        self.assertIsNone(turn.undo)
+        self.sandbox(self.CRASH, ('ok', '42'))
+        self.script({'action': 'modifier', 'nom': 'pong.py', 'ancien': 'center_y', 'nouveau': 'centery'})
+        answer, turn = self.ask('Teste pong.py')
+        self.assertIn('Dans mon espace : modifié pong.py.', answer)
+        self.assertIn('(après 1 correction)', answer)
+        self.assertIsNotNone(turn.undo)
+        self.space.write('notes.md', '# Idées')
+        self.assertIn('notes.md : ce genre de fichier ne se vérifie pas', self.ask('Teste notes.md')[0])
+        answer, _turn = self.ask('Teste absent.py')
+        self.assertIn('« absent.py » n\'est pas dans mon espace', answer)
+        self.autonomy.set_level('lancer', 'jamais')
+        self.assertIn('désactivé', self.ask('Teste pong.py')[0])
+        self.assertIn('désactivé', self.ask('Lance pong.py')[0])
+
+    def test_testing_a_program_with_cut_strings_needs_no_model(self):
+        self.space.write('jeu.py', "print('bonjour\n')\n")                       # déjà là, abîmé
+        self.sandbox(('ok', 'bonjour'))
+        answer, turn = self.ask('Teste jeu.py')
+        self.assertEqual(self.chats(), [])
+        self.assertEqual(self.space.read('jeu.py'), "print('bonjour\\n')\n")
+        self.assertIn('Dans mon espace : modifié jeu.py.', answer)
+        self.assertIn('Dans jeu.py, j\'ai recollé moi-même 1 chaîne coupée par un retour à la ligne.', answer)
+        self.assertIsNotNone(turn.undo)
+
+    def test_asking_first_means_no_trial_unless_requested(self):
+        self.sandbox(('ok', ''))
+        self.autonomy.set_level('lancer', 'demander')
+        self.script(self.write('a.py', 'print(1)'), self.FINI)
+        answer, _turn = self.ask('Dans ton espace, écris a.py')
+        self.assertEqual(self.ran, [])
+        self.assertIn('a.py : syntaxe vérifiée, non lancé.', answer)
+        self.ask('Teste a.py')
+        self.assertEqual(len(self.ran), 1)
 
     def test_a_follow_up_names_the_file_and_the_code_hands_its_content(self):
         self.space.write('pong.py', 'vitesse = 1\n')
