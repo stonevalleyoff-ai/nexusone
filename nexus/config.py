@@ -61,6 +61,7 @@ class Settings:
     library_root: Path | None = None   # dossier des documents à indexer
     library_db: Path | None = None
     technique_root: Path | None = None  # dossier des notices et schémas de travail (à part des papiers)
+    workspace_root: Path | None = None  # l'espace de travail de NEXUS : un dossier à lui (nexus/espace.py)
     technique_db: Path | None = None
     embed_model: str = 'bge-m3'
     souvenirs_db: Path | None = None
@@ -105,6 +106,7 @@ class Settings:
             library_db=data / 'bibliotheque.sqlite3',
             technique_root=Path(os.environ.get('NEXUS_NOTICES', str(Path.home() / 'Notices'))).expanduser(),
             technique_db=data / 'notices.sqlite3',
+            workspace_root=Path(os.environ.get('NEXUS_ESPACE', str(Path.home() / 'Espace NEXUS'))).expanduser(),
             souvenirs_db=data / 'souvenirs.sqlite3',
             skills_dir=conf / 'savoir-faire',
             planner_db=data / 'taches.sqlite3',
@@ -163,7 +165,24 @@ class Settings:
         autonomy = Autonomy(self.autonomy_db, self.autonomy_levels, library=library, agenda=agenda, planner=planner)
         autonomy.maison = self.open_maison()
         autonomy.atelier = self.open_atelier()
+        autonomy.espace = self.open_workspace()
         return autonomy
+
+    def open_workspace(self):
+        """L'espace de travail de NEXUS (nexus/espace.py) ; None s'il n'a pas de dossier, ou s'il serait dans tes documents."""
+        from .espace import Workspace
+        if self.workspace_root is None:
+            return None
+        root = self.workspace_root.expanduser().resolve()
+        for other in (self.library_root, self.technique_root):
+            if other is not None and (root == other.resolve() or other.resolve() in root.parents or root in other.resolve().parents):
+                return None                  # jamais mêlé aux papiers : là, NEXUS n'écrit que par des gestes fermés
+        space = Workspace(root)
+        try:
+            space.prune()
+        except OSError:
+            pass
+        return space
 
     def open_atelier(self):
         """L'atelier (nexus/atelier.py) : PDF, fichiers texte, nettoyage ; None sans dossier de documents."""

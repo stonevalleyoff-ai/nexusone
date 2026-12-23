@@ -32,6 +32,9 @@ class FakeOllama:
         self.chat_error = ''
         self.json_reply: dict | None = None  # réponse aux requêtes avec « format » (classement)
         self.delay = 0.0  # attente avant le premier morceau (lecture de la question)
+        # Un scénario, un élément par requête de dialogue : un texte, ou une liste d'appels d'outils [(nom, arguments)].
+        self.rounds: list | None = None
+        self.chunked = False      # vrai : les textes du scénario partent par petits morceaux, comme un vrai flux
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -81,6 +84,24 @@ class FakeOllama:
                     for line in ({'message': {'role': 'assistant', 'content': json.dumps(fake.json_reply)}, 'done': False},
                                  {'message': {'role': 'assistant', 'content': ''}, 'done': True}):
                         self.wfile.write(json.dumps(line).encode() + b'\n')
+                    return None
+                if self.path == '/api/chat' and fake.rounds is not None:
+                    step = fake.rounds.pop(0) if fake.rounds else ''
+                    message = ({'role': 'assistant', 'content': step} if isinstance(step, str) else
+                               {'role': 'assistant', 'content': '', 'tool_calls': [
+                                   {'function': {'name': name, 'arguments': arguments}} for name, arguments in step]})
+                    self.send_response(200)
+                    self.end_headers()
+                    parts = [message]
+                    if fake.chunked and isinstance(step, str):
+                        parts = [{'role': 'assistant', 'content': step[at:at + 12]} for at in range(0, len(step), 12)]
+                    try:
+                        for line in (*({'message': part, 'done': False} for part in parts),
+                                     {'message': {'role': 'assistant', 'content': ''}, 'done': True, 'done_reason': 'stop',
+                                      'eval_count': 3, 'eval_duration': 1_500_000_000}):
+                            self.wfile.write(json.dumps(line).encode() + b'\n')
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass  # le client a coupé : il a vu la boucle
                     return None
                 if self.path == '/api/chat':
                     self.send_response(200)

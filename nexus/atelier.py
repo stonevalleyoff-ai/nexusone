@@ -145,7 +145,7 @@ def pages_label(pages: list[int]) -> str:
 @dataclass
 class Command:
     """Une demande reconnue. `kind` : fusionner, extraire, retirer, pivoter, decouper, creer, ajouter,
-    rediger, ouvrir, nettoyer."""
+    rediger, ouvrir, nettoyer, composer (un PDF mis en page : nexus/gabarits.py)."""
     kind: str
     files: list[str] = field(default_factory=list)   # noms tels que dits (résolus ensuite)
     pages: str = ''
@@ -471,11 +471,13 @@ def grounded(command: Command, question: str) -> Command | None:
 
 # ------------------------------------------------------------------------------ l'atelier
 class Atelier:
-    def __init__(self, root: Path, data: Path, *, run: Run | None = None, pdfcraft: Path | None = None):
+    def __init__(self, root: Path, data: Path, *, run: Run | None = None, pdfcraft: Path | None = None,
+                 typst: Path | None = None):
         self.root = Path(root).expanduser().resolve()
         self.data = Path(data)
         self._run = run
         self._pdfcraft = pdfcraft
+        self._typst = typst
 
     # -- outils présents ------------------------------------------------------------
     def pdfcraft(self) -> Path | None:
@@ -487,6 +489,53 @@ class Atelier:
             if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
                 return Path(candidate)
         return None
+
+    def typst(self) -> Path | None:
+        """Le logiciel de mise en page des gabarits (nexus/gabarits.py)."""
+        from .gabarits import TYPST_SYSTEM
+        if self._run is not None:
+            return self._typst or Path('typst')
+        candidates = [self._typst, os.environ.get('NEXUS_TYPST'), self.data / 'outils' / 'typst' / 'typst', TYPST_SYSTEM,
+                      shutil.which('typst')]
+        for candidate in candidates:
+            if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+                return Path(candidate)
+        return None
+
+    def sender_file(self) -> Path:
+        return self.data / 'coordonnees.txt'
+
+    def sender(self) -> list[str]:
+        """Tes nom et adresse pour l'en-tête des lettres : un fichier à toi, une ligne par ligne d'adresse."""
+        try:
+            lines = self.sender_file().read_text(encoding='utf-8').splitlines()
+        except (OSError, UnicodeDecodeError):
+            return []
+        return [' '.join(line.split())[:120] for line in lines if line.strip() and not line.lstrip().startswith('#')][:7]
+
+    def set_sender(self, lines: list[str]) -> list[str]:
+        kept = [' '.join(line.split())[:120] for line in lines if line.strip()][:7]
+        self.data.mkdir(parents=True, exist_ok=True)
+        path = self.sender_file()
+        path.write_text('\n'.join(kept) + ('\n' if kept else ''), encoding='utf-8')
+        path.chmod(0o600)
+        return kept
+
+    def edit_sender(self) -> str:
+        """Ouvre tes coordonnées dans l'éditeur de texte (le fichier est créé au besoin, avec son mode d'emploi)."""
+        path = self.sender_file()
+        if not path.exists():
+            self.data.mkdir(parents=True, exist_ok=True)
+            path.write_text('# Tes nom et adresse pour l\'en-tête des lettres : une ligne par ligne d\'adresse.\n'
+                            '# Les lignes qui commencent par # ne sont pas imprimées. Ce fichier reste sur cet ordinateur.\n',
+                            encoding='utf-8')
+            path.chmod(0o600)
+        program = self.editor() or shutil.which('xdg-open')
+        if program is None or not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            raise AtelierError(f'pas d\'éditeur de texte ici : le fichier est {path}')
+        subprocess.Popen([program, str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,   # noqa: S603
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return f'Ouvert : {path}'
 
     @staticmethod
     def bleachbit() -> Path | None:
@@ -501,10 +550,13 @@ class Atelier:
 
     def tools(self) -> list[dict[str, Any]]:
         """La liste des logiciels de l'atelier : présents ou non, et ce que NEXUS en fait."""
-        pdf, clean, editor = self.pdfcraft(), self.bleachbit(), self.editor()
+        pdf, clean, editor, typst = self.pdfcraft(), self.bleachbit(), self.editor(), self.typst()
         return [
             {'nom': 'PdfCraft', 'present': pdf is not None, 'chemin': str(pdf or ''),
              'sert': 'fusionner, extraire, retirer, pivoter, découper des PDF (toujours une copie)',
+             'installer': 'nexus atelier installer'},
+            {'nom': 'Typst', 'present': typst is not None, 'chemin': str(typst or ''),
+             'sert': 'mettre en page un PDF avec un gabarit : lettre, document, liste, planning, affiche',
              'installer': 'nexus atelier installer'},
             {'nom': 'BleachBit', 'present': clean is not None, 'chemin': str(clean or ''),
              'sert': 'nettoyer miniatures, caches des navigateurs et corbeille, après aperçu et accord',
@@ -516,29 +568,38 @@ class Atelier:
 
     def install_pdfcraft(self, progress: Callable[[str], None] = lambda message: None) -> Path:
         """Télécharge la version de PdfCraft essayée avec NEXUS, vérifie son empreinte, la pose dans ses données."""
+        progress(f'Téléchargement de PdfCraft {PDFCRAFT_VERSION} (30 Mo)…')
+        return self._install('pdfcraft', 'pdfcraft-cli', PDFCRAFT_URL, PDFCRAFT_SHA256)
+
+    def install_typst(self, progress: Callable[[str], None] = lambda message: None) -> Path:
+        """La même chose pour Typst, qui met en page les gabarits."""
+        from .gabarits import TYPST_SHA256, TYPST_URL, TYPST_VERSION
+        progress(f'Téléchargement de Typst {TYPST_VERSION} (16 Mo)…')
+        return self._install('typst', 'typst', TYPST_URL, TYPST_SHA256)
+
+    def _install(self, folder: str, program: str, url: str, sha256: str) -> Path:
         if os.uname().machine not in ('x86_64', 'amd64'):
-            raise AtelierError('seule la version PC 64 bits (x86_64) de PdfCraft a été essayée avec NEXUS')
-        target = self.data / 'outils' / 'pdfcraft'
-        with tempfile.TemporaryDirectory(prefix='nexus-pdfcraft-') as tmp:
-            archive = Path(tmp) / 'pdfcraft.tar.gz'
-            progress(f'Téléchargement de PdfCraft {PDFCRAFT_VERSION} (30 Mo)…')
-            request = urllib.request.Request(PDFCRAFT_URL, headers={'User-Agent': 'nexus'})
+            raise AtelierError(f'seule la version PC 64 bits (x86_64) de {program} a été essayée avec NEXUS')
+        target = self.data / 'outils' / folder
+        with tempfile.TemporaryDirectory(prefix=f'nexus-{folder}-') as tmp:
+            archive = Path(tmp) / 'archive'
+            request = urllib.request.Request(url, headers={'User-Agent': 'nexus'})
             with urllib.request.urlopen(request, timeout=120) as response, open(archive, 'wb') as out:   # noqa: S310
                 shutil.copyfileobj(response, out)
-            if digest(archive) != PDFCRAFT_SHA256:
+            if digest(archive) != sha256:
                 raise AtelierError('le fichier téléchargé n\'a pas l\'empreinte attendue : rien n\'a été installé')
             unpacked = Path(tmp) / 'contenu'
             with tarfile.open(archive) as tar:
                 tar.extractall(unpacked, filter='data')
-            binary = next(iter(unpacked.glob('*/pdfcraft-cli')), None)
+            binary = next(iter(unpacked.glob(f'*/{program}')), None)
             if binary is None:
-                raise AtelierError('archive inattendue : pdfcraft-cli absent')
+                raise AtelierError(f'archive inattendue : {program} absent')
             if target.exists():
                 shutil.rmtree(target)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(binary.parent), str(target))
-        (target / 'pdfcraft-cli').chmod(0o755)
-        return target / 'pdfcraft-cli'
+        (target / program).chmod(0o755)
+        return target / program
 
     def _exec(self, argv: list[str], timeout: int = PDF_TIMEOUT, env: dict[str, str] | None = None) -> tuple[int, str]:
         if self._run is not None:
@@ -710,6 +771,9 @@ class Atelier:
         return detail, what[0].upper() + what[1:]
 
     def do_pdf(self, detail: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        if detail.get('operation') == 'composer':            # un PDF mis en page par un gabarit
+            from .gabarits import compose
+            return compose(self, detail)
         sources = [self._inside(Path(p)) for p in detail['sources']]
         if not all(p.is_file() for p in sources):
             raise AtelierError('un des fichiers a été déplacé ou supprimé depuis')
@@ -939,6 +1003,10 @@ class Atelier:
         if command.kind == 'nettoyer':
             detail, what = self.plan_clean(command)
             return 'nettoyer', detail, what
+        if command.kind == 'composer':
+            from .gabarits import plan as plan_layout
+            detail, what = plan_layout(self, command)
+            return 'pdf', detail, what
         detail, what = self.plan_pdf(command)
         return 'pdf', detail, what
 

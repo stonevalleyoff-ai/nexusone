@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -1167,11 +1168,27 @@ def cmd_atelier(args, settings: Settings) -> int:
     if atelier is None:
         raise ValueError(f'dossier de documents introuvable : {settings.library_root}')
     if args.action == 'installer':
-        try:
-            path = atelier.install_pdfcraft(print)
-        except (AtelierError, OSError) as exc:
-            raise ValueError(f'PdfCraft non installé : {exc}') from None
-        print(f'PdfCraft installé : {path}')
+        for name, present, install in (('PdfCraft', atelier.pdfcraft, atelier.install_pdfcraft),
+                                       ('Typst', atelier.typst, atelier.install_typst)):
+            if present() is not None and not args.texte:
+                print(f'{name} déjà présent : {present()}')
+                continue
+            try:
+                path = install(print)
+            except (AtelierError, OSError) as exc:
+                raise ValueError(f'{name} non installé : {exc}') from None
+            print(f'{name} installé : {path}')
+        return 0
+    if args.action == 'gabarits':
+        from .gabarits import catalogue
+        print(catalogue())
+        return 0
+    if args.action == 'coordonnees':
+        if args.texte:
+            atelier.set_sender([part for part in re.split(r'\s*[;\n]\s*', args.texte) if part.strip()])
+        lines = atelier.sender()
+        print('\n'.join(lines) if lines else 'Aucune : l\'en-tête des lettres reste à compléter à la main.')
+        print(f'(fichier : {atelier.sender_file()} ; pour changer : nexus atelier coordonnees "Nom ; rue ; code ville")')
         return 0
     if args.action == 'nettoyage':
         try:
@@ -1192,7 +1209,15 @@ def cmd_atelier(args, settings: Settings) -> int:
         return 0
     # Une phrase : le même chemin que dans la conversation, sans modèle.
     phrase = args.texte if args.action == 'liste' else f'{args.action} {args.texte or ""}'.strip()
-    command = parse(phrase)
+    from .gabarits import from_file, parse as parse_layout
+    layout = parse_layout(phrase)
+    if layout is not None and not layout.source:
+        raise ValueError('ce contenu est à écrire par le modèle : demande-le dans la conversation. Ici, sans modèle : '
+                         'nexus atelier "Mets en page courses.txt en liste orange"')
+    try:
+        command = from_file(atelier, layout) if layout is not None else parse(phrase)
+    except AtelierError as exc:
+        raise ValueError(str(exc)) from None
     if command is None or command.kind == 'rediger':
         raise ValueError('demande non reconnue. Exemples : "Fusionne a.pdf et b.pdf", "Extrais les pages 2 à 4 de bail.pdf", '
                          '"Ajoute à courses.txt : lait", "Vide la corbeille"')
@@ -1203,6 +1228,41 @@ def cmd_atelier(args, settings: Settings) -> int:
     if autonomy is None:
         raise ValueError(f'dossier de documents introuvable : {settings.library_root}')
     print(sentence(request(autonomy.atelier, autonomy, command, f'commande : {phrase[:120]}')))
+    return 0
+
+
+def cmd_espace(args, settings: Settings) -> int:
+    """L'espace de travail de NEXUS : son dossier à lui, où il crée, modifie et supprime librement."""
+    from .espace import EXAMPLES, WorkspaceError
+    space = settings.open_workspace()
+    if space is None:
+        raise ValueError('pas d\'espace de travail ici (NEXUS_ESPACE doit être un dossier hors de tes documents)')
+    try:
+        if args.action == 'liste':
+            files = space.files()
+            print(f'Espace de travail : {space.root}')
+            for item in files:
+                print(f"  {item['nom']:44} {item['octets']:>8} octets   {item['modifie'].replace('T', ' ')}")
+            print(f'{len(files)} fichier(s).' if files else 'Vide. Dans la conversation : ' + ' ; '.join(EXAMPLES[:2]))
+        elif args.action == 'lire':
+            print(space.read(args.nom or ''), end='')
+        elif args.action == 'historique':
+            if args.nom:
+                for version in space.versions(args.nom):
+                    print(f"  n° {version['n']:<5} {version['quand'].replace('T', ' ')}   {version['octets']} octets   (avant : {version['avant']})")
+                print(f'Pour revenir à une version : nexus espace restaurer {args.nom} <n°>')
+            else:
+                for entry in space.journal()[-40:]:
+                    target = f" → {entry['vers']}" if entry.get('vers') else ''
+                    print(f"  n° {entry['n']:<5} {entry['quand'].replace('T', ' ')}   {entry['op']:10} {entry.get('nom', '')}{target}")
+        elif args.action == 'restaurer':
+            print(space.restore(args.nom or '', int(args.version) if args.version else None))
+        elif args.action == 'vider':
+            print(space.clear())
+        else:
+            raise ValueError('action inconnue')
+    except WorkspaceError as exc:
+        raise ValueError(str(exc)) from None
     return 0
 
 
@@ -1382,11 +1442,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--entiere', action='store_true', help='repere : la planche entière plutôt que les abords du repère')
     p.add_argument('--sans-modele', action='store_true', help='essai : ne mesurer que la recherche des extraits')
     p.add_argument('--json', help='essai : écrire le détail dans ce fichier')
-    p = sub.add_parser('atelier', help='logiciels libres que NEXUS utilise : PDF, fichiers texte, nettoyage '
-                                       '(liste, installer, nettoyage, ou une phrase)')
+    p = sub.add_parser('atelier', help='logiciels libres que NEXUS utilise : PDF, mise en page, fichiers texte, nettoyage '
+                                       '(liste, installer, gabarits, coordonnees, nettoyage, ou une phrase)')
     p.add_argument('action', nargs='?', default='liste',
-                   help='liste, installer (PdfCraft), nettoyage (aperçu), ou la demande entre guillemets')
+                   help='liste, installer (PdfCraft et Typst), gabarits, coordonnees "Nom ; rue ; code ville", '
+                        'nettoyage (aperçu), ou la demande entre guillemets')
     p.add_argument('texte', nargs='?', help='suite de la demande')
+    p = sub.add_parser('espace', help='l\'espace de travail de NEXUS : son dossier à lui (liste, lire, historique, '
+                                      'restaurer, vider)')
+    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'lire', 'historique', 'restaurer', 'vider'])
+    p.add_argument('nom', nargs='?', help='nom du fichier dans l\'espace')
+    p.add_argument('version', nargs='?', help='pour « restaurer » : le n° de version (nexus espace historique <nom>)')
     p = sub.add_parser('taches', help='tâches planifiées (liste, activer, desactiver, lancer, horaire, ajouter, supprimer)')
     p.add_argument('action', nargs='?', default='liste',
                    choices=['liste', 'activer', 'desactiver', 'lancer', 'horaire', 'ajouter', 'supprimer'])
@@ -1479,7 +1545,7 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, 'interval', 2.0) < 0.5:
         parser.error('--interval doit valoir au moins 0.5')
     handlers = {'status': cmd_status, 'chat': cmd_chat, 'ask': cmd_ask, 'watch': cmd_watch,
-                'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'notices': cmd_notices, 'atelier': cmd_atelier, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
+                'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'notices': cmd_notices, 'atelier': cmd_atelier, 'espace': cmd_espace, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
                 'planificateur': cmd_planificateur, 'moteur': cmd_moteur, 'serveur': cmd_serveur, 'modeles': cmd_modeles, 'agenda': cmd_agenda, 'maison': cmd_maison, 'activite': cmd_activite, 'journal': cmd_journal, 'courrier': cmd_courrier, 'voix': cmd_voix, 'vpn': cmd_vpn, 'alertes': cmd_alertes, 'service': cmd_service, 'sauvegarde': cmd_sauvegarde, 'sante': cmd_sante, 'mise-a-jour': cmd_mise_a_jour, 'diagnostic': cmd_diagnostic, 'outil': cmd_outil, 'desktop': cmd_desktop, None: cmd_desktop}
     settings = Settings.load()
     if args.command not in (None, 'desktop'):

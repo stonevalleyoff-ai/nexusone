@@ -29,7 +29,7 @@ SYSTEM_UNIT = Path('/etc/systemd/system') / UNIT
 TOOLS_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 MODES = {'vpn': '--vpn', 'reseau': '--reseau', 'local': ''}
 # Réglages de NEXUS (variables d'environnement) repris dans le service s'ils sont posés à l'installation.
-KEPT_SETTINGS = ('NEXUS_SOURCE', 'NEXUS_BIBLIOTHEQUE', 'NEXUS_MODEL', 'NEXUS_BACKEND', 'NEXUS_MOTEUR', 'NEXUS_MOTEUR_VEILLE',
+KEPT_SETTINGS = ('NEXUS_SOURCE', 'NEXUS_BIBLIOTHEQUE', 'NEXUS_ESPACE', 'NEXUS_MODEL', 'NEXUS_BACKEND', 'NEXUS_MOTEUR', 'NEXUS_MOTEUR_VEILLE',
                  'NEXUS_COLIBRI_DIR', 'NEXUS_COLIBRI_MODELE', 'NEXUS_OLLAMA_URL', 'NEXUS_EMBED_MODEL', 'NEXUS_NUM_CTX',
                  'NEXUS_MEMOIRE', 'NEXUS_TOOLS', 'NEXUS_RULES', 'NEXUS_NAVIGATEUR', 'NEXUS_SERVEUR_NOMS',
                  'XDG_DATA_HOME', 'XDG_CONFIG_HOME')
@@ -199,7 +199,8 @@ class Service:
         settings = self.settings
         data = settings.db_path.parent
         conf = settings.autonomy_levels.parent if settings.autonomy_levels is not None else None
-        writable = [data] + [p for p in (conf, settings.library_root, settings.engine_dir) if p is not None]
+        writable = [data] + [p for p in (conf, settings.library_root, settings.engine_dir, settings.workspace_root)
+                             if p is not None]
         destination = settings.open_backup().destination()
         if destination is not None:          # le disque de sauvegarde : le service doit pouvoir y écrire
             writable.append(destination)

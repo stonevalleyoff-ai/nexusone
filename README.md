@@ -1,10 +1,10 @@
-# NEXUS 0.33 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.35 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
 NEXUS surveille aussi la machine : processeur, mémoire, espace de session, température et batterie. Quand quelque chose ne va pas, il affiche une alerte avec un conseil.
 
-Depuis la 0.7, l'IA peut **examiner la machine et tes documents** pour répondre : programmes gourmands, réseau et Wi-Fi, matériel et pilotes, erreurs système, firmwares manquants, disques, lecture de documents texte et PDF. Ces outils **ne font que lire**, et elle ne peut exécuter aucune commande de son choix. Ce que NEXUS modifie (ranger un document, noter un rendez-vous, créer un PDF ou un fichier texte, nettoyer) passe par une liste fermée de gestes écrits dans le code, annoncés et journalisés : voir « NEXUS agit seul » et « L'atelier ».
+Depuis la 0.7, l'IA peut **examiner la machine et tes documents** pour répondre : programmes gourmands, réseau et Wi-Fi, matériel et pilotes, erreurs système, firmwares manquants, disques, lecture de documents texte et PDF. Ces outils **ne font que lire**, et elle ne peut exécuter aucune commande de son choix. Ce que NEXUS modifie (ranger un document, noter un rendez-vous, créer un PDF ou un fichier texte, nettoyer) passe par une liste fermée de gestes écrits dans le code, annoncés et journalisés : voir « NEXUS agit seul » et « L'atelier ». Une seule exception, depuis la 0.35 : **son espace de travail**, un dossier à lui où il écrit librement des fichiers texte, sans pouvoir en sortir ni rien exécuter.
 
 ## Ce qu'il faut
 
@@ -1239,6 +1239,149 @@ La tâche fausse de `qwen3.5:2b` est une proposition incomplète : « relevé »
 - La création depuis le téléphone passe par la conversation ; l'appli n'a pas d'écran pour les lister ou les supprimer.
 - **La clé Live publiée (0.30) ne contient pas cette version.**
 
+## Des PDF mis en page : les gabarits (0.34)
+
+NEXUS savait créer un PDF à partir d'autres PDF. Depuis la 0.34, il en **fabrique de vrais, mis en page** : marges, couleurs,
+traits, formes, tableaux. Le modèle ne fait pas la mise en page : un petit modèle place mal des éléments sur une feuille.
+Il **écrit le contenu** (un titre, des paragraphes, des points, un tableau) et un logiciel libre, [Typst](https://github.com/typst/typst)
+(licence Apache 2.0), applique un **gabarit** écrit à l'avance.
+
+![Les cinq gabarits : lettre, document, liste à cocher, affiche, planning](docs/gabarits.png)
+
+| Gabarit | Ce qu'il donne |
+| --- | --- |
+| `lettre` | expéditeur à gauche, destinataire à droite, lieu et date, objet encadré, corps, signature |
+| `document` | un bandeau de titre, des sections, des paragraphes, des listes, des tableaux, le numéro de page |
+| `liste` | une liste à cocher, avec des cases dessinées |
+| `planning` | une page en paysage, un grand tableau aux lignes alternées |
+| `affiche` | un grand titre sur un aplat de couleur, des cercles, peu de mots, lisible de loin |
+
+Six styles pour chacun : `sobre`, `bleu`, `vert`, `rouge`, `violet`, `orange`.
+
+**Deux façons de demander.**
+
+| Tu écris | Qui écrit le contenu |
+| --- | --- |
+| « Mets en page courses.txt en liste orange » | **toi** : NEXUS lit ton fichier texte, sans modèle |
+| « Transforme lettre.txt en PDF » | toi ; le gabarit est déduit du contenu |
+| « Fais-moi une lettre de résiliation pour ma salle de sport en PDF » | le modèle |
+| « Prépare une affiche pour le vide-grenier du 14 juin » | le modèle |
+| « Fais un planning des repas de la semaine en PDF, en vert » | le modèle |
+
+Dans un fichier texte, quelques signes suffisent : `# Titre`, `## Section`, `- un point`, `Jour | Midi | Soir` pour un
+tableau, et pour une lettre des en-têtes en haut du fichier (`À : Nom ; rue ; code ville`, `Objet : …`). C'est le chemin
+qu'on **corrige** : on retouche le texte dans l'éditeur, on redemande la mise en page.
+
+```bash
+nexus atelier installer                                  # PdfCraft et Typst (16 Mo), vérifiés par leur empreinte
+nexus atelier gabarits                                   # les gabarits et les styles
+nexus atelier "Mets en page courses.txt en liste orange" # sans modèle
+nexus atelier coordonnees "Nom ; rue ; code ville"       # l'en-tête de tes lettres (reste sur cet ordinateur)
+```
+
+**Ce que le code tient, quel que soit le modèle.**
+
+- **Le contenu est une donnée, jamais du code.** Il arrive dans le gabarit par un fichier `donnees.json` : un `#import`
+  ou un `$` écrit dans un texte s'imprime tel quel. Typst ne lit que son dossier provisoire (`--root`) et n'importe aucun paquet.
+- **Rien n'est inventé dans une lettre.** L'adresse du destinataire est lue par le code dans ta demande ; celle que le
+  modèle ajouterait est écartée. Une date ou un nombre absents de ta demande deviennent `[date]`, `[à préciser]`.
+  Sans tes coordonnées, l'en-tête dit `[Tes nom et adresse]`. La réponse liste ce qui reste **à compléter à la main**.
+- **Une lettre commence et finit bien** : formule d'appel et formule de politesse sont ajoutées si le modèle les oublie.
+- **Une liste ne répète rien, un tableau est un rectangle, un titre d'affiche recopié de la consigne est remplacé.**
+- **Toujours un nouveau fichier**, dans le dossier de documents : c'est le geste « pdf » de l'atelier (niveau, journal,
+  « Annuler »). Le journal garde le geste, pas le texte.
+
+**Mesuré.** Huit demandes par l'assistant complet (deux lettres, deux affiches, deux plannings, une liste, un document) :
+huit PDF créés avec `qwen3:1.7b` (6 à 89 s) comme avec `qwen3.5:2b` (11 à 54 s). Au passage d'avant, le petit modèle en
+avait raté un : il répétait sa liste jusqu'à sa limite de longueur, et la réponse coupée était perdue ; le code garde
+maintenant ce qui était complet. Ce chiffre dit que la **mécanique** tient, pas que le texte est bon : le petit modèle
+écrit un français maladroit (« Signalation d'une fuite »), répète le même repas sept jours de suite et range mal ses
+listes ; `qwen3.5:2b` écrit correctement mais reste court et générique. Les demandes sont les miennes. Pour un texte qui
+compte, le chemin sûr est d'écrire (ou de faire rédiger puis corriger) un fichier texte, et de le mettre en page.
+
+**Limites.** Pas d'image ni de logo dans les gabarits. Pas de mise en page libre : NEXUS choisit parmi les gabarits, il
+ne dessine pas. Les polices sont DejaVu Sans (présente sur la clé) ou, à défaut, celle que Typst embarque. Un PDF créé
+ne se retouche pas : on refait la mise en page depuis le texte.
+
+## Un espace de travail à lui (0.35)
+
+Partout ailleurs, NEXUS ne modifie rien sans passer par un geste fermé. Ici, c'est l'inverse : il a **un dossier à lui**,
+`~/Espace NEXUS`, où il crée, modifie, renomme et supprime des fichiers **librement**, autant de fois qu'il faut, et
+réessaie quand quelque chose est refusé. C'est là qu'il écrit un programme, une page web, des notes, un brouillon.
+
+```
+Dans ton espace, écris-moi un jeu de Pong en Python
+Écris un script Python qui affiche les nombres premiers jusqu'à 100
+Fais-moi une page web avec un chronomètre
+Corrige pong.py : la balle traverse la raquette
+Dans ton espace, ajoute une quatrième idée à idees.md
+Renomme idees.md en chats.md            Supprime chats.md
+Montre ton espace                        Ouvre pong.py
+Restaure pong.py                         Vide ton espace
+```
+
+La réponse dit ce qui a changé (« créé pong.py »), propose **Ouvrir** et **Annuler**, et le bouton **Espace** de la
+fenêtre montre les fichiers, leurs versions gardées, et permet d'en ouvrir, d'en restaurer ou d'en supprimer un.
+
+![L'espace de travail : deux demandes dans la conversation, et le panneau Espace](docs/espace.png)
+
+```bash
+nexus espace                         # les fichiers de l'espace
+nexus espace lire pong.py
+nexus espace historique pong.py      # ses versions passées
+nexus espace restaurer pong.py 12    # revenir à la version n° 12 (sans numéro : la précédente)
+nexus espace vider
+NEXUS_ESPACE=/chemin nexus …         # un autre dossier (jamais dans tes documents)
+```
+
+**Ce qui lui est permis, et ce qui ne l'est pas.**
+
+- **Libre dedans, enfermé.** Il ne sort pas du dossier : pas de `..`, pas de chemin absolu, pas de fichier caché, pas de
+  lien symbolique suivi. Le dossier n'est jamais dans tes documents : là, il n'écrit que par les gestes de l'atelier.
+- **Il n'exécute rien.** Il écrit un programme, il ne le lance pas, et il n'a aucune action pour le faire. Sa réponse le
+  dit à chaque fois, et une phrase du modèle qui prétend que « ça fonctionne » ou que c'est « testé » est retirée.
+- **Du texte, et borné** : programmes, pages, notes, données (une liste d'extensions), 400 Ko par fichier, 50 Mo et
+  400 fichiers en tout.
+- **Rien n'est perdu.** Chaque version remplacée ou supprimée est gardée trente jours. Une demande se défait **d'un
+  coup** (« Annuler ») et un fichier revient à n'importe quelle version passée. NEXUS ne défait pas par-dessus un
+  fichier que tu as retouché entre-temps.
+- **Un geste de son activité** (`espace`) : « prévenir » par défaut, « demander avant » pour qu'il n'y travaille que si
+  tu dis « dans ton espace », « jamais » pour le fermer.
+
+**Comment un petit modèle y arrive.** Le premier essai utilisait les « appels d'outils » du modèle : `qwen3:1.7b`
+réussissait 1 demande sur 8, parce qu'il écrit ses appels en texte une fois sur deux, puis affirme avoir créé le fichier.
+La version publiée fait autrement, comme pour les gabarits :
+
+- **Une action à la fois, dans une forme imposée** par le moteur (écrire, lire, modifier, ajouter, supprimer, renommer,
+  fini). La réponse est toujours lisible ; le code l'exécute, rend le résultat, et redemande. Un refus revient en clair
+  (« ERREUR : … ») et le modèle réessaie, douze actions au plus.
+- **Le code lit la demande avant lui.** « Supprime chats.md », « renomme a.md en b.md » : fait par le code, sans modèle.
+  Une création commence obligatoirement par écrire ; le nom dit dans ta demande est imposé (« ides.md » redevient
+  « idees.md ») ; pour « corrige pong.py », le code fournit le contenu du fichier.
+- **Les fichiers dont tu ne parles pas sont laissés tranquilles** : pour écrire un nouveau script, le modèle ne peut pas
+  écraser `pong.py`.
+- **C'est le code qui dit ce qui a changé**, parce qu'il l'a compté. Si rien n'a changé, la réponse le dit, quoi que le
+  modèle affirme. Il ne voit pas ses réponses passées (il les imiterait au lieu d'agir), seulement l'état de l'espace.
+- **Une boucle est coupée** : un modèle qui répète les mêmes lignes est arrêté en cours d'écriture, relancé une fois,
+  et s'il recommence la répétition est retirée et la réponse dit que le fichier est incomplet.
+
+**Mesuré.** Huit demandes enchaînées par l'assistant complet : un Pong, un script, une page web, des notes, un ajout,
+un renommage, une correction, une suppression. `qwen3:1.7b` : 8 sur 8 (10 à 80 s pour écrire un fichier, 8 minutes pour
+la correction du Pong ; renommer et supprimer sont immédiats, c'est le code). `qwen3.5:2b` : 7 sur 8 (53 à 151 s par
+fichier) ; la demande ratée nommait `pong.py` alors qu'il avait appelé son fichier `pong_game.py`, et l'assistant général
+avait répondu à côté. Depuis, le code répond lui-même « ce fichier n'est pas dans mon espace ». Dans la vraie fenêtre :
+création, correction, « Version précédente », ouverture dans Mousepad, suppression puis « Annuler ».
+
+Ce chiffre compte des fichiers **écrits**, pas des programmes **qui marchent**. J'ai lancé à la main ce que les deux
+modèles ont écrit : leurs scripts de nombres premiers affichent la bonne liste ; leurs deux Pong **plantent au
+démarrage** (un nom d'attribut de pygame inventé chez l'un, un attribut posé sur un rectangle chez l'autre). NEXUS ne peut
+pas le savoir : il ne lance rien. Les demandes sont les miennes.
+
+**Limites.** NEXUS **ne lance pas** ce qu'il écrit : pas de bouton « Lancer », pas de correction d'après une erreur
+d'exécution, pas d'installation de bibliothèque. Pour essayer `pong.py`, c'est à toi de le lancer (`python3 pong.py`,
+avec `pygame` installé). Pas d'image ni de fichier binaire dans l'espace. Une correction dans un long fichier est lente
+avec un petit modèle, qui réécrit souvent le fichier entier.
+
 ## 6. Garder ses données : la persistance (avancé)
 
 Par défaut, rien n'est conservé à l'extinction : c'est voulu. Pour garder conversations, modèles téléchargés et réglages, on peut créer une partition de persistance dans l'espace libre de la clé :
@@ -1253,6 +1396,7 @@ Une partition de persistance non chiffrée est lisible par quiconque possède la
 
 Ce qui est garanti par construction :
 - **L'IA ne peut que lire, et proposer.** Ses outils de consultation ne modifient rien. Ce qui modifie (rangement, agenda, appareils de la maison, atelier) est une liste fermée de gestes exécutés par le code, chacun avec son niveau, son journal et son annulation ; le modèle n'y fournit jamais de commande.
+  - **Son espace de travail est le seul endroit où il écrit ce qu'il veut** : des fichiers texte, dans un dossier à lui, hors de tes documents. Il n'en sort pas (ni `..`, ni chemin absolu, ni lien symbolique), n'y exécute rien, et chaque version remplacée ou supprimée est gardée trente jours.
   - Les quelques commandes système utilisées (`journalctl`, `nmcli`, `pdftotext`, `pdftoppm`, `tesseract`) ont leurs arguments fixés dans le code.
   - L'IA ne choisit que des valeurs vérifiées : une liste de choix, un nombre borné, un chemin confiné au dossier personnel.
   - Aucun interpréteur de commandes n'est utilisé, et un outil inconnu est refusé.
@@ -1282,7 +1426,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 460 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 529 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1367,6 +1511,8 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.31 : notices de travail, vrais modèles (qwen3:1.7b, qwen3.5:2b), vrai bge-m3, vrais tesseract et poppler : jeu inventé de 34 questions, PDF, scans et photo d'un folio ; fenêtre lancée sous X virtuel (réponse, liste, planche zoomée) | 34 / 34 avec chaque modèle après réglage (17 / 20 au premier passage sur les questions nouvelles, voir la section) ; repères d'un scan retrouvés, grille non lue sur scan ; jamais essayé sur de vraies notices de métier |
 | 0.32 : atelier, vrais PdfCraft 0.7.1 et BleachBit (4.6.0 sous Ubuntu, 4.6.2 sous le Debian 13 de la clé), vrais modèles : 17 demandes PDF, fichiers texte, nettoyage d'un dossier personnel jetable ; fenêtre lancée sous X virtuel (demandes, « Oui », « Annuler », fichier ouvert dans Mousepad) | 17 / 17 avec `qwen3:1.7b`, 15 / 17 avec `qwen3.5:2b`, aucun geste faux, originaux intacts ; clé Live non reconstruite, service sous systemd non essayé |
 | 0.33 : tâches sur mesure, vrais modèles : 24 demandes par l'assistant complet ; tâche lancée sur un dossier jetable avec une facture inventée ; fenêtre lancée sous X virtuel (création, « Oui », liste, fenêtre des tâches) | 24 / 24 avec `qwen3:1.7b`, 23 / 24 avec `qwen3.5:2b` (une proposition incomplète) ; guet de courriel essayé sur un faux serveur IMAP seulement ; service sous systemd non essayé |
+| 0.34 : gabarits PDF, vrai Typst 0.14.2, vrais modèles : 8 demandes par l'assistant complet, 3 mises en page depuis un fichier texte ; pages relues à l'image et par `pdftotext` | 8 / 8 avec chaque modèle ; texte du petit modèle maladroit ; `nexus atelier installer` lancé pour de vrai (PdfCraft et Typst téléchargés, empreintes vérifiées, PDF créé avec) ; fenêtre lancée sous X virtuel (un PDF depuis un fichier, une affiche écrite par le modèle, « Annuler ») |
+| 0.35 : espace de travail, vrais modèles : 8 demandes enchaînées par l'assistant complet ; fenêtre lancée sous X virtuel (3 demandes, panneau Espace, version précédente, Mousepad, « Annuler ») ; programmes écrits lancés à la main | 8 / 8 avec `qwen3:1.7b`, 7 / 8 avec `qwen3.5:2b` (1 / 8 au premier essai, par appels d'outils) ; scripts simples justes, les deux Pong plantent au démarrage |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

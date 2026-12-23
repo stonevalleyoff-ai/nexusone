@@ -59,10 +59,13 @@ GESTURES = {
     'tache-courriel': 'Ajouter à la liste une échéance trouvée dans un courriel',
     'reprendre-tache': 'Relancer une tâche de NEXUS qui a échoué',
     'appareil': 'Commander un appareil de la maison (lumière, prise, volet, chauffage)',
-    'pdf': 'Créer un PDF à partir d\'autres (fusionner, extraire, pivoter, découper) : toujours une copie',
+    'pdf': 'Créer un PDF : à partir d\'autres (fusionner, extraire, pivoter, découper) ou mis en page par un gabarit ; '
+           'toujours un nouveau fichier',
     'ecrire': 'Créer un fichier texte, ou ajouter des lignes à la fin d\'un fichier texte',
     'nettoyer': 'Nettoyer l\'ordinateur (miniatures, caches des navigateurs, corbeille)',
     'planifier': 'Créer une tâche planifiée demandée en une phrase (elle lit et prévient, elle n\'agit pas)',
+    'espace': 'Travailler dans son espace de travail : créer, modifier, supprimer ses propres fichiers (tout se défait). '
+              '« Demander avant » : seulement quand tu dis « dans ton espace »',
 }
 WORKSHOP = ('pdf', 'ecrire', 'nettoyer')     # nexus/atelier.py : des logiciels libres, par des gestes fermés
 ASKED = (*WORKSHOP, 'planifier')             # gestes demandés dans le dialogue : un échec dit sa raison
@@ -137,6 +140,7 @@ class Autonomy:
         self.rerun: Any = None       # « relancer cette tâche » : fourni par celui qui exécute les tâches (Runner)
         self.maison: Any = None      # nexus/maison.py : Home Assistant, pour le geste « appareil »
         self.atelier: Any = None     # nexus/atelier.py : PDF, fichiers texte, nettoyage
+        self.espace: Any = None      # nexus/espace.py : le dossier à lui, où il travaille librement
         self.levels_path, self.daily_limit = levels_path, daily_limit
         if str(path) != ':memory:':
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -304,6 +308,18 @@ class Autonomy:
         detail = act['detail']
         if act['geste'] == 'reprendre-tache':
             return 'Rien à défaire : la tâche a seulement été relancée.'
+        if act['geste'] == 'espace':
+            from .espace import WorkspaceError
+            if self.espace is None:
+                return 'L\'espace de travail n\'est pas disponible ici : rien à défaire.'
+            try:
+                message = self.espace.rollback(detail.get('lot', ''))
+            except WorkspaceError as exc:
+                return 'Impossible de défaire : ' + str(exc)
+            except OSError as exc:
+                return f'Impossible de défaire : {exc}'
+            self._set(act_id, 'annule')
+            return message
         if act['geste'] == 'planifier':
             from .routines import undo as undo_routine
             if self.planner is None:
@@ -548,6 +564,13 @@ class Autonomy:
         results = self._process([(key, gesture, detail, what, sure and gesture != 'nettoyer')], source, now,
                                 f'Atelier : {what}'[:120])
         return results[0] if results else None
+
+    def record_workspace(self, lot: str, changes: list[dict[str, Any]], what: str, *, source: str = 'demande',
+                         now: datetime | None = None) -> int | None:
+        """Le travail d'une demande dans l'espace de NEXUS, déjà fait : une ligne du journal, qui se défait d'un coup."""
+        now = now or datetime.now()
+        return self._record(f'espace:{lot}', 'espace', f'Espace de travail : {what}', {'lot': lot, 'fichiers': changes[:40]},
+                            source, 'fait', now)
 
     def handle_routine(self, detail: dict[str, Any], what: str, *, source: str = 'demande', sure: bool = True,
                        now: datetime | None = None) -> dict[str, Any] | None:

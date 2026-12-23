@@ -266,11 +266,28 @@ class Assistant:
                                                         cancelled, deep, use_tools, author):
                 yield turn.text
                 return
+        espace = getattr(autonomy, 'espace', None)
+        if espace is not None:
+            # « Dans ton espace, écris-moi un jeu de Pong », « corrige pong.py » : son dossier à lui, où il est libre.
+            from .espace import parse as parse_space
+            level = autonomy.levels().get('espace', 'prevenir')
+            wanted = parse_space(question, [item['nom'] for item in espace.files()], implicit=level in ('prevenir', 'silence'))
+            if wanted is not None:
+                yield from self._run_workspace(espace, autonomy, wanted, level, conversation, model, question, turn,
+                                               cancelled, deep)
+                return
         atelier = getattr(autonomy, 'atelier', None)
         if atelier is not None:
             # « Fusionne a.pdf et b.pdf », « ajoute à courses.txt : … », « vide la corbeille » : reconnu par le
             # code, fait ou proposé selon le niveau du geste. Le modèle ne rédige que si on le lui demande.
             from .atelier import parse as parse_workshop, wants_pdf
+            from .gabarits import parse as parse_layout
+            layout = parse_layout(question)
+            if layout is not None:
+                # « Mets en page courses.txt », « fais-moi une lettre… en PDF » : un gabarit fait la mise en page.
+                yield from self._run_layout(atelier, autonomy, layout, conversation, model, question, turn,
+                                            cancelled, deep)
+                return
             command = parse_workshop(question)
             if command is not None and command.kind == 'rediger':
                 yield from self._run_draft(atelier, autonomy, command, conversation, model, question, turn,
@@ -544,6 +561,247 @@ class Assistant:
         self.store.add(conversation, 'assistant', text, model)
         yield text
         return True
+
+    def _run_workspace(self, espace: Any, autonomy: Any, wanted: dict[str, str], level: str, conversation: int, model: str,
+                       question: str, turn: Turn, cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:
+        """L'espace de travail de NEXUS (nexus/espace.py). Lister, ouvrir, restaurer, vider, supprimer ou renommer un
+        fichier nommé : le code seul. Le reste : le modèle travaille, une action à la fois dans une forme imposée,
+        autant de tours qu'il faut ; chaque refus lui revient en clair et il réessaie. Le code tient le compte de ce
+        qui a changé, l'inscrit au journal, et tout se défait d'un coup."""
+        from datetime import datetime
+        from .espace import (ACTIONS, CLAIM, EXAMPLES, MAX_STEPS, PROMPT, WorkspaceError, act, brief, closest_name, direct,
+                             honest, lines_of, loop_in_stream, read_action, schema as action_schema, summary as summarise, trim_loop)
+        from .gabarits import clean as clean_text
+        author = model
+        lot = 'd' + datetime.now().strftime('%Y%m%d%H%M%S%f')
+
+        def done(text: str) -> Iterator[str]:
+            turn.text = text
+            self.store.add(conversation, 'user', question, author)
+            self.store.add(conversation, 'assistant', text, author)
+            yield text
+
+        def record() -> str:
+            """Ce qui a changé pendant cette demande : une ligne du journal, « Annuler », et les fichiers à ouvrir."""
+            changes = espace.changes(lot)
+            if not changes:
+                return ''
+            what = summarise(changes)
+            turn.undo = autonomy.record_workspace(lot, changes, what, source=f'demande : {question[:120]}')
+            turn.files = [str(espace.root / change['nom']) for change in changes if change['etat'] != 'supprimé'][:3]
+            return what
+
+        if level == 'jamais':
+            yield from done('L\'espace de travail est désactivé (« espace » réglé sur « jamais » dans l\'activité de NEXUS).')
+            return
+        kind = wanted['genre']
+        if kind != 'travail':
+            try:
+                if kind == 'lister':
+                    files = espace.files()
+                    text = (f'Mon espace de travail ({espace.root}) est vide. Exemples : ' + ' ; '.join(EXAMPLES[:2]) + '.'
+                            if not files else f'Mon espace de travail ({espace.root}) :\n' + '\n'.join(
+                                f"- {item['nom']} ({item['octets']} octets, modifié le {item['modifie'][:10]})" for item in files[:60]))
+                    turn.files = [str(espace.root / item['nom']) for item in files[:3]]
+                elif kind == 'dossier':
+                    text = espace.open_folder() + '.'
+                elif kind == 'ouvrir':
+                    text = espace.open_file(wanted['nom']) + '.'
+                elif kind == 'restaurer':
+                    text = espace.restore(wanted['nom'], lot=lot)
+                    record()
+                elif kind == 'absent':
+                    names = [item['nom'] for item in espace.files()]
+                    same = [name for name in names if name.rpartition('.')[2] == wanted['nom'].rpartition('.')[2]]
+                    text = (f"« {wanted['nom']} » n'est pas dans mon espace, donc je n'ai rien changé. "
+                            + (f'Tu veux dire « {same[0]} » ? Redemande avec ce nom.' if len(same) == 1 else
+                               'Il contient : ' + ', '.join(names[:12]) + ('…' if len(names) > 12 else '') + '.'))
+                else:
+                    text = espace.clear(lot)
+                    record()
+            except WorkspaceError as exc:
+                reason = str(exc)
+                text = reason[:1].upper() + reason[1:] + ('' if reason.endswith(('.', '?')) else '.')
+            yield from done(text)
+            return
+
+        quick = direct(question, [item['nom'] for item in espace.files()])
+        if quick is not None:
+            # « Supprime pong.py », « renomme a.md en b.md » : rien à inventer, le code le fait seul.
+            yield ToolUse(f"{quick['action']}_fichier", ACTIONS[quick['action']][1], dict(quick))
+            result = act(espace, quick, lot)
+            record()
+            yield from done(result[len('ERREUR : '):].capitalize() + '.' if result.startswith('ERREUR : ') else
+                            result + (f' Pour défaire : « Annuler », ou nexus activite annuler {turn.undo}.' if turn.undo else ''))
+            return
+
+        model, turn.model_reason = self.resolve(model, question, deep)
+        turn.model = author = model
+        info = self.info(model)
+        num_ctx = self.context_size(info)
+        num_predict = min(max(self.num_predict, 3072), num_ctx // 2)
+        # Ce que le code lit dans la demande : le fichier visé, son contenu, et par quoi le travail doit commencer.
+        plan = brief(question, espace)
+        allowed, names = plan['premieres'], plan['noms']
+        # Le modèle ne voit pas les réponses passées : il les imiterait (« créé pong.py ») au lieu d'agir. Ce qu'il doit
+        # savoir de la suite est dans l'état de l'espace, tenu par le code.
+        messages = [{'role': 'system', 'content': PROMPT.format(listing=espace.listing())},
+                    {'role': 'user', 'content': wanted['demande'] + plan['contexte']}]
+        said = refusal = ''
+        previous: Any = None
+        unreadable = steps = 0
+        cut = looped = retried = False
+        try:
+            while steps < MAX_STEPS:
+                steps += 1
+                filt, pieces, looped = ThinkFilter(), [], False
+                for item in self.client.chat_stream(info, messages, num_ctx=num_ctx, num_predict=num_predict,
+                                                    temperature=0.7 if retried else 0.2,
+                                                    format=action_schema(allowed, names), cancelled=cancelled):
+                    if isinstance(item, Stats):
+                        turn.stats = item
+                    elif isinstance(item, str):
+                        pieces.append(filt.feed(item))
+                        if len(pieces) % 60 == 0 and loop_in_stream(''.join(pieces)):
+                            looped = True            # il tourne en boucle sur les mêmes lignes : inutile d'attendre sa limite
+                            break
+                raw = (''.join(pieces) + filt.flush()).strip()
+                action, cut = read_action(raw)               # coupée par sa limite de longueur : on garde ce qui était écrit
+                if looped and not retried:
+                    retried = True                           # un second essai, plus libre, avant de garder un fichier abîmé
+                    continue
+                if looped and isinstance(action, dict) and isinstance(action.get('contenu'), str):
+                    action['contenu'], cut = trim_loop(action['contenu'])[0], True
+                if not isinstance(action, dict) or action.get('action') not in ACTIONS:
+                    unreadable += 1
+                    if unreadable >= 2:
+                        break
+                    continue
+                if action == previous:
+                    break                                    # il tourne en rond : la même action deux fois de suite
+                previous = action
+                kind = str(action['action'])
+                if kind == 'fini':
+                    said = honest(clean_text(str(action.get('message') or ''), 500))
+                    break
+                existing = [item['nom'] for item in espace.files()]
+                action['nom'] = closest_name(action.get('nom'), plan['nouveaux'], existing, new=kind == 'ecrire')
+                shown = {key: (value if not isinstance(value, str) or len(value) <= 120 else f'{lines_of(value)} lignes')
+                         for key, value in action.items() if key != 'action'}
+                yield ToolUse(f'{kind}_fichier', ACTIONS[kind][1], shown)
+                turn.tools_used.append(ACTIONS[kind][1])
+                result = act(espace, action, lot, plan['proteges'])
+                refusal = result if result.startswith('ERREUR') else ''
+                if cut:
+                    break
+                messages.append({'role': 'assistant', 'content': json.dumps(action, ensure_ascii=False)})
+                messages.append({'role': 'user', 'content': f'Résultat : {result}\nAction suivante ? (« fini » si le travail '
+                                                            'demandé est fait.)'})
+                allowed, names = list(ACTIONS), []
+                # Quand la conversation devient longue, les contenus déjà écrits (les plus anciens d'abord) en sortent :
+                # ils sont dans les fichiers, que le modèle peut relire.
+                for message in messages[2:]:
+                    if sum(len(m['content']) for m in messages) <= num_ctx * 3 // 2:
+                        break
+                    if message['role'] == 'assistant':
+                        old = json.loads(message['content'])
+                        message['content'] = json.dumps({key: (value if len(str(value)) <= 200 else '(déjà écrit : « lire » pour '
+                                                               'le relire)') for key, value in old.items()}, ensure_ascii=False)
+                if cancelled():
+                    raise Cancelled()
+        except Cancelled:
+            turn.cancelled = True
+        except OllamaError as exc:
+            refusal = f'le modèle s\'est arrêté ({exc})'
+        what = record()
+        if what:
+            # Ce qui a changé, c'est le code qui le dit : il l'a compté. Le message du modèle ne vient qu'en complément.
+            answer = (f'Dans mon espace : {what}.'
+                      + (' Le modèle s\'est mis à répéter les mêmes lignes : j\'ai coupé la répétition, et le dernier fichier '
+                         'écrit est incomplet.' if looped else
+                         ' Le modèle a atteint sa limite de longueur : le dernier fichier écrit est sans doute incomplet.' if cut else '')
+                      + (f'\n\n{said}' if said else '')
+                      + '\n\nJe n\'ai rien exécuté ni essayé : je ne sais pas lancer un programme. '
+                        f'Pour tout défaire : « Annuler », ou nexus activite annuler {turn.undo}.')
+        elif turn.cancelled:
+            answer = ''
+        elif said and not CLAIM.search(said):
+            answer = f'{said}\n\nRien n\'a changé dans mon espace.'
+        else:
+            # Il dit peut-être avoir écrit : le code sait que non, et c'est le code qu'on croit.
+            answer = ('Je n\'ai rien changé dans mon espace : le modèle n\'a pas réussi à faire ce travail.'
+                      + (f' Dernier refus : {refusal[len("ERREUR : "):] if refusal.startswith("ERREUR : ") else refusal}.' if refusal else '')
+                      + ' Redemande plus simplement en nommant le fichier (« Dans ton espace, écris pong.py : un jeu de Pong »), '
+                        'ou choisis un modèle plus gros dans la liste « Modèle ».')
+        if steps >= MAX_STEPS and not turn.cancelled:
+            answer += f'\n\nJe me suis arrêté après {MAX_STEPS} actions : le travail est peut-être incomplet.'
+        if answer:
+            yield answer
+        turn.text = answer if not turn.cancelled else (answer + ' […]').strip()
+        if turn.text:
+            self.store.add(conversation, 'user', question, author)
+            self.store.add(conversation, 'assistant', turn.text, author)
+
+    def _run_layout(self, atelier: Any, autonomy: Any, layout: Any, conversation: int, model: str, question: str,
+                    turn: Turn, cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:
+        """Un PDF mis en page. D'un fichier texte : le code le lit, sans modèle. Sinon le modèle écrit le contenu
+        dans une sortie contrainte ; le code le relit et un gabarit fait la mise en page."""
+        from datetime import date
+        from .atelier import AtelierError
+        from .gabarits import CHOICES, PROMPTS, command as layout_command, data_from_choice, from_file
+        author = model
+
+        def done(text: str) -> Iterator[str]:
+            turn.text = text
+            self.store.add(conversation, 'user', question, author)
+            self.store.add(conversation, 'assistant', text, author)
+            yield text
+
+        if atelier.typst() is None:
+            yield from done('Typst (la mise en page) n\'est pas installé. Sur le PC : nexus atelier installer')
+            return
+        if layout.source:
+            try:
+                wanted = from_file(atelier, layout)
+            except AtelierError as exc:
+                reason = str(exc)
+                yield from done(reason[:1].upper() + reason[1:] + ('' if reason.endswith(('.', '?')) else '.'))
+                return
+            yield from done(self._workshop(atelier, autonomy, wanted, question, turn))
+            return
+        model, turn.model_reason = self.resolve(model, question, deep)
+        turn.model = author = model
+        info = self.info(model)
+        num_ctx = self.context_size(info)
+        memory = ''
+        if self.souvenirs is not None and layout.template == 'lettre':
+            recalled = self.souvenirs.recall(question)
+            turn.recalled = [row['texte'] for row in recalled]
+            memory = context_block(recalled)
+        messages = [{'role': 'system', 'content': PROMPTS[layout.template] + ('\n\n' + memory if memory else '')},
+                    {'role': 'user', 'content': layout.subject}]
+        parts = []
+        try:
+            for item in self.client.chat_stream(info, messages, num_ctx=num_ctx,
+                                                num_predict=min(max(self.num_predict, 1024), num_ctx // 2),
+                                                temperature=0.2, format=CHOICES[layout.template], cancelled=cancelled):
+                if isinstance(item, Stats):
+                    turn.stats = item
+                elif isinstance(item, str):
+                    parts.append(item)
+        except Cancelled:
+            turn.cancelled = True
+            return
+        except OllamaError as exc:
+            yield from done(f'Le modèle n\'a pas répondu ({exc}) : rien n\'a été créé.')
+            return
+        data = data_from_choice(layout.template, ''.join(parts), layout, question, sender=atelier.sender(),
+                                today=date.today())
+        if data is None:
+            yield from done('Je n\'ai pas réussi à préparer ce contenu : rien n\'a été créé. Tu peux l\'écrire dans un '
+                            'fichier texte, puis demander « mets en page <fichier> ».')
+            return
+        yield from done(self._workshop(atelier, autonomy, layout_command(layout.template, data), question, turn))
 
     def _run_draft(self, atelier: Any, autonomy: Any, command: Any, conversation: int, model: str, question: str,
                    turn: Turn, cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:

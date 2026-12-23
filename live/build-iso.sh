@@ -360,6 +360,25 @@ mv -- "$INC/opt/nexus/outils/$PDFCRAFT_NAME" "$INC/opt/nexus/outils/pdfcraft"
 [[ -x $INC/opt/nexus/outils/pdfcraft/pdfcraft-cli ]] || die 'archive PdfCraft inattendue : pdfcraft-cli absent'
 echo "PdfCraft $PDFCRAFT_VERSION ($(du -sh "$INC/opt/nexus/outils/pdfcraft" | cut -f1))"
 
+# --- Typst (gabarits de NEXUS : PDF mis en page) ---------------------------------
+say 'Typst'
+TYPST_VERSION=$(sed -n "s/^TYPST_VERSION = '\(.*\)'$/\1/p" "$ROOT/nexus/gabarits.py")
+TYPST_SHA256=$(sed -n "s/^TYPST_SHA256 = '\(.*\)'$/\1/p" "$ROOT/nexus/gabarits.py")
+[[ -n $TYPST_VERSION && ${#TYPST_SHA256} -eq 64 ]] || die 'version ou empreinte de Typst introuvable dans nexus/gabarits.py'
+TYPST_NAME='typst-x86_64-unknown-linux-musl'
+TYPST_ARCHIVE="$CACHE/typst-$TYPST_VERSION.tar.xz"
+if [[ ! -s $TYPST_ARCHIVE ]]; then
+    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --progress-bar -o "$TYPST_ARCHIVE.part" \
+         "https://github.com/typst/typst/releases/download/v$TYPST_VERSION/$TYPST_NAME.tar.xz"
+    mv -- "$TYPST_ARCHIVE.part" "$TYPST_ARCHIVE"
+fi
+[[ $(sha256sum "$TYPST_ARCHIVE" | cut -d' ' -f1) == "$TYPST_SHA256" ]] || die 'empreinte Typst inattendue'
+rm -rf -- "$INC/opt/nexus/outils/typst" "$INC/opt/nexus/outils/$TYPST_NAME"
+tar -xJf "$TYPST_ARCHIVE" -C "$INC/opt/nexus/outils" --no-same-owner
+mv -- "$INC/opt/nexus/outils/$TYPST_NAME" "$INC/opt/nexus/outils/typst"
+[[ -x $INC/opt/nexus/outils/typst/typst ]] || die 'archive Typst inattendue : typst absent'
+echo "Typst $TYPST_VERSION ($(du -sh "$INC/opt/nexus/outils/typst" | cut -f1))"
+
 # --- modèle -------------------------------------------------------------------
 MODEL_BYTES=0
 if ((INCLUDE_MODEL)); then

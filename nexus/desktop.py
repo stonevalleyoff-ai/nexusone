@@ -6,11 +6,13 @@ les widgets ne sont manipulés que par le fil principal, via une file.
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 from queue import Empty, Queue
 import re
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
+from typing import Callable
 
 from . import __version__
 from .assistant import Assistant, ToolUse, Turn, machine_context
@@ -160,6 +162,7 @@ class NexusDesktop:
         self._button(side, 'Agenda', self.open_agenda).pack(fill='x', pady=(6, 0))
         self._button(side, 'Notices techniques', self.open_notices).pack(fill='x', pady=(6, 0))
         self._button(side, 'Atelier', self.open_atelier).pack(fill='x', pady=(6, 0))
+        self._button(side, 'Espace', self.open_espace).pack(fill='x', pady=(6, 0))
         self._button(side, 'Activité de NEXUS', self.open_activity).pack(fill='x', pady=(6, 0))
         self._button(side, 'Tâches planifiées', self.open_tasks).pack(fill='x', pady=(6, 0))
         self.notes_button = self._button(side, 'Notifications', self.open_notifications)
@@ -926,7 +929,8 @@ class NexusDesktop:
         défaire le geste d'un clic."""
         autonomy = getattr(self, 'autonomy', None)
         atelier = getattr(autonomy, 'atelier', None)
-        if atelier is None:
+        espace = getattr(autonomy, 'espace', None)
+        if atelier is None and espace is None:
             return
         line = tk.Frame(self.transcript, bg=PANEL)
         if undo is not None:
@@ -940,19 +944,111 @@ class NexusDesktop:
         if files:
             tk.Label(line, text='Ouvrir :', bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side='left')
 
+        def in_space(path: str) -> bool:
+            return espace is not None and espace.root in Path(path).resolve().parents
+
         def open_it(path: str) -> None:
             try:
-                atelier.open_file(path)
+                espace.open_file(path) if in_space(path) else atelier.open_file(path)
             except Exception as exc:     # noqa: BLE001 : AtelierError, ou l'éditeur qui ne démarre pas
                 messagebox.showinfo('Atelier', str(exc)[:1].upper() + str(exc)[1:], parent=self.root)
 
         for path in files[:3]:
-            name = atelier.shown(path)
+            name = (Path(path).resolve().relative_to(espace.root).as_posix() if in_space(path)
+                    else atelier.shown(path) if atelier is not None else Path(path).name)
             title = name if len(name) <= 52 else name[:22] + '…' + name[-28:]
             tk.Button(line, text=title, relief='flat', bd=0, bg=LINE, fg=INK, font=(FONT, 9), padx=8,
                       highlightthickness=0, cursor='hand2', command=lambda p=path: open_it(p)
                       ).pack(side='left', padx=(8, 0))
         self._line(line)
+
+    def open_espace(self) -> None:
+        """L'espace de travail de NEXUS : ses fichiers, leurs versions passées, et comment lui demander d'y travailler."""
+        from .espace import EXAMPLES, WorkspaceError
+        espace = getattr(getattr(self, 'autonomy', None), 'espace', None)
+        if espace is None:
+            messagebox.showinfo('Espace', 'Pas d\'espace de travail ici : il lui faut un dossier hors de tes documents '
+                                          '(variable NEXUS_ESPACE).', parent=self.root)
+            return
+        window = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
+        window.title('Espace de travail')
+        window.geometry('820x640')
+        tk.Label(window, text='Espace de travail', bg=BG, fg=ACCENT, font=(FONT, 14, 'bold')).pack(anchor='w')
+        tk.Label(window, text='Un dossier à NEXUS, où il crée, modifie et supprime des fichiers texte librement, autant de fois '
+                              'qu\'il faut. Il ne peut pas en sortir et n\'exécute rien. Chaque version remplacée ou supprimée '
+                              'est gardée trente jours : tout se restaure.',
+                 bg=BG, fg=MUTED, font=(FONT, 9), wraplength=760, justify='left').pack(anchor='w', pady=(2, 8))
+        status = tk.Label(window, text=f'Dossier : {espace.root}', bg=BG, fg=MUTED, font=(FONT, 9), wraplength=760, justify='left')
+        tools = tk.Frame(window, bg=BG)
+        tools.pack(fill='x', pady=(0, 8))
+        holder = tk.Frame(window, bg=BG)
+        holder.pack(fill='both', expand=True)
+        canvas = tk.Canvas(holder, bg=BG, highlightthickness=0)
+        bar = ttk.Scrollbar(holder, orient='vertical', command=canvas.yview)
+        body = tk.Frame(canvas, bg=BG)
+        inner = canvas.create_window((0, 0), window=body, anchor='nw')
+        canvas.configure(yscrollcommand=bar.set)
+        body.bind('<Configure>', lambda _e: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(inner, width=event.width))
+        canvas.pack(side='left', fill='both', expand=True)
+        bar.pack(side='right', fill='y')
+        status.pack(anchor='w', pady=(8, 0))
+
+        def say(text: str) -> None:
+            status.configure(text=text[:1].upper() + text[1:])
+
+        def attempt(action: Callable[[], str]) -> None:
+            try:
+                say(action())
+            except (WorkspaceError, OSError) as exc:
+                say(str(exc))
+            fill()
+
+        def ask(phrase: str) -> None:
+            if self.generating:
+                say('NEXUS répond déjà : attends la fin de sa réponse.')
+                return
+            window.destroy()
+            self.entry.delete('1.0', 'end')
+            self.entry.insert('1.0', phrase)
+            self.entry.focus_set()
+
+        def delete(name: str) -> None:
+            if messagebox.askyesno('Espace', f'Supprimer « {name} » ? Il reste trente jours dans l\'historique.', parent=window):
+                attempt(lambda: espace.delete(name))
+
+        def fill() -> None:
+            for child in body.winfo_children():
+                child.destroy()
+            files = espace.files()
+            if not files:
+                tk.Label(body, text='L\'espace est vide. Demande par exemple :', bg=BG, fg=MUTED, font=(FONT, 10)).pack(anchor='w')
+            for item in files:
+                name = item['nom']
+                box = tk.Frame(body, bg=PANEL, padx=10, pady=6)
+                box.pack(fill='x', pady=(0, 6))
+                past = len(espace.versions(name))
+                # Les boutons d'abord : ils gardent leur place quand le nom est long.
+                self._button(box, 'Supprimer', lambda n=name: delete(n)).pack(side='right')
+                if past:
+                    self._button(box, 'Version précédente', lambda n=name: attempt(lambda: espace.restore(n))).pack(side='right', padx=(0, 6))
+                self._button(box, 'Ouvrir', lambda n=name: attempt(lambda: espace.open_file(n))).pack(side='right', padx=(0, 6))
+                text = tk.Frame(box, bg=PANEL)
+                text.pack(side='left', fill='x', expand=True)
+                tk.Label(text, text=name, bg=PANEL, fg=INK, font=(FONT, 10, 'bold'), anchor='w').pack(fill='x')
+                tk.Label(text, text=f"{item['octets']} octets · {item['modifie'].replace('T', ' ')}"
+                                    + (f' · {past} version' + ('s' if past > 1 else '') + ' gardée' + ('s' if past > 1 else '') if past else ''),
+                         bg=PANEL, fg=MUTED, font=(FONT, 9), anchor='w').pack(fill='x')
+            row = tk.Frame(body, bg=BG)
+            row.pack(fill='x', pady=(6, 0))
+            for index, phrase in enumerate(example.strip('« »') for example in EXAMPLES[:4]):
+                tk.Button(row, text=phrase, relief='flat', bd=0, bg=LINE, fg=INK, font=(FONT, 9), padx=8, highlightthickness=0,
+                          cursor='hand2', anchor='w', command=lambda p=phrase: ask(p)).grid(row=index // 2, column=index % 2,
+                                                                                         sticky='w', padx=(0, 6), pady=(0, 4))
+
+        self._button(tools, 'Ouvrir le dossier', lambda: attempt(espace.open_folder)).pack(side='left')
+        self._button(tools, 'Actualiser', fill).pack(side='left', padx=(6, 0))
+        fill()
 
     def open_atelier(self) -> None:
         """Les logiciels libres que NEXUS utilise : présents ou non, ce qu'il en fait, comment le lui demander."""
@@ -963,10 +1059,11 @@ class NexusDesktop:
             return
         window = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
         window.title('Atelier')
-        window.geometry('820x600')
+        window.geometry('820x740')
         tk.Label(window, text='Atelier', bg=BG, fg=ACCENT, font=(FONT, 14, 'bold')).pack(anchor='w')
         tk.Label(window, text='Des logiciels libres que NEXUS utilise par des gestes fermés. Un PDF ou un texte créé est '
-                              'toujours un nouveau fichier : tes originaux ne sont jamais modifiés. Le nettoyage '
+                              'toujours un nouveau fichier : tes originaux ne sont jamais modifiés. Pour un PDF mis en '
+                              'page, NEXUS écrit le contenu et un gabarit fait la page. Le nettoyage '
                               'supprime pour de bon : NEXUS montre d\'abord ce qui partirait et attend ton « Oui ».',
                  bg=BG, fg=MUTED, font=(FONT, 9), wraplength=720, justify='left').pack(anchor='w', pady=(2, 10))
         body = tk.Frame(window, bg=BG)
@@ -978,6 +1075,9 @@ class NexusDesktop:
             'PdfCraft': ['Fusionne facture-edf.pdf et facture-eau.pdf', 'Extrais les pages 3 à 7 de bail.pdf',
                          'Enlève la dernière page de contrat.pdf', 'Le scan impots.pdf est à l\'envers',
                          'Découpe dossier.pdf en morceaux de 10 pages'],
+            'Typst': ['Mets en page courses.txt en liste orange', 'Fais-moi une lettre de résiliation pour ma salle de '
+                      'sport en PDF', 'Prépare une affiche pour le vide-grenier du 14 juin',
+                      'Fais un planning des repas de la semaine en PDF, en vert'],
             'BleachBit': ['Nettoie l\'ordinateur', 'Vide la corbeille', 'Vide le cache'],
             'Éditeur de texte': ['Crée un fichier texte courses.txt avec : lait, pain', 'Ajoute à courses.txt : beurre',
                                  'Rédige une lettre de résiliation pour ma salle de sport dans un fichier',
@@ -993,16 +1093,24 @@ class NexusDesktop:
             self.entry.insert('1.0', phrase)
             self.entry.focus_set()
 
-        def install() -> None:
-            status.configure(text='Téléchargement de PdfCraft (30 Mo)…')
+        def install(name: str) -> None:
+            status.configure(text=f'Téléchargement de {name}…')
 
             def work() -> None:
                 try:
-                    text = f'PdfCraft installé : {atelier.install_pdfcraft()}'
+                    done = atelier.install_pdfcraft() if name == 'PdfCraft' else atelier.install_typst()
+                    text = f'{name} installé : {done}'
                 except Exception as exc:   # noqa: BLE001 : réseau coupé, empreinte différente, disque plein
-                    text = f'PdfCraft non installé : {exc}'
+                    text = f'{name} non installé : {exc}'
                 self.events.put(('call', lambda: window.winfo_exists() and (status.configure(text=text), fill())))
             threading.Thread(target=work, daemon=True).start()
+
+        def sender() -> None:
+            try:
+                status.configure(text=atelier.edit_sender() + ' (une ligne par ligne d\'adresse ; enregistre, puis '
+                                      'redemande la lettre).')
+            except Exception as exc:       # noqa: BLE001 : pas d'éditeur, pas d'écran
+                status.configure(text=str(exc)[:1].upper() + str(exc)[1:])
 
         def fill() -> None:
             for child in body.winfo_children():
@@ -1015,8 +1123,10 @@ class NexusDesktop:
                 tk.Label(head, text=tool['nom'], bg=PANEL, fg=INK, font=(FONT, 11, 'bold')).pack(side='left')
                 tk.Label(head, text='présent' if tool['present'] else 'absent', bg=PANEL,
                          fg=OK if tool['present'] else WARN, font=(FONT, 9)).pack(side='left', padx=(10, 0))
-                if not tool['present'] and tool['nom'] == 'PdfCraft':
-                    self._button(head, 'Installer', install).pack(side='right')
+                if not tool['present'] and tool['nom'] in ('PdfCraft', 'Typst'):
+                    self._button(head, 'Installer', lambda n=tool['nom']: install(n)).pack(side='right')
+                elif tool['nom'] == 'Typst':
+                    self._button(head, 'Mes coordonnées (lettres)', sender).pack(side='right')
                 elif not tool['present']:
                     tk.Label(head, text=tool['installer'], bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side='right')
                 tk.Label(box, text=tool['sert'][:1].upper() + tool['sert'][1:] + '.', bg=PANEL, fg=MUTED, font=(FONT, 9),
