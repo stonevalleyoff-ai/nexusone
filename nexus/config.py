@@ -162,7 +162,15 @@ class Settings:
             return None
         autonomy = Autonomy(self.autonomy_db, self.autonomy_levels, library=library, agenda=agenda, planner=planner)
         autonomy.maison = self.open_maison()
+        autonomy.atelier = self.open_atelier()
         return autonomy
+
+    def open_atelier(self):
+        """L'atelier (nexus/atelier.py) : PDF, fichiers texte, nettoyage ; None sans dossier de documents."""
+        from .atelier import Atelier
+        if self.library_root is None or self.autonomy_db is None or not self.library_root.is_dir():
+            return None
+        return Atelier(self.library_root, self.autonomy_db.parent)
 
     def open_maison(self):
         """Home Assistant (nexus/maison.py), branché ou non ; None si NEXUS n'a pas de dossier de réglages."""

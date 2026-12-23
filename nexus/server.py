@@ -346,7 +346,7 @@ class Home:
                 events.put({'t': 'fin', 'interrompu': turn.cancelled, 'modele': turn.model or None,
                             'jetons': turn.stats.tokens if turn.stats else 0,
                             'vitesse': round(turn.stats.tokens_per_second, 1) if turn.stats else 0,
-                            'sources': turn.sources, 'souvenirs': turn.recalled,
+                            'sources': turn.sources, 'souvenirs': turn.recalled, 'acte': turn.act, 'annulable': turn.undo,
                             'propositions': [{'id': i, 'texte': t} for i, t in turn.proposals]})
             except OllamaError as exc:
                 events.put({'t': 'erreur', 'v': str(exc)})

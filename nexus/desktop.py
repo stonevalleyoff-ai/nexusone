@@ -159,6 +159,7 @@ class NexusDesktop:
         self._button(side, 'Savoir-faire', self.open_skills).pack(fill='x', pady=(6, 0))
         self._button(side, 'Agenda', self.open_agenda).pack(fill='x', pady=(6, 0))
         self._button(side, 'Notices techniques', self.open_notices).pack(fill='x', pady=(6, 0))
+        self._button(side, 'Atelier', self.open_atelier).pack(fill='x', pady=(6, 0))
         self._button(side, 'Activité de NEXUS', self.open_activity).pack(fill='x', pady=(6, 0))
         self._button(side, 'Tâches planifiées', self.open_tasks).pack(fill='x', pady=(6, 0))
         self.notes_button = self._button(side, 'Notifications', self.open_notifications)
@@ -843,6 +844,165 @@ class NexusDesktop:
         self.transcript.configure(state='disabled')
         self.transcript.see('end')
 
+    # -- l'atelier : PDF, fichiers texte, nettoyage (nexus/atelier.py) -----------------------
+    def _line(self, line: tk.Frame) -> None:
+        self.transcript.configure(state='normal')
+        self.transcript.window_create('end', window=line)
+        self.transcript.insert('end', '\n')
+        self.transcript.configure(state='disabled')
+        self.transcript.see('end')
+
+    def _offer_act(self, act_id: int) -> None:
+        """Sous une proposition de NEXUS : « Oui » le fait, « Non » l'écarte. Rien ne se fait sans le clic."""
+        autonomy = getattr(self, 'autonomy', None)
+        if autonomy is None:
+            return
+        line = tk.Frame(self.transcript, bg=PANEL)
+        label = tk.Label(line, text='Je le fais ?', bg=PANEL, fg=ACCENT, font=(FONT, 9), wraplength=620, justify='left')
+        label.pack(side='left')
+
+        def done(text: str, files: list[str]) -> None:
+            if not label.winfo_exists():
+                return
+            label.configure(text=text, fg=MUTED)
+            if files:
+                self._offer_files(files)
+
+        def answer(yes: bool) -> None:
+            for child in line.winfo_children()[1:]:
+                child.destroy()
+            if not yes:
+                autonomy.dismiss(act_id)
+                label.configure(text='Écarté : rien n\'a été fait.', fg=MUTED)
+                return
+            label.configure(text='En cours…', fg=MUTED)
+
+            def work() -> None:           # un gros PDF ou un nettoyage prend du temps : pas dans le fil de l'écran
+                try:
+                    text = autonomy.confirm(act_id)
+                    act = autonomy.get(act_id) or {}
+                    atelier = getattr(autonomy, 'atelier', None)
+                    files = atelier.created(act.get('detail', {})) if atelier and act.get('etat') == 'fait' else []
+                except Exception as exc:   # noqa: BLE001 : l'écran doit toujours recevoir une réponse
+                    text, files = f'Impossible : {exc}', []
+                self.events.put(('call', lambda: done(text, files)))
+            threading.Thread(target=work, daemon=True).start()
+
+        for caption, yes in (('Oui', True), ('Non', False)):
+            tk.Button(line, text=caption, command=lambda y=yes: answer(y), relief='flat', bd=0,
+                      bg='#1f7fa8' if yes else LINE, fg=INK, font=(FONT, 9, 'bold' if yes else 'normal'), padx=10,
+                      highlightthickness=0, cursor='hand2').pack(side='left', padx=(8, 0))
+        self._line(line)
+
+    def _offer_files(self, files: list[str], undo: int | None = None) -> None:
+        """Sous la réponse : ouvrir le fichier que NEXUS vient de créer (éditeur de texte, lecteur PDF), et
+        défaire le geste d'un clic."""
+        autonomy = getattr(self, 'autonomy', None)
+        atelier = getattr(autonomy, 'atelier', None)
+        if atelier is None:
+            return
+        line = tk.Frame(self.transcript, bg=PANEL)
+        if undo is not None:
+            def cancel() -> None:
+                text = autonomy.undo(undo)
+                for child in line.winfo_children():
+                    child.destroy()
+                tk.Label(line, text=text, bg=PANEL, fg=MUTED, font=(FONT, 9), wraplength=640, justify='left').pack(side='left')
+            tk.Button(line, text='Annuler', relief='flat', bd=0, bg=LINE, fg=INK, font=(FONT, 9), padx=8,
+                      highlightthickness=0, cursor='hand2', command=cancel).pack(side='right', padx=(16, 0))
+        if files:
+            tk.Label(line, text='Ouvrir :', bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side='left')
+
+        def open_it(path: str) -> None:
+            try:
+                atelier.open_file(path)
+            except Exception as exc:     # noqa: BLE001 : AtelierError, ou l'éditeur qui ne démarre pas
+                messagebox.showinfo('Atelier', str(exc)[:1].upper() + str(exc)[1:], parent=self.root)
+
+        for path in files[:3]:
+            name = atelier.shown(path)
+            title = name if len(name) <= 52 else name[:22] + '…' + name[-28:]
+            tk.Button(line, text=title, relief='flat', bd=0, bg=LINE, fg=INK, font=(FONT, 9), padx=8,
+                      highlightthickness=0, cursor='hand2', command=lambda p=path: open_it(p)
+                      ).pack(side='left', padx=(8, 0))
+        self._line(line)
+
+    def open_atelier(self) -> None:
+        """Les logiciels libres que NEXUS utilise : présents ou non, ce qu'il en fait, comment le lui demander."""
+        atelier = getattr(getattr(self, 'autonomy', None), 'atelier', None)
+        if atelier is None:
+            messagebox.showinfo('Atelier', 'L\'atelier travaille dans le dossier de documents, introuvable ici : '
+                                f'{self.settings.library_root}', parent=self.root)
+            return
+        window = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
+        window.title('Atelier')
+        window.geometry('820x600')
+        tk.Label(window, text='Atelier', bg=BG, fg=ACCENT, font=(FONT, 14, 'bold')).pack(anchor='w')
+        tk.Label(window, text='Des logiciels libres que NEXUS utilise par des gestes fermés. Un PDF ou un texte créé est '
+                              'toujours un nouveau fichier : tes originaux ne sont jamais modifiés. Le nettoyage '
+                              'supprime pour de bon : NEXUS montre d\'abord ce qui partirait et attend ton « Oui ».',
+                 bg=BG, fg=MUTED, font=(FONT, 9), wraplength=720, justify='left').pack(anchor='w', pady=(2, 10))
+        body = tk.Frame(window, bg=BG)
+        body.pack(fill='both', expand=True)
+        status = tk.Label(window, text=f'Dossier de travail : {atelier.root}', bg=BG, fg=MUTED, font=(FONT, 9),
+                          wraplength=720, justify='left')
+        status.pack(anchor='w', pady=(8, 0))
+        examples = {
+            'PdfCraft': ['Fusionne facture-edf.pdf et facture-eau.pdf', 'Extrais les pages 3 à 7 de bail.pdf',
+                         'Enlève la dernière page de contrat.pdf', 'Le scan impots.pdf est à l\'envers',
+                         'Découpe dossier.pdf en morceaux de 10 pages'],
+            'BleachBit': ['Nettoie l\'ordinateur', 'Vide la corbeille', 'Vide le cache'],
+            'Éditeur de texte': ['Crée un fichier texte courses.txt avec : lait, pain', 'Ajoute à courses.txt : beurre',
+                                 'Rédige une lettre de résiliation pour ma salle de sport dans un fichier',
+                                 'Ouvre courses.txt'],
+        }
+
+        def ask(phrase: str) -> None:
+            if self.generating:
+                status.configure(text='NEXUS répond déjà : attends la fin de sa réponse.')
+                return
+            window.destroy()
+            self.entry.delete('1.0', 'end')
+            self.entry.insert('1.0', phrase)
+            self.entry.focus_set()
+
+        def install() -> None:
+            status.configure(text='Téléchargement de PdfCraft (30 Mo)…')
+
+            def work() -> None:
+                try:
+                    text = f'PdfCraft installé : {atelier.install_pdfcraft()}'
+                except Exception as exc:   # noqa: BLE001 : réseau coupé, empreinte différente, disque plein
+                    text = f'PdfCraft non installé : {exc}'
+                self.events.put(('call', lambda: window.winfo_exists() and (status.configure(text=text), fill())))
+            threading.Thread(target=work, daemon=True).start()
+
+        def fill() -> None:
+            for child in body.winfo_children():
+                child.destroy()
+            for tool in atelier.tools():
+                box = tk.Frame(body, bg=PANEL, padx=10, pady=8)
+                box.pack(fill='x', pady=(0, 8))
+                head = tk.Frame(box, bg=PANEL)
+                head.pack(fill='x')
+                tk.Label(head, text=tool['nom'], bg=PANEL, fg=INK, font=(FONT, 11, 'bold')).pack(side='left')
+                tk.Label(head, text='présent' if tool['present'] else 'absent', bg=PANEL,
+                         fg=OK if tool['present'] else WARN, font=(FONT, 9)).pack(side='left', padx=(10, 0))
+                if not tool['present'] and tool['nom'] == 'PdfCraft':
+                    self._button(head, 'Installer', install).pack(side='right')
+                elif not tool['present']:
+                    tk.Label(head, text=tool['installer'], bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side='right')
+                tk.Label(box, text=tool['sert'][:1].upper() + tool['sert'][1:] + '.', bg=PANEL, fg=MUTED, font=(FONT, 9),
+                         wraplength=700, justify='left').pack(anchor='w', pady=(2, 4))
+                row = tk.Frame(box, bg=PANEL)
+                row.pack(fill='x')
+                for index, phrase in enumerate(examples.get(tool['nom'], [])[:4]):     # deux par ligne : rien n'est coupé
+                    tk.Button(row, text=phrase if len(phrase) <= 52 else phrase[:50] + '…', relief='flat', bd=0, bg=LINE,
+                              fg=INK, font=(FONT, 9), padx=8, highlightthickness=0, cursor='hand2', anchor='w',
+                              command=lambda p=phrase: ask(p)).grid(row=index // 2, column=index % 2, sticky='w',
+                                                                    padx=(0, 6), pady=(0, 4))
+        fill()
+
     def _propose_skill(self, skill_id: str) -> None:
         book = self.assistant.skills
         line = tk.Frame(self.transcript, bg=PANEL)
@@ -1107,6 +1267,10 @@ class NexusDesktop:
                     self._write('Sources consultées : ' + ' · '.join(turn.sources) + '\n', 'tool')
                 if turn.planches:
                     self._offer_sheets(turn.planches)
+                if turn.act is not None:
+                    self._offer_act(turn.act)
+                if turn.files or turn.undo is not None:
+                    self._offer_files(turn.files, turn.undo)
                 for souvenir_id, text in turn.proposals:
                     self._propose_memory(souvenir_id, text)
                 if turn.skill_proposal:

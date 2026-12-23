@@ -165,6 +165,9 @@ class Turn:
     citations: list[dict[str, Any]] = field(default_factory=list)   # lignes de notice recopiées sous la réponse
     planches: list[dict[str, Any]] = field(default_factory=list)  # planches à montrer (fichier, page, cadre)
     unverified: list[str] = field(default_factory=list)   # valeurs de la réponse absentes des extraits
+    act: int | None = None                # geste de l'atelier proposé, en attente de « Oui » ou « Non »
+    files: list[str] = field(default_factory=list)        # fichiers que NEXUS vient de créer ou de compléter
+    undo: int | None = None               # geste de l'atelier qui vient d'être fait, et qui se défait
 
 
 @dataclass(frozen=True)
@@ -253,6 +256,29 @@ class Assistant:
                 self.store.add(conversation, 'assistant', text, author)
                 yield text
                 return
+        autonomy = self.toolbox.env.autonomy if self.toolbox is not None else None
+        atelier = getattr(autonomy, 'atelier', None)
+        if atelier is not None:
+            # « Fusionne a.pdf et b.pdf », « ajoute à courses.txt : … », « vide la corbeille » : reconnu par le
+            # code, fait ou proposé selon le niveau du geste. Le modèle ne rédige que si on le lui demande.
+            from .atelier import parse as parse_workshop, wants_pdf
+            command = parse_workshop(question)
+            if command is not None and command.kind == 'rediger':
+                yield from self._run_draft(atelier, autonomy, command, conversation, model, question, turn,
+                                           cancelled, deep)
+                return
+            if command is not None:
+                text = self._workshop(atelier, autonomy, command, question, turn)
+                turn.text = text
+                self.store.add(conversation, 'user', question, author)
+                self.store.add(conversation, 'assistant', text, author)
+                yield text
+                return
+            if use_tools and wants_pdf(question):
+                handled = yield from self._pdf_by_model(atelier, autonomy, conversation, model, question, turn,
+                                                        cancelled, deep)
+                if handled:
+                    return
         if self.agenda is not None:
             # « Rappelle-moi… », « ajoute… à ma liste », « raye… » : écrit par le code, pas par le modèle.
             text = self.agenda_command(question)
@@ -407,6 +433,95 @@ class Assistant:
                     turn.proposals.append((souvenir_id, text))
 
     # -- notices de travail -----------------------------------------------------------
+    # -- l'atelier : PDF, fichiers texte, nettoyage (nexus/atelier.py) ----------------------
+    @staticmethod
+    def _workshop(atelier: Any, autonomy: Any, command: Any, question: str, turn: Turn, *, sure: bool = True) -> str:
+        """Fait ou propose le geste demandé ; renseigne ce que l'écran doit offrir (Oui/Non, Ouvrir)."""
+        from .atelier import request, sentence
+        result = request(atelier, autonomy, command, f'demande : {question[:120]}', sure=sure)
+        if result['etat'] == 'propose':
+            turn.act = result['id']
+        elif result['etat'] == 'fait' and result.get('geste') != 'nettoyer':
+            turn.undo = result['id']
+        turn.files = list(result.get('fichiers') or [])
+        return sentence(result)
+
+    def _pdf_by_model(self, atelier: Any, autonomy: Any, conversation: int, model: str, question: str, turn: Turn,
+                      cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:
+        """La phrase parle d'un PDF mais le code ne l'a pas reconnue : le modèle choisit le geste, le code le
+        relit et le propose. Il n'est jamais fait sans un « Oui ». Renvoie False si le modèle n'a rien choisi."""
+        from .atelier import PDF_CHOICE, PDF_PROMPT, command_from_choice, grounded
+        model, reason = self.resolve(model, question, deep)
+        info = self.info(model)
+        messages = [{'role': 'system', 'content': PDF_PROMPT}, {'role': 'user', 'content': question}]
+        parts = []
+        try:
+            # Une sortie contrainte par un schéma : le modèle ne peut répondre qu'un des gestes, ou « aucune ».
+            for item in self.client.chat_stream(info, messages, num_ctx=self.context_size(info), num_predict=200,
+                                                temperature=0.0, format=PDF_CHOICE, cancelled=cancelled):
+                if isinstance(item, str):
+                    parts.append(item)
+        except (Cancelled, OllamaError):
+            return False
+        command = command_from_choice(''.join(parts))
+        command = grounded(command, question) if command is not None else None
+        if command is None:
+            return False
+        turn.model, turn.model_reason = model, reason
+        text = self._workshop(atelier, autonomy, command, question, turn, sure=False)
+        turn.text = text
+        self.store.add(conversation, 'user', question, model)
+        self.store.add(conversation, 'assistant', text, model)
+        yield text
+        return True
+
+    def _run_draft(self, atelier: Any, autonomy: Any, command: Any, conversation: int, model: str, question: str,
+                   turn: Turn, cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:
+        """« Rédige … dans un fichier » : le modèle écrit le texte (on le voit arriver), le code l'enregistre."""
+        from .atelier import DRAFT_PROMPT, Command, draft_name
+        model, turn.model_reason = self.resolve(model, question, deep)
+        turn.model = model
+        info = self.info(model)
+        num_ctx = self.context_size(info)
+        memory = ''
+        if self.souvenirs is not None:
+            recalled = self.souvenirs.recall(question)
+            turn.recalled = [row['texte'] for row in recalled]
+            memory = context_block(recalled)
+        messages = [{'role': 'system', 'content': DRAFT_PROMPT + ('\n\n' + memory if memory else '')},
+                    {'role': 'user', 'content': command.subject}]
+        filt, parts = ThinkFilter(), []
+        try:
+            for item in self.client.chat_stream(info, messages, num_ctx=num_ctx,
+                                                num_predict=min(max(self.num_predict, 1024), num_ctx // 2),
+                                                temperature=0.2, cancelled=cancelled):
+                if isinstance(item, Stats):
+                    turn.stats = item
+                elif isinstance(item, str):
+                    text = filt.feed(item)
+                    if text:
+                        parts.append(text)
+                        yield text
+        except Cancelled:
+            turn.cancelled = True
+        rest = filt.flush()
+        if rest:
+            parts.append(rest)
+            yield rest
+        written = ''.join(parts).strip()
+        if turn.cancelled or not written:
+            turn.text = written
+            if written:
+                self.store.add(conversation, 'user', question, model)
+                self.store.add(conversation, 'assistant', written, model)
+            return
+        save = Command('creer', name=command.name or draft_name(command.subject), text=written)
+        note = '\n\n' + self._workshop(atelier, autonomy, save, question, turn)
+        yield note
+        turn.text = written + note
+        self.store.add(conversation, 'user', question, model)
+        self.store.add(conversation, 'assistant', turn.text, model)
+
     def _run_technique(self, notices, conversation: int, model: str, question: str, turn: Turn,
                        cancelled: Callable[[], bool], deep: bool) -> Iterator[str | ToolUse]:
         """Répond d'après les notices : extraits choisis par le code, rédaction par le modèle, contrôle par le code."""

@@ -1132,6 +1132,52 @@ def cmd_docs(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_atelier(args, settings: Settings) -> int:
+    """L'atelier : les logiciels libres que NEXUS sait utiliser (PDF, fichiers texte, nettoyage)."""
+    from .atelier import AtelierError, CLEANERS, octets, parse, request, sentence
+    atelier = settings.open_atelier()
+    if atelier is None:
+        raise ValueError(f'dossier de documents introuvable : {settings.library_root}')
+    if args.action == 'installer':
+        try:
+            path = atelier.install_pdfcraft(print)
+        except (AtelierError, OSError) as exc:
+            raise ValueError(f'PdfCraft non installé : {exc}') from None
+        print(f'PdfCraft installé : {path}')
+        return 0
+    if args.action == 'nettoyage':
+        try:
+            preview = atelier.preview_clean(tuple(CLEANERS))
+        except AtelierError as exc:
+            raise ValueError(str(exc)) from None
+        for line in preview['lignes']:
+            print(f"  {line['nom']:22} {octets(line['octets']):>9}   {line['fichiers']} fichier(s)")
+        print(f"À libérer : {octets(preview['octets'])}. Rien n'a été supprimé. Pour nettoyer : nexus atelier "
+              '"nettoie l\'ordinateur", puis nexus activite valider N' if preview['fichiers'] else 'Rien à nettoyer.')
+        return 0
+    if args.action == 'liste' and not args.texte:
+        for tool in atelier.tools():
+            state = 'présent' if tool['present'] else f"ABSENT  ({tool['installer']})"
+            print(f"  {tool['nom']:17} {state}\n  {'':17} {tool['sert']}")
+        print(f'Dossier de travail : {atelier.root}')
+        print('Demander un geste : nexus atelier "Fusionne a.pdf et b.pdf"   (ou dans la conversation)')
+        return 0
+    # Une phrase : le même chemin que dans la conversation, sans modèle.
+    phrase = args.texte if args.action == 'liste' else f'{args.action} {args.texte or ""}'.strip()
+    command = parse(phrase)
+    if command is None or command.kind == 'rediger':
+        raise ValueError('demande non reconnue. Exemples : "Fusionne a.pdf et b.pdf", "Extrais les pages 2 à 4 de bail.pdf", '
+                         '"Ajoute à courses.txt : lait", "Vide la corbeille"')
+    client = settings.open_client(timeout=900)
+    chooser = settings.open_chooser(client)
+    library = settings.open_library(client, lambda: chooser.pick('fond').name)
+    autonomy = settings.open_autonomy(library, settings.open_agenda(), settings.open_planner())
+    if autonomy is None:
+        raise ValueError(f'dossier de documents introuvable : {settings.library_root}')
+    print(sentence(request(autonomy.atelier, autonomy, command, f'commande : {phrase[:120]}')))
+    return 0
+
+
 def cmd_notices(args, settings: Settings) -> int:
     """Notices et schémas de travail : une bibliothèque à part des papiers personnels."""
     from .technique import judge, load_questions, summarise
@@ -1308,6 +1354,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--entiere', action='store_true', help='repere : la planche entière plutôt que les abords du repère')
     p.add_argument('--sans-modele', action='store_true', help='essai : ne mesurer que la recherche des extraits')
     p.add_argument('--json', help='essai : écrire le détail dans ce fichier')
+    p = sub.add_parser('atelier', help='logiciels libres que NEXUS utilise : PDF, fichiers texte, nettoyage '
+                                       '(liste, installer, nettoyage, ou une phrase)')
+    p.add_argument('action', nargs='?', default='liste',
+                   help='liste, installer (PdfCraft), nettoyage (aperçu), ou la demande entre guillemets')
+    p.add_argument('texte', nargs='?', help='suite de la demande')
     p = sub.add_parser('taches', help='tâches planifiées (liste, activer, desactiver, lancer, horaire)')
     p.add_argument('action', nargs='?', default='liste', choices=['liste', 'activer', 'desactiver', 'lancer', 'horaire'])
     p.add_argument('valeur', nargs='?', help='identifiant de la tâche')
@@ -1398,7 +1449,7 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, 'interval', 2.0) < 0.5:
         parser.error('--interval doit valoir au moins 0.5')
     handlers = {'status': cmd_status, 'chat': cmd_chat, 'ask': cmd_ask, 'watch': cmd_watch,
-                'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'notices': cmd_notices, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
+                'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'notices': cmd_notices, 'atelier': cmd_atelier, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
                 'planificateur': cmd_planificateur, 'moteur': cmd_moteur, 'serveur': cmd_serveur, 'modeles': cmd_modeles, 'agenda': cmd_agenda, 'maison': cmd_maison, 'activite': cmd_activite, 'journal': cmd_journal, 'courrier': cmd_courrier, 'voix': cmd_voix, 'vpn': cmd_vpn, 'alertes': cmd_alertes, 'service': cmd_service, 'sauvegarde': cmd_sauvegarde, 'sante': cmd_sante, 'mise-a-jour': cmd_mise_a_jour, 'diagnostic': cmd_diagnostic, 'outil': cmd_outil, 'desktop': cmd_desktop, None: cmd_desktop}
     settings = Settings.load()
     if args.command not in (None, 'desktop'):

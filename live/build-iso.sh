@@ -122,6 +122,8 @@ python3-tk
 ca-certificates
 curl
 zstd
+# Atelier de NEXUS (nexus/atelier.py) : nettoyage. L'éditeur de texte est mousepad, plus haut.
+bleachbit
 # Outils de consultation de NEXUS (lecture seule)
 pciutils
 usbutils
@@ -337,6 +339,27 @@ fi
 OLLAMA_REPORTED=$("$INC/usr/bin/ollama" --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | tail -1 || true)
 echo "Ollama ${OLLAMA_REPORTED:-?} ($(du -sh "$INC/usr/lib/ollama" | cut -f1) de bibliothèques)"
 
+# --- PdfCraft (atelier de NEXUS) --------------------------------------------
+# La version relue et essayée avec NEXUS, figée par son empreinte (les mêmes que dans nexus/atelier.py).
+say 'PdfCraft'
+PDFCRAFT_VERSION=$(sed -n "s/^PDFCRAFT_VERSION = '\(.*\)'$/\1/p" "$ROOT/nexus/atelier.py")
+PDFCRAFT_SHA256=$(sed -n "s/^PDFCRAFT_SHA256 = '\(.*\)'$/\1/p" "$ROOT/nexus/atelier.py")
+[[ -n $PDFCRAFT_VERSION && ${#PDFCRAFT_SHA256} -eq 64 ]] || die 'version ou empreinte de PdfCraft introuvable dans nexus/atelier.py'
+PDFCRAFT_NAME="pdfcraft-cli-$PDFCRAFT_VERSION-linux-x86_64"
+PDFCRAFT_ARCHIVE="$CACHE/$PDFCRAFT_NAME.tar.gz"
+if [[ ! -s $PDFCRAFT_ARCHIVE ]]; then
+    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --progress-bar -o "$PDFCRAFT_ARCHIVE.part" \
+         "https://github.com/storytold/pdfcraft/releases/download/v$PDFCRAFT_VERSION/$PDFCRAFT_NAME.tar.gz"
+    mv -- "$PDFCRAFT_ARCHIVE.part" "$PDFCRAFT_ARCHIVE"
+fi
+[[ $(sha256sum "$PDFCRAFT_ARCHIVE" | cut -d' ' -f1) == "$PDFCRAFT_SHA256" ]] || die 'empreinte PdfCraft inattendue'
+mkdir -p "$INC/opt/nexus/outils"
+rm -rf -- "$INC/opt/nexus/outils/pdfcraft" "$INC/opt/nexus/outils/$PDFCRAFT_NAME"
+tar -xzf "$PDFCRAFT_ARCHIVE" -C "$INC/opt/nexus/outils" --no-same-owner
+mv -- "$INC/opt/nexus/outils/$PDFCRAFT_NAME" "$INC/opt/nexus/outils/pdfcraft"
+[[ -x $INC/opt/nexus/outils/pdfcraft/pdfcraft-cli ]] || die 'archive PdfCraft inattendue : pdfcraft-cli absent'
+echo "PdfCraft $PDFCRAFT_VERSION ($(du -sh "$INC/opt/nexus/outils/pdfcraft" | cut -f1))"
+
 # --- modèle -------------------------------------------------------------------
 MODEL_BYTES=0
 if ((INCLUDE_MODEL)); then
@@ -378,6 +401,7 @@ NEXUS_COMMIT=$GIT_COMMIT
 BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 OLLAMA_VERSION=${OLLAMA_REPORTED:-?}
 OLLAMA_SHA256=$ACTUAL_SHA
+PDFCRAFT_VERSION=$PDFCRAFT_VERSION
 MODEL=$( ((INCLUDE_MODEL)) && echo "$MODEL" || echo none)
 MODEL_BYTES=$MODEL_BYTES
 EOF

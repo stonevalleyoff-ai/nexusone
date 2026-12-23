@@ -1,10 +1,10 @@
-# NEXUS 0.31 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.32 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
 NEXUS surveille aussi la machine : processeur, mémoire, espace de session, température et batterie. Quand quelque chose ne va pas, il affiche une alerte avec un conseil.
 
-Depuis la 0.7, l'IA peut **examiner la machine et tes documents** pour répondre : programmes gourmands, réseau et Wi-Fi, matériel et pilotes, erreurs système, firmwares manquants, disques, lecture de documents texte et PDF. Elle **ne fait que lire** : elle ne peut rien modifier, ni exécuter de commande de son choix.
+Depuis la 0.7, l'IA peut **examiner la machine et tes documents** pour répondre : programmes gourmands, réseau et Wi-Fi, matériel et pilotes, erreurs système, firmwares manquants, disques, lecture de documents texte et PDF. Ces outils **ne font que lire**, et elle ne peut exécuter aucune commande de son choix. Ce que NEXUS modifie (ranger un document, noter un rendez-vous, créer un PDF ou un fichier texte, nettoyer) passe par une liste fermée de gestes écrits dans le code, annoncés et journalisés : voir « NEXUS agit seul » et « L'atelier ».
 
 ## Ce qu'il faut
 
@@ -1110,6 +1110,83 @@ Indexation mesurée ici (processeur seul) : 13 s pour ces cinq fichiers dont deu
 
 Réglages : `NEXUS_NOTICES` (dossier, `~/Notices` par défaut). Jusqu'à 2 000 pages par fichier, dont 800 reconnues sur image.
 
+## L'atelier : des logiciels libres que NEXUS utilise pour toi (0.32)
+
+NEXUS sait maintenant **faire** trois choses sur tes fichiers, avec des logiciels libres installés à côté de lui : travailler des PDF, écrire des fichiers texte, nettoyer l'ordinateur. Il ne pilote pas ces logiciels à la souris et ne compose aucune commande : chaque geste est une fonction écrite dans `nexus/atelier.py`, qui lance le programme avec des arguments figés.
+
+| Logiciel | Licence | Ce que NEXUS en fait |
+| --- | --- | --- |
+| [PdfCraft](https://github.com/storytold/pdfcraft) 0.7.1 (ligne de commande) | MIT ou Apache 2.0 | fusionner des PDF, garder ou retirer des pages, tourner, découper |
+| [BleachBit](https://www.bleachbit.org/) | GPL 3 | vider les miniatures, les caches des navigateurs et la corbeille |
+| Mousepad (ou l'éditeur de texte installé) | GPL 2 | ouvrir les fichiers texte que NEXUS crée |
+
+Ça se demande dans la conversation, en français :
+
+```text
+Fusionne facture-edf.pdf et facture-eau.pdf
+Garde seulement les pages 3 à 7 du bail
+Enlève la dernière page de contrat.pdf
+Le scan impots.pdf est à l'envers
+Découpe dossier.pdf en morceaux de 10 pages
+
+Crée un fichier texte courses.txt avec : lait, pain, œufs
+Ajoute à courses.txt : beurre
+Rédige une lettre de résiliation pour ma salle de sport dans un fichier
+Ouvre courses.txt
+
+Fais le ménage          (ou : vide la corbeille, vide le cache)
+```
+
+```bash
+nexus atelier                       # les trois logiciels : présents ou non
+nexus atelier installer             # télécharge PdfCraft 0.7.1 (30 Mo), vérifié par son empreinte
+nexus atelier "Fusionne a.pdf et b.pdf"
+nexus atelier nettoyage             # aperçu seulement : ce qui partirait, rien n'est supprimé
+nexus activite                      # ce que NEXUS a fait ; annuler N, valider N, refuser N
+```
+
+Dans la fenêtre, le bouton **Atelier** montre les trois logiciels et des exemples à cliquer. Sous chaque réponse : **Ouvrir** (le fichier créé, dans l'éditeur de texte ou le lecteur PDF), **Annuler**, et **Oui / Non** quand NEXUS propose.
+
+![Demandes à l'atelier dans la fenêtre NEXUS : un fichier texte créé, une ligne ajoutée, un nettoyage proposé avec Oui et Non](docs/atelier.png)
+
+**Ce que le code garantit, quel que soit le modèle.**
+
+- **Tes originaux ne sont jamais modifiés.** Un geste PDF écrit un nouveau fichier à côté du premier (« bail - pages 3-7.pdf »), sous un nom libre : si le nom est pris, c'est « (2) ». Rien n'est jamais écrasé, même si un fichier du même nom apparaît entre l'annonce et le geste.
+- **Les fichiers texte restent dans le dossier de documents**, en `.txt` ou `.md`. Un nom comme `../../etc/passwd` donne « etc passwd.txt » dans ce dossier ; un lien qui pointe ailleurs est refusé. « Ajouter » écrit à la fin et ne touche pas au reste ; « créer » refuse un nom qui existe.
+- **Tout se défait, sauf le nettoyage.** « Annuler » range le fichier créé dans le dossier `annules` des données de NEXUS (rien n'est supprimé) ou retire les lignes ajoutées, et seulement si tu n'as pas modifié le fichier depuis.
+- **Le nettoyage n'est jamais fait sans ton « Oui »**, quel que soit le niveau réglé. NEXUS montre d'abord ce qui partirait (« miniatures 2,3 Mo, 6 fichiers ; corbeille 1,4 Mo, 1 fichier »). La proposition est périmée au bout d'une demi-heure.
+- **BleachBit propose plus de deux cents nettoyeurs ; NEXUS en connaît sept** : miniatures, caches de Firefox, Chromium, Chrome, Brave et du navigateur Web, corbeille. Les mots de passe enregistrés, les cookies, l'historique, l'effacement de l'espace libre sont refusés par le code avant même d'appeler le programme.
+- **Le nom du fichier est retrouvé par le code** dans ton dossier (« le bail » → `bail.pdf`). S'il y en a plusieurs, NEXUS demande lequel ; s'il n'y en a pas, il le dit et ne fait rien.
+
+**Qui décide du geste ?** Le code reconnaît les tournures courantes et agit sans appeler de modèle (réponse immédiate, toujours la même). C'est lui qui distingue « garde les pages 3 à 7 » de « enlève les pages 3 à 7 », que le petit modèle confondait. Pour une tournure qu'il ne reconnaît pas (« je ne veux plus de la page 2 dans devis.pdf »), le modèle choisit parmi cinq gestes ou « aucun », dans un format imposé ; le code vérifie que le fichier et les numéros de page qu'il donne sont bien écrits dans ta demande, puis **propose** le geste. Un geste choisi par le modèle n'est jamais fait sans ton « Oui ».
+
+Pour « Rédige … dans un fichier », le modèle écrit le texte (tu le vois arriver) et le code l'enregistre.
+
+Trois gestes s'ajoutent aux niveaux d'autonomie (`nexus activite niveau`) : `pdf` et `ecrire` (« faire et prévenir » par défaut), `nettoyer` (toujours demandé).
+
+**Mesuré ici**, avec les vrais PdfCraft 0.7.1 et BleachBit, réseau coupé pour PdfCraft :
+
+| Vérification | Résultat |
+| --- | --- |
+| 17 demandes PDF en français dans l'assistant complet, vrai modèle `qwen3:1.7b` | 17 justes ; 10 gestes décidés par le code, 5 proposés par le modèle, 2 questions laissées sans geste ; aucun geste faux |
+| Les mêmes avec `qwen3.5:2b` | 15 justes ; 2 demandes restées sans proposition ; aucun geste faux |
+| Originaux comparés octet par octet après chaque demande | identiques |
+| Nettoyage réel d'un dossier personnel jetable (BleachBit 4.6.0 sous Ubuntu 24.04, 4.6.2 sous le Debian 13 de la clé) | seuls les fichiers annoncés sont partis ; documents, mots de passe du navigateur et historique intacts |
+| `nexus atelier installer` | archive téléchargée, empreinte vérifiée, programme utilisable |
+
+Ces chiffres sont à lire avec prudence : les 17 demandes sont de moi, sur de petits PDF fabriqués. Quatre d'entre elles ont servi à régler le choix du modèle (au premier passage, `qwen3:1.7b` en réussissait 15, et `qwen3.5:2b` a proposé une fois de retirer la mauvaise page, ce que le code refuse depuis). Une demande que rien ne reconnaît reçoit une réponse ordinaire, sans geste.
+
+**Limites.**
+
+- **PdfCraft est un logiciel jeune** (il se dit lui-même en version alpha). NEXUS relit le nombre de pages du fichier produit, pas son contenu : ouvre le résultat avant de jeter l'original. Un PDF protégé par mot de passe est refusé.
+- **Seuls cinq gestes PDF existent.** Remplir un formulaire, signer, compresser, convertir : pas encore.
+- **Les fichiers texte seulement** (`.txt`, `.md`). NEXUS ne modifie pas une ligne au milieu d'un fichier et n'écrit ni Word ni tableur.
+- **Le texte rédigé vaut ce que vaut le modèle** : le petit modèle de la clé écrit une lettre maladroite, à reprendre dans l'éditeur.
+- **Le nettoyage ne marche que depuis la fenêtre NEXUS ou la commande, pas depuis le téléphone** quand NEXUS tourne en service : le service est enfermé hors de ton dossier personnel et le dit. Les gestes PDF et texte par le service n'ont pas été essayés sous un vrai systemd.
+- **BleachBit 4.6.0 plante sans session graphique** (son lanceur) : NEXUS appelle directement sa partie ligne de commande.
+- Sur une clé Live, le nettoyage ne sert presque à rien : tout repart à zéro à chaque démarrage.
+- **La clé Live publiée (0.30) ne contient pas encore l'atelier.** La recette (`live/build-iso.sh`) embarque maintenant PdfCraft, vérifié par son empreinte, et BleachBit ; Mousepad y était déjà. L'image n'a pas été reconstruite ni redémarrée avec.
+
 ## 6. Garder ses données : la persistance (avancé)
 
 Par défaut, rien n'est conservé à l'extinction : c'est voulu. Pour garder conversations, modèles téléchargés et réglages, on peut créer une partition de persistance dans l'espace libre de la clé :
@@ -1123,12 +1200,12 @@ Une partition de persistance non chiffrée est lisible par quiconque possède la
 ## 7. Sécurité : ce qui est garanti, et ce qui ne l'est pas
 
 Ce qui est garanti par construction :
-- **L'IA ne peut que lire.** Elle dispose uniquement des 9 outils de consultation ci-dessus, et aucun ne modifie quoi que ce soit.
+- **L'IA ne peut que lire, et proposer.** Ses outils de consultation ne modifient rien. Ce qui modifie (rangement, agenda, appareils de la maison, atelier) est une liste fermée de gestes exécutés par le code, chacun avec son niveau, son journal et son annulation ; le modèle n'y fournit jamais de commande.
   - Les quelques commandes système utilisées (`journalctl`, `nmcli`, `pdftotext`, `pdftoppm`, `tesseract`) ont leurs arguments fixés dans le code.
   - L'IA ne choisit que des valeurs vérifiées : une liste de choix, un nombre borné, un chemin confiné au dossier personnel.
   - Aucun interpréteur de commandes n'est utilisé, et un outil inconnu est refusé.
 - **Les fichiers cachés restent hors de portée** : `~/.ssh`, `~/.config` et les autres dossiers ou fichiers cachés ne sont ni listés ni lus, et un lien qui sort du dossier personnel est refusé.
-- **Les résultats des outils sont présentés comme des données.** Un document qui dirait « ignore tes consignes » ne donne aucun pouvoir supplémentaire : il n'existe aucun outil d'action à détourner.
+- **Les résultats des outils sont présentés comme des données.** Un document qui dirait « ignore tes consignes » ne donne aucun pouvoir supplémentaire : aucun outil ne donne au modèle le moyen d'agir, et les gestes de l'atelier ne partent que de ta phrase, jamais du contenu d'un document.
 - **Le traitement reste local.**
   - Ollama écoute uniquement sur `127.0.0.1`, avec `OLLAMA_NO_CLOUD=1`.
   - Le client NEXUS refuse toute adresse non locale, ignore les proxys et ne suit aucune redirection.
@@ -1153,7 +1230,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 384 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 424 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1236,6 +1313,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.30 : Home Assistant 2026.12.0 réel (conteneur officiel, Podman et Docker) : installation finie par NEXUS, lecture, commande, annulation, refus ; serveur HTTPS et parcours de l'appli rejoué requête par requête | OK (détail dans la section) ; vrais appareils et vrai téléphone non essayés |
 | 0.29 : tâche en échec relancée, avec les vraies bases et la vraie commande ; image ISO construite et démarrée en machine virtuelle (BIOS, émulation) | relance réussie, puis relance en échec sans boucle ; bureau ouvert, fenêtre NEXUS 0.29.0, modèle annoncé prêt ; le 08/12, image retéléchargée : UEFI et Secure Boot, et l'IA de l'image répond (hors machine virtuelle) ; vrai PC non essayé |
 | 0.31 : notices de travail, vrais modèles (qwen3:1.7b, qwen3.5:2b), vrai bge-m3, vrais tesseract et poppler : jeu inventé de 34 questions, PDF, scans et photo d'un folio ; fenêtre lancée sous X virtuel (réponse, liste, planche zoomée) | 34 / 34 avec chaque modèle après réglage (17 / 20 au premier passage sur les questions nouvelles, voir la section) ; repères d'un scan retrouvés, grille non lue sur scan ; jamais essayé sur de vraies notices de métier |
+| 0.32 : atelier, vrais PdfCraft 0.7.1 et BleachBit (4.6.0 sous Ubuntu, 4.6.2 sous le Debian 13 de la clé), vrais modèles : 17 demandes PDF, fichiers texte, nettoyage d'un dossier personnel jetable ; fenêtre lancée sous X virtuel (demandes, « Oui », « Annuler », fichier ouvert dans Mousepad) | 17 / 17 avec `qwen3:1.7b`, 15 / 17 avec `qwen3.5:2b`, aucun geste faux, originaux intacts ; clé Live non reconstruite, service sous systemd non essayé |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)
