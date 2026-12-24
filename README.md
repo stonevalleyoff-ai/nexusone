@@ -1185,7 +1185,7 @@ Ces chiffres sont à lire avec prudence : les 17 demandes sont de moi, sur de pe
 - **Le nettoyage ne marche que depuis la fenêtre NEXUS ou la commande, pas depuis le téléphone** quand NEXUS tourne en service : le service est enfermé hors de ton dossier personnel et le dit. Les gestes PDF et texte par le service n'ont pas été essayés sous un vrai systemd.
 - **BleachBit 4.6.0 plante sans session graphique** (son lanceur) : NEXUS appelle directement sa partie ligne de commande.
 - Sur une clé Live, le nettoyage ne sert presque à rien : tout repart à zéro à chaque démarrage.
-- **La clé Live publiée (0.30) ne contient pas encore l'atelier.** La recette (`live/build-iso.sh`) embarque maintenant PdfCraft, vérifié par son empreinte, et BleachBit ; Mousepad y était déjà. L'image n'a pas été reconstruite ni redémarrée avec.
+- **La clé Live 0.36 contient l'atelier** : PdfCraft (vérifié par son empreinte à la construction, il se lance dans l'image), BleachBit et Mousepad. Les demandes de l'atelier n'ont pas été rejouées depuis la clé.
 
 ## Créer une tâche planifiée en une phrase (0.33)
 
@@ -1237,7 +1237,7 @@ La tâche fausse de `qwen3.5:2b` est une proposition incomplète : « relevé »
 - **Les tâches tournent quand NEXUS tourne** : fenêtre ouverte, ou service `nexus planificateur`. Une tâche manquée est rattrapée une seule fois au réveil.
 - **30 tâches sur mesure au plus.**
 - La création depuis le téléphone passe par la conversation ; l'appli n'a pas d'écran pour les lister ou les supprimer.
-- **La clé Live publiée (0.30) ne contient pas cette version.**
+- **La clé Live 0.36 contient cette version.** La création d'une tâche en une phrase n'a pas été rejouée depuis la clé.
 
 ## Des PDF mis en page : les gabarits (0.34)
 
@@ -1484,6 +1484,14 @@ demandes aux modèles sont les miennes, et il y en a peu : ce sont des constats,
   retire désormais lui-même).
 - **Ce que la relecture n'a pas vu** : une « lettre de réclamation » où le petit modèle présente ses excuses à la place
   du transporteur. Aucun défaut mesurable, donc la réponse dit seulement cela, et ajoute que le fond n'est pas jugé.
+
+**Sur la clé Live 0.36** (construite depuis ce code et vérifiée le 24/12/2026). Elle démarre en machine virtuelle (UEFI,
+Secure Boot actif) et ouvre la fenêtre NEXUS 0.36.0. Le bac à sable y fonctionne avec le noyau de la clé et sous son
+compte ordinaire : un script d'essai n'y trouve ni réseau ni dossier personnel, un Pong y tourne 6 secondes,
+`nexus espace tester` rapporte l'erreur d'un script faux. L'IA de l'image, lancée hors machine virtuelle, écrit un
+script dans son espace (22 s) et crée un planning de repas en PDF (63 s), où la relecture signale sept lignes identiques
+et « Diner » qu'elle n'a pas réussi à corriger. Non vérifié : un vrai PC ; la boucle « plante, le modèle corrige » sur la
+clé elle-même (sans accélération, le modèle est trop lent dans la machine virtuelle) ; le bouton **Lancer** depuis la clé.
 
 **Limites.**
 
