@@ -1419,7 +1419,8 @@ class NexusDesktop:
                         note += ' — réponse coupée (longueur maximale)'
                 if turn.model_reason and turn.model:      # choix automatique : dire quel modèle a répondu
                     note += f'  ·  {turn.model}'
-                    self.auto_model = turn.model if 'approfondie' not in turn.model_reason else self.auto_model
+                    self.auto_model = (turn.model if 'approfondie' not in turn.model_reason and not turn.model_reason.startswith('relais')
+                                       else self.auto_model)
                 self._render_reply()
                 self._write('\n', 'nexus')
                 if turn.recalled:

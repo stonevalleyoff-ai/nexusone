@@ -109,6 +109,26 @@ class ChooserTest(unittest.TestCase):
         # Rien ne tient (2 Go de mémoire) : on tente le moins gourmand, pas le meilleur.
         self.assertEqual(self.chooser(big, ram_gib=2).pick('fond').name, 'qwen3:1.7b')
 
+    def test_the_relay_is_a_stronger_model_that_fits_and_the_fastest_of_equals(self):
+        measures = Measures(self.path, HERE)
+        measures.save('qwen3:1.7b', {'outils': 0.93, 'essais': 300, 'secondes': 9.0, 'jetons_s': 12.0})
+        measures.save('qwen3.5:2b', {'outils': 0.91, 'essais': 300, 'secondes': 80.0, 'jetons_s': 4.0})
+        chooser = self.chooser(self.MODELS)
+        self.assertEqual(chooser.pick('dialogue').name, 'qwen3:1.7b')        # le plus gros est trop lent pour dialoguer
+        relay = chooser.relay('qwen3:1.7b')
+        self.assertEqual(relay.name, 'qwen3.5:2b')                           # mesuré pareil et plus gros ; plus rapide que le 9 Go
+        self.assertIn('qwen3:1.7b butait', relay.reason)
+        self.assertEqual(chooser.relay('qwen3.5:2b').name, 'inkling2-mini-iq2')
+        self.assertIsNone(chooser.relay('inkling2-mini-iq2'))                # rien de plus fort
+        self.assertIsNone(chooser.relay('inconnu:1b'))
+        self.assertIsNone(self.chooser(self.MODELS[:2]).relay('qwen3:1.7b')) # un seul modèle de dialogue
+        self.assertIsNone(self.chooser(self.MODELS, forced='qwen3:1.7b').relay('qwen3:1.7b'))
+        # Un modèle qui ne tient pas en mémoire ne prend pas le relais.
+        self.assertIsNone(self.chooser([('qwen3:1.7b', 1.4, 'ollama'), ('gros:30b', 20.0, 'ollama')], ram_gib=8).relay('qwen3:1.7b'))
+        # Nettement moins bien mesuré, même plus gros : non.
+        measures.save('qwen3.5:2b', {'outils': 0.5, 'essais': 300, 'secondes': 80.0, 'jetons_s': 4.0})
+        self.assertEqual(self.chooser(self.MODELS[:3]).relay('qwen3:1.7b'), None)
+
     def test_a_forced_model_wins(self):
         chooser = self.chooser(self.MODELS, forced='qwen3:1.7b')
         self.assertEqual(chooser.pick('fond').name, 'qwen3:1.7b')

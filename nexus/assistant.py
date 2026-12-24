@@ -671,6 +671,7 @@ class Assistant:
         info = self.info(model)
         num_ctx = self.context_size(info)
         num_predict = min(max(self.num_predict, 3072), num_ctx // 2)
+        first_model, relay, relay_failed = model, '', ''
         # Essayer ce qui est écrit : seul après une écriture si le niveau le permet, toujours quand on dit « teste ».
         trials = sandbox if (sandbox is not None and (run_level in ('prevenir', 'silence') or kind == 'tester')) else None
 
@@ -793,7 +794,28 @@ class Assistant:
                 bad = next((v for v in verdicts.values() if v.fixable and stuck.get(v.name, 0) < FIX_ROUNDS
                             and attempts.get(v.name, 0) < FIX_MAX), None)
                 if bad is None:
-                    break
+                    # Le modèle bute (trois tours sur la même erreur, ou tous ses tours) : une fois par demande, la main
+                    # passe à un modèle plus fort s'il y en a un d'installé. Il reprend avec ses propres tours et son temps.
+                    # Cela vaut aussi pour un modèle choisi dans la liste : il a eu tous ses essais, et la réponse dit
+                    # qui a corrigé. Seul un modèle imposé (NEXUS_MODEL) n'est jamais relayé.
+                    blocked = [v for v in verdicts.values() if v.fixable]
+                    stronger = self.chooser.relay(model) if blocked and self.chooser is not None and not relay else None
+                    if stronger is None:
+                        break
+                    try:
+                        info = self.info(stronger.name)
+                    except OllamaError as exc:
+                        relay_failed = f'{stronger.name} : {exc}'
+                        break
+                    relay = model = author = stronger.name
+                    turn.model, turn.model_reason = relay, stronger.reason
+                    num_ctx = self.context_size(info)
+                    num_predict = min(max(self.num_predict, 3072), num_ctx // 2)
+                    yield ToolUse('relais_modele', f'Espace : relais vers {relay}', {'de': first_model, 'vers': relay})
+                    for verdict in blocked:
+                        stuck[verdict.name], attempts[verdict.name], tried[verdict.name] = 0, 0, []
+                    fixing = time.monotonic()
+                    continue
                 if time.monotonic() - fixing > FIX_SECONDS:
                     late = True                                  # le temps des corrections est passé : on s'arrête, et on le dit
                     break
@@ -807,7 +829,13 @@ class Assistant:
                 ways = ['modifier'] if lines_of(current) > FIX_LONG and stuck[name] < FIX_ROUNDS else ['modifier', 'ecrire']
                 messages = [{'role': 'system', 'content': fix_prompt(name, ways)},
                             {'role': 'user', 'content': fix_request(name, current, bad, tried.get(name, []))}]
-                action, broken, _looped = generate(messages, ways, [name], stuck[name] > 1)
+                try:
+                    action, broken, _looped = generate(messages, ways, [name], stuck[name] > 1)
+                except OllamaError as exc:
+                    if not relay:
+                        raise
+                    relay_failed = f'{relay} : {exc}'            # le modèle de relais ne répond pas : on garde ce qui est fait
+                    break
                 if cancelled():
                     raise Cancelled()
                 if not isinstance(action, dict) or action.get('action') not in ways or broken:
@@ -853,6 +881,13 @@ class Assistant:
         started = any(verdict.checked == 'lancé' and not verdict.defect for verdict in verdicts.values())
         checked = ((('Essayé dans le bac à sable (sans réseau, sur une copie) : ' if ran else 'Vérifié sans rien lancer : ')
                     + ' '.join(checks)) if checks else '')
+        if checked and relay_failed and not relay:
+            checked += f' {first_model} butait et je n\'ai pas pu passer la main à un modèle plus fort ({relay_failed[:200]}).'
+        elif checked and relay:
+            fixed = not any(verdict.defect for verdict in verdicts.values())
+            checked += (f' {first_model} butait sur la même erreur : j\'ai passé la main à {relay}, plus fort mais plus lent'
+                        + (', qui a corrigé.' if fixed and not relay_failed else
+                           f', qui s\'est arrêté ({relay_failed[:200]}).' if relay_failed else ' : il reste une erreur.'))
         what = record()
         if what:
             # Ce qui a changé, c'est le code qui le dit : il l'a compté. Le message du modèle ne vient qu'en complément.

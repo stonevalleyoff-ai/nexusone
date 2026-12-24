@@ -30,6 +30,7 @@ class FakeOllama:
         self.extra: dict = {}
         self.redirect = False
         self.chat_error = ''
+        self.fail_model = ''      # ce modèle-là répond par une erreur (il ne se charge pas)
         self.json_reply: dict | None = None  # réponse aux requêtes avec « format » (classement)
         self.delay = 0.0  # attente avant le premier morceau (lecture de la question)
         # Un scénario, un élément par requête de dialogue : un texte, ou une liste d'appels d'outils [(nom, arguments)].
@@ -78,6 +79,8 @@ class FakeOllama:
                     return self._send(200, {'done': True})
                 if self.path == '/api/chat' and fake.chat_error:
                     return self._send(500, {'error': fake.chat_error})
+                if self.path == '/api/chat' and fake.fail_model and body.get('model') == fake.fail_model:
+                    return self._send(500, {'error': 'mémoire insuffisante pour charger le modèle'})
                 if self.path == '/api/chat' and body.get('format') and fake.json_reply is not None:
                     self.send_response(200)
                     self.end_headers()

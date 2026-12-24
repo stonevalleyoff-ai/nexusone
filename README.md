@@ -1,4 +1,4 @@
-# NEXUS 0.36 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.37 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -1485,7 +1485,7 @@ demandes aux modèles sont les miennes, et il y en a peu : ce sont des constats,
 - **Ce que la relecture n'a pas vu** : une « lettre de réclamation » où le petit modèle présente ses excuses à la place
   du transporteur. Aucun défaut mesurable, donc la réponse dit seulement cela, et ajoute que le fond n'est pas jugé.
 
-**Sur la clé Live 0.36** (construite depuis ce code et vérifiée le 24/12/2026). Elle démarre en machine virtuelle (UEFI,
+**Sur la clé Live 0.36** (construite depuis le code de la 0.36 et vérifiée le 24/12/2026). Elle démarre en machine virtuelle (UEFI,
 Secure Boot actif) et ouvre la fenêtre NEXUS 0.36.0. Le bac à sable y fonctionne avec le noyau de la clé et sous son
 compte ordinaire : un script d'essai n'y trouve ni réseau ni dossier personnel, un Pong y tourne 6 secondes,
 `nexus espace tester` rapporte l'erreur d'un script faux. L'IA de l'image, lancée hors machine virtuelle, écrit un
@@ -1506,6 +1506,40 @@ clé elle-même (sans accélération, le modèle est trop lent dans la machine v
 - **« Lance » donne l'écran au programme.** Sous X11, un programme qui a l'écran peut observer le clavier des autres
   fenêtres. Il n'a ni réseau ni fichiers pour en faire quoi que ce soit, mais c'est pour cela que le lancement à l'écran
   n'arrive que sur ta demande, jamais de lui-même.
+
+## Quand le petit modèle bute, un plus fort prend le relais (0.37)
+
+Dans la boucle de correction de la 0.36, un modèle qui échoue trois fois sur la même erreur s'arrêtait là. Maintenant,
+s'il existe sur la machine **un modèle plus fort**, NEXUS lui passe la main, une fois par demande. Le petit modèle reste
+aux commandes pour tout le reste : la vitesse habituelle ne change pas.
+
+**Les règles, tenues par le code.**
+
+- **Quand** : le modèle a usé ses tours (trois sur la même erreur, ou huit en tout) et un défaut corrigeable reste.
+- **Vers qui** (`Chooser.relay`, nexus/models.py) : un modèle installé qui tient en mémoire et qui est plus fort, c'est-à-
+  dire nettement mieux mesuré par `nexus modeles evaluer`, ou mesuré pareil et plus gros. Entre plusieurs qui se valent,
+  le plus rapide : tu attends.
+- **Une seule fois** : le modèle de relais reprend avec ses propres tours et son quart d'heure, puis c'est fini.
+- **C'est dit** : pendant le travail (« Espace : relais vers … ») et dans la réponse (« qwen3:1.7b butait sur la même
+  erreur : j'ai passé la main à qwen3.5:2b, plus fort mais plus lent, qui a corrigé »), ou « il reste une erreur » s'il
+  n'a pas fait mieux. Si le modèle de relais ne se charge pas, ce qui était fait est gardé et la réponse le dit.
+- **Un modèle choisi dans la liste est relayé aussi** : il a eu tous ses essais. Seul un modèle imposé par `NEXUS_MODEL`
+  (le cas de la clé Live, qui n'en embarque qu'un) ne l'est jamais.
+
+**Mesuré.** Sur cette machine (4 cœurs, 16 Go), `nexus modeles evaluer` donne `qwen3.5:2b` à 100 % de bons choix d'outil
+et 14 s par réponse type, `qwen3:1.7b` à 75 % et 12 s (8 questions par modèle : c'est grossier). En choix automatique,
+NEXUS prend donc déjà le plus fort pour tout, et **le relais ne joue pas** : il sert quand le petit est aux commandes,
+parce que le gros est trop lent pour dialoguer ici, ou parce que tu as choisi le petit pour sa vitesse.
+
+- **Le morpion de la 0.36, que `qwen3:1.7b` ne corrigeait pas** (`def __main__:`). « Teste morpion.py », le petit choisi
+  dans la liste : il propose trois fois de remplacer la ligne fautive par elle-même (29 s), NEXUS passe la main à
+  `qwen3.5:2b`, qui réécrit la fin du fichier en un tour ; le programme démarre. 77 s en tout. Un seul essai.
+- **Sans besoin, pas de relais** : un script de nombres premiers écrit et lancé par `qwen3:1.7b` seul, 14 s.
+
+**Limites.** Le relais ne couvre que la correction des programmes de l'espace, pas la relecture des textes et des PDF ni
+les autres réponses. Le classement des modèles vient d'une mesure du choix des outils, pas de leur talent pour corriger
+du code. Passer d'un modèle à l'autre demande de le charger en mémoire : quelques secondes ici, bien plus pour un modèle
+de plusieurs gigaoctets. Rien n'a été essayé avec le moteur colibrì ni avec un modèle de plus de 2,5 Go.
 
 ## 6. Garder ses données : la persistance (avancé)
 
@@ -1552,7 +1586,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 565 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 570 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1640,6 +1674,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.34 : gabarits PDF, vrai Typst 0.14.2, vrais modèles : 8 demandes par l'assistant complet, 3 mises en page depuis un fichier texte ; pages relues à l'image et par `pdftotext` | 8 / 8 avec chaque modèle ; texte du petit modèle maladroit ; `nexus atelier installer` lancé pour de vrai (PdfCraft et Typst téléchargés, empreintes vérifiées, PDF créé avec) ; fenêtre lancée sous X virtuel (un PDF depuis un fichier, une affiche écrite par le modèle, « Annuler ») |
 | 0.35 : espace de travail, vrais modèles : 8 demandes enchaînées par l'assistant complet ; fenêtre lancée sous X virtuel (3 demandes, panneau Espace, version précédente, Mousepad, « Annuler ») ; programmes écrits lancés à la main | 8 / 8 avec `qwen3:1.7b`, 7 / 8 avec `qwen3.5:2b` (1 / 8 au premier essai, par appels d'outils) ; scripts simples justes, les deux Pong plantent au démarrage |
 | 0.36 : bac à sable et boucles de correction : 8 essais avec le vrai bubblewrap ; vrais modèles : les deux Pong qui plantaient, écriture avec essai (script, Pong, JSON, morpion), relecture de 7 demandes (5 PDF, 2 textes) ; fenêtre lancée deux fois sous X virtuel (Lancer, Tester, Lancer) | Pong corrigés : 4 corrections et 63 s avec `qwen3:1.7b`, 1 correction et 196 s avec `qwen3.5:2b` ; morpion : échec avec `qwen3:1.7b`, 1 correction avec `qwen3.5:2b` ; relecture : défauts mesurables corrigés ou signalés, le fond n'est pas jugé |
+| 0.37 : relais vers un modèle plus fort : mesure réelle des deux modèles (`nexus modeles evaluer`), le morpion que le petit ne corrigeait pas (relais, corrigé en 1 tour, 77 s), une demande sans relais | OK. Un seul essai de relais ; pas de modèle de plus de 2,5 Go, pas de colibrì, pas dans la fenêtre |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

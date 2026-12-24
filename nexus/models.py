@@ -194,5 +194,26 @@ class Chooser:
             return Choice(choice.name, choice.reason + ' (réponse approfondie demandée)')
         return self.pick('dialogue')
 
+    def relay(self, current: str) -> Choice | None:
+        """Le modèle à qui passer la main quand `current` bute sur un travail (nexus/assistant.py, l'espace).
+
+        Un modèle installé qui tient en mémoire et qui est plus fort : nettement mieux mesuré, ou mesuré pareil
+        (la mesure ne porte que sur le choix des outils) et plus gros. Entre plusieurs qui se valent, le plus
+        rapide : la personne attend. None s'il n'y en a pas, ou si le modèle est imposé."""
+        if self.forced:
+            return None
+        candidates = self.candidates()
+        mine = next((c for c in candidates if c.name == current), None)
+        if mine is None:
+            return None
+        stronger = [c for c in candidates if c.fits and c.name != current
+                    and (c.quality > mine.quality + NOISE or (c.quality >= mine.quality - NOISE and c.size > mine.size))]
+        if not stronger:
+            return None
+        top = max(c.quality for c in stronger)
+        close = [c for c in stronger if c.quality >= top - NOISE]
+        best = min(close, key=lambda c: (c.seconds if c.seconds is not None else math.inf, c.size))
+        return Choice(best.name, f'relais : {current} butait sur la même erreur')
+
     def roles(self) -> dict[str, Choice]:
         return {'dialogue': self.pick('dialogue'), 'fond': self.pick('fond')}

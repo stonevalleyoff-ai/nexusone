@@ -15,6 +15,7 @@ from nexus.config import Settings
 from nexus.espace import (ACTIONS, HISTORY, Workspace, WorkspaceError, act, brief, direct, honest, loop_in_stream, mend_python, parse, schema, summary,
                           trim_loop)
 from nexus.memory import Store
+from nexus.models import AUTO, Chooser, Measures
 from nexus.ollama import OllamaClient
 from nexus.tools import Env, Toolbox
 from tests.fake_ollama import FakeOllama
@@ -381,9 +382,9 @@ class InConversation(unittest.TestCase):
         self.fake.__exit__(None, None, None)
         self.tmp.cleanup()
 
-    def ask(self, question):
+    def ask(self, question, model='llama3.2:1b'):
         turn = Turn()
-        items = list(self.assistant.reply(self.conv, 'llama3.2:1b', question, 'ctx', turn=turn))
+        items = list(self.assistant.reply(self.conv, model, question, 'ctx', turn=turn))
         self.events = [item for item in items if isinstance(item, ToolUse)]
         return ''.join(item for item in items if not isinstance(item, ToolUse)), turn
 
@@ -495,6 +496,77 @@ class InConversation(unittest.TestCase):
         self.assertEqual(self.space.read('pong.py'), 'a = 4\n')
         self.assertIn("pong.py plante : AttributeError: 'Rect' object has no attribute 'center_y'. Did you mean: 'centery'? "
                       '(encore, après 3 corrections). Dis « Teste pong.py »', answer)
+
+    def duo(self):
+        """Deux modèles mesurés : le petit dialogue, le gros est trop lent pour ça mais plus fort."""
+        measures = Measures(Path(self.tmp.name) / 'modeles.json', 'ici')
+        measures.save('llama3.2:1b', {'outils': 0.9, 'essais': 8, 'secondes': 9.0, 'jetons_s': 12.0})
+        measures.save('qwen3:4b', {'outils': 0.95, 'essais': 8, 'secondes': 120.0, 'jetons_s': 3.0})
+        self.assistant.chooser = Chooser(self.assistant.client, measures, ram_mib=32 * 1024)
+
+    def test_when_the_small_model_is_stuck_a_stronger_one_takes_over(self):
+        self.duo()
+        self.sandbox(self.CRASH, self.CRASH, self.CRASH, self.CRASH, ('tourne', ''))
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in (2, 3, 4)],
+                    self.write('pong.py', 'a = r.centery\n'))
+        answer, turn = self.ask('Dans ton espace, écris pong.py', AUTO)
+        models = [body['model'] for body in self.chats()]
+        self.assertEqual(models, ['llama3.2:1b'] * 5 + ['qwen3:4b'])        # écriture, « fini », trois corrections, puis le relais
+        self.assertEqual(self.space.read('pong.py'), 'a = r.centery\n')
+        self.assertIn('pong.py a démarré et tourné 1 s sans erreur (après 4 corrections).', answer)
+        self.assertIn('llama3.2:1b butait sur la même erreur : j\'ai passé la main à qwen3:4b, plus fort mais plus lent, qui a corrigé.',
+                      answer)
+        self.assertIn('Espace : relais vers qwen3:4b', [event.label for event in self.events])
+        self.assertEqual((turn.model, turn.model_reason), ('qwen3:4b', 'relais : llama3.2:1b butait sur la même erreur'))
+        self.assertNotIn('Déjà tenté', self.chats()[5]['messages'][1]['content'])   # le relais repart de l'erreur, sans les essais du petit
+        self.autonomy.undo(turn.undo)
+        self.assertEqual(self.space.files(), [])
+
+    def test_the_relay_is_tried_once_and_its_failure_is_said(self):
+        self.duo()
+        self.sandbox(self.CRASH)
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in range(2, 12)])
+        answer, _turn = self.ask('Dans ton espace, écris pong.py', AUTO)
+        self.assertEqual([body['model'] for body in self.chats()], ['llama3.2:1b'] * 5 + ['qwen3:4b'] * 3)
+        self.assertEqual(len(self.ran), 7)                                  # un essai, trois corrections du petit, trois du gros
+        self.assertIn('(encore, après 6 corrections)', answer)
+        self.assertIn('j\'ai passé la main à qwen3:4b, plus fort mais plus lent : il reste une erreur.', answer)
+
+    def test_a_chosen_small_model_is_relayed_too_but_never_a_forced_one_nor_the_strongest(self):
+        self.duo()
+        self.sandbox(self.CRASH, self.CRASH, self.CRASH, self.CRASH, ('ok', 'fin'))
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in range(2, 12)])
+        answer, _turn = self.ask('Dans ton espace, écris pong.py')            # le petit, choisi dans la liste, a eu ses trois tours
+        self.assertEqual([body['model'] for body in self.chats()], ['llama3.2:1b'] * 5 + ['qwen3:4b'])
+        self.assertIn('j\'ai passé la main à qwen3:4b, plus fort mais plus lent, qui a corrigé.', answer)
+        self.fake.requests.clear()
+        self.space.clear()
+        self.assistant.chooser.forced = 'llama3.2:1b'                         # imposé (NEXUS_MODEL) : jamais relayé
+        self.sandbox(self.CRASH)
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in range(2, 12)])
+        answer, _turn = self.ask('Dans ton espace, écris pong.py', AUTO)
+        self.assertEqual({body['model'] for body in self.chats()}, {'llama3.2:1b'})
+        self.assertNotIn('passé la main', answer)
+        self.assistant.chooser.forced = None
+        self.fake.requests.clear()
+        self.space.clear()
+        self.sandbox(self.CRASH)
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in range(2, 12)])
+        answer, _turn = self.ask('Dans ton espace, prends tout ton temps et écris pong.py', AUTO)   # le plus fort travaille déjà
+        self.assertEqual({body['model'] for body in self.chats()}, {'qwen3:4b'})
+        self.assertNotIn('passé la main', answer)
+        self.assertEqual(len(self.ran), 4)
+
+    def test_a_relay_model_that_does_not_answer_keeps_what_was_done(self):
+        self.duo()
+        self.sandbox(self.CRASH)
+        self.script(self.write('pong.py', 'a = 1\n'), self.FINI, *[self.write('pong.py', f'a = {n}\n') for n in (2, 3, 4)])
+        self.fake.fail_model = 'qwen3:4b'
+        answer, turn = self.ask('Dans ton espace, écris pong.py', AUTO)
+        self.assertEqual(self.space.read('pong.py'), 'a = 4\n')
+        self.assertIn('pong.py plante', answer)
+        self.assertIn('j\'ai passé la main à qwen3:4b, plus fort mais plus lent, qui s\'est arrêté (qwen3:4b : ', answer)
+        self.assertIsNotNone(turn.undo)
 
     def test_a_syntax_error_is_fixed_without_any_sandbox(self):
         self.script(self.write('calc.py', 'def f(:\n    return 1\n'), self.FINI, self.write('calc.py', 'def f():\n    return 1\n'))
