@@ -43,7 +43,7 @@ READ_LIMIT = 12_000                # caractères rendus au modèle par lecture
 HISTORY = '.historique'
 SUFFIXES = ('.txt', '.md', '.py', '.js', '.mjs', '.ts', '.html', '.htm', '.css', '.json', '.csv', '.tsv', '.xml', '.svg',
             '.yaml', '.yml', '.toml', '.ini', '.cfg', '.sh', '.sql', '.c', '.h', '.cpp', '.java', '.go', '.rs', '.lua',
-            '.typ', '.tex', '.log', '.bat', '.ps1')
+            '.typ', '.tex', '.log', '.bat', '.ps1', '.scad')
 _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f\x7f]')
 
 
@@ -312,6 +312,21 @@ class Workspace:
             self._log(entry)
         verb = 'Créé' if before is None else 'Remplacé'
         return f'{verb} : « {clean} » ({lines_of(content)} lignes).'
+
+    def produce(self, name: str, data: bytes, lot: str = '') -> str:
+        """Range un fichier fabriqué par le code (une pièce à imprimer, son aperçu), avec le même historique que les autres."""
+        clean, path = self._resolve(name, must_be_text=False)
+        if len(data) > MAX_KEPT:
+            raise WorkspaceError(f'« {clean} » serait trop gros ({len(data)} octets)')
+        with self._lock:
+            before = self._bytes(path)
+            if before != data:
+                self._room(clean, len(data))
+                entry = {'lot': lot, 'op': 'ecrire' if before is None else 'remplacer', 'nom': clean, 'avant': self._keep(before),
+                         'apres': self._keep(data)}
+                self._put(path, data)
+                self._log(entry)
+        return clean
 
     def edit(self, name: str, old: Any, new: Any, lot: str = '', *, every: bool = False) -> str:
         """Remplace un passage par un autre. Le passage doit se trouver une seule fois dans le fichier, sauf avec
@@ -595,9 +610,11 @@ def fix_prompt(name: str, allowed: list[str]) -> str:
 def fix_request(name: str, text: str, verdict: Any, tried: list[str]) -> str:
     """Ce que le code dit au modèle après un essai raté : le défaut constaté, et le fichier."""
     how = 'Lancé, il s\'arrête sur cette erreur' if verdict.checked == 'lancé' else 'Le code y trouve ce défaut'
+    from .pieces import HELP
+    rules = HELP if name.lower().endswith('.scad') else ''
     return (f'Le fichier « {name} » ne marche pas. {how} :\n{verdict.detail or verdict.defect}\n'
             + (('Déjà tenté, sans succès :\n' + '\n'.join(f'- {item}' for item in tried[-3:]) + '\n') if tried else '')
-            + f'\nContenu actuel de « {name} » :\n{text}\n\nCorrige « {name} ».')
+            + f'\nContenu actuel de « {name} » :\n{text}{rules}\n\nCorrige « {name} ».')
 
 
 def schema(actions: list[str] | tuple[str, ...], names: list[str] | None = None) -> dict[str, Any]:
@@ -756,6 +773,10 @@ _CHANGE = (r"(?:corrige[rsz]?|modifie[rsz]?|change[rsz]?|ameliore[rsz]?|ajoute[r
            r"repare[rsz]?|simplifie[rsz]?|commente[rsz]?|tradui[rst]{0,2}|mets?\s+a\s+jour|reessaie[rsz]?|recommence[rsz]?)")
 _CODE_HINT = (r"\b(?:python|javascript|js|html|css|web|navigateur|pygame|code|script|informatique|ordinateur|pc|console|"
               r"terminal|pong|snake|serpent|morpion|pendu|tetris|casse briques|demineur|memory|puissance 4|2048)\b")
+_PIECE = re.compile(r"\b(?:pieces?|objets?|modeles?|fichiers?|supports?|boitiers?|equerres?|cales?|plaques?|crochets?)\b[^.!?]{0,80}"
+                    r"\b(?:3d|openscad|stl|a imprimer en 3d)\b|\b(?:en 3d|openscad|imprimante 3d)\b")
+# « Un jeu en 3D » est un programme, « un film en 3D » n'est rien que NEXUS sache faire : pas des pièces à imprimer.
+_NOT_PIECE = re.compile(r"\b(?:jeux?|films?|videos?|programmes?|scripts?|applis?|applications?|pages?|sites?|animations?|graphiques?|textes?|histoires?)\b")
 EXAMPLES = ('« Dans ton espace, écris-moi un jeu de Pong en Python »', '« Corrige pong.py : la balle traverse la raquette »',
             '« Montre ton espace »', '« Restaure pong.py »', '« Vide ton espace »')
 
@@ -839,6 +860,8 @@ def parse(question: str, names: list[str] | None = None, *, implicit: bool = Tru
         for name in _FILE_NAME.findall(original):
             if not name.lower().endswith(('.txt', '.md', '.pdf', '.csv')):
                 return {'genre': 'absent', 'nom': name, 'demande': request}
+    if implicit and _PIECE.search(folded) and not _NOT_PIECE.search(folded) and re.match(rf"^(?:{_MAKE}|dessine[rsz]?|modelise[rsz]?|concoi[st]|imprime[rsz]?)\b", folded):
+        return {'genre': 'travail', 'nom': '', 'demande': request}
     wanted = re.match(rf"^{_MAKE}\s+(?:moi\s+)?(?:(?:un|une|le|la|ce|cette|des|mon|ma)\s+)?(?:petite?\s+|nouveau\s+|nouvelle\s+|"
                       rf"vrai\s+|simple\s+|mini\s+)*(?P<what>{_PROGRAM})\b", folded)
     if implicit and wanted:
@@ -932,6 +955,7 @@ def brief(question: str, space: Workspace) -> dict[str, Any]:
     existing = [item['nom'] for item in space.files()]
     targets: list[str] = []
     fresh: list[str] = []
+    from .pieces import HELP
     for name in named_files(question):
         match = closest_name(name, [], existing, new=False)
         if match in existing:
@@ -939,6 +963,11 @@ def brief(question: str, space: Workspace) -> dict[str, Any]:
         else:
             fresh.append(name)
     _original, folded = _outside_place(question)
+    if not targets and not fresh and _PIECE.search(folded) and not _NOT_PIECE.search(folded):
+        # « Fais-moi une équerre en 3D » : le code choisit le nom, sinon un petit modèle écrit du Python.
+        noun = re.search(r"\b(?:un|une|le|la)\s+(?:petite?\s+|simple\s+)?(?!piece|objet|modele|fichier)([a-z]{3,20})\b", folded)
+        stem = noun.group(1) if noun else 'piece'
+        fresh.append(next(name for n in range(1, 500) if (name := f'{stem}{n if n > 1 else ""}.scad') not in existing))
     creation = not targets and bool(fresh or re.match(rf"^{_MAKE}\b", folded))
     context = ''
     if targets:
@@ -948,6 +977,8 @@ def brief(question: str, space: Workspace) -> dict[str, Any]:
                 context = f'\n\nContenu actuel de « {targets[0]} » :\n{text}'
         except WorkspaceError:
             pass
+    if any(name.lower().endswith('.scad') for name in targets[:1] + fresh[:1]):
+        context += HELP
     if targets:
         first, names = ['modifier', 'ajouter', 'ecrire', 'supprimer', 'renommer'] + ([] if context else ['lire']), targets + fresh
     elif creation:

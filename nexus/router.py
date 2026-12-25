@@ -178,6 +178,21 @@ def needs_no_tool(question: str) -> bool:
     return general_knowledge(question) or (len(OWN_FIGURES.findall(text)) >= 2 and bool(CALCULATION.search(text)))
 
 
+_FIGURE = re.compile(r'(?<![\w./:])\d+(?:[ .]\d{3})*(?:[.,]\d+)?(?![\w/:]*[/:]\d)')
+_ASKS_FIGURE = re.compile(r"\b(?:combien|calcule\w*|pourcentage|ca fait|total|moyenne|quel(?:le)? est (?:sa|son|la|le|ma|mon|leur) "
+                          r"(?:surface|aire|volume|vitesse|perimetre|distance|difference|somme|prix|cout|montant|consommation|puissance|part|reste))\b")
+
+
+def word_problem(question: str) -> bool:
+    """Un petit problème sur les chiffres de la personne (« 7 carreaux à 13,45 € et une colle à 22,90 €, total ? ») :
+    le modèle pose les opérations, la calculatrice les fait."""
+    text = normalize(question)
+    if find_by_name(question) is not None or not _ASKS_FIGURE.search(text) or MAIL_INTENT.search(text) or AGENDA_INTENT.search(text):
+        return False
+    figures = [f for f in _FIGURE.findall(text) if not re.fullmatch(r'(?:19|20)\d\d', f)]      # ni les années
+    return len(figures) >= 2
+
+
 def plan(question: str) -> list[tuple[str, dict]]:
     """Outils à consulter d'office, dans l'ordre, sans doublon (au plus MAX_PLANNED)."""
     text = normalize(question)

@@ -52,6 +52,10 @@ class Env:
     mailbox: Any = None  # nexus.mail.Mailbox : courriels importants déjà relevés (résumés)
     technique: Any = None  # nexus.technique.Technique : notices et schémas de travail, à part des papiers
     maison: Any = None   # nexus.maison.Maison : Home Assistant (lecture ; les commandes passent par l'activité)
+    encyclopedie: Any = None  # nexus.encyclopedie.Encyclopedie : Wikipédia hors ligne
+    web: Any = None  # nexus.recherche.Web : recherche sur Internet, sur demande seulement ; jamais un outil du modèle
+    disques: Any = None  # nexus.disques.Disks : ce que les disques disent de leur santé
+    calculator: Any = None  # nexus.calcul.Calculator : opérations et unités exactes (Qalculate!)
     autonomy: Any = None # nexus.autonomy.Autonomy : où une commande d'appareil devient un geste, proposé ou fait
 
     def command(self, argv: list[str]) -> tuple[int, str]:
@@ -529,6 +533,33 @@ def maison(env: Env) -> str:
         return f'Maison illisible : {exc}'
 
 
+# Consultations que le code lance lui-même, jamais proposées au modèle.
+CODE_LABELS = {'encyclopedie': 'Encyclopédie hors ligne', 'convertir': 'Conversion en cours', 'doublons': 'Comparaison des fichiers',
+               'disques': 'Santé des disques', 'internet': 'Recherche sur Internet'}
+
+
+def calculer(env: Env, operation: str) -> str:
+    """Le modèle pose l'opération, le code la relit (nexus/calcul.py) et la fait faire."""
+    from .calcul import CalculError, parse, spoken
+    if env.calculator is None or not env.calculator.available():
+        return 'Calculatrice absente : sudo apt install qalc'
+    steps, results = [part for part in operation.replace('\n', ';').split(';') if part.strip()][:4], []
+    for step in steps:
+        # « surface = 4,35 * 3,8 », « 412 / 4 = 103 » : l'opération est d'un côté du signe égal ; le résultat du modèle
+        # n'est pas repris, il est refait.
+        calcul = next((found for found in map(parse, step.split('=')) if found is not None), None)
+        if calcul is None:
+            raise ToolError('opération illisible : donner seulement des nombres, + - * / et des parenthèses, par exemple '
+                            '« (650 + 80) * 12 », « 17 % de 2345 » ou « 12 pouces en cm »')
+        try:
+            results.append(env.calculator.answer(calcul))
+        except CalculError as exc:
+            raise ToolError(f'« {spoken(calcul)} » : {exc}') from exc
+    if not results:
+        raise ToolError('opération vide')
+    return '\n'.join(results)
+
+
 # --------------------------------------------------------------------------- registre
 @dataclass(frozen=True)
 class Tool:
@@ -611,6 +642,12 @@ TOOLS = [
          "État des appareils de la maison (Home Assistant) : températures, chauffage, lumières et prises allumées, "
          "volets et fenêtres ouverts, piles faibles. Lecture seule : une commande se fait par une phrase de "
          "l'utilisateur (« éteins la lumière du salon »), jamais par cet outil.", func=maison),
+    Tool('calculer', 'Calculatrice',
+         "Fait une opération exacte. À utiliser pour tout calcul, au lieu de compter de tête.",
+         {'operation': {'type': 'string', 'maxLength': 200,
+                        'description': "toute l'opération en une seule ligne, avec des nombres, + - * / et des parenthèses"}},
+         ('operation',), func=calculer,
+         available=lambda env: env.calculator is not None and env.calculator.available()),
 ]
 
 
@@ -619,10 +656,15 @@ class Toolbox:
         self.env = env or Env()
         self.tools = {t.name: t for t in (tools or TOOLS)}
 
-    def schemas(self) -> list[dict[str, Any]]:
-        return [t.schema() for t in self.tools.values() if t.available is None or t.available(self.env)]
+    def schemas(self, only: str = '') -> list[dict[str, Any]]:
+        """Les outils proposés au modèle ; `only` : celui-là seul. La calculatrice n'est proposée que sur une question de
+        calcul : dans la liste générale, un petit modèle l'appellerait pour rien."""
+        return [t.schema() for t in self.tools.values()
+                if (t.name == only if only else t.name != 'calculer') and (t.available is None or t.available(self.env))]
 
     def label(self, name: str) -> str:
+        if name in CODE_LABELS:
+            return CODE_LABELS[name]
         tool = self.tools.get(name)
         return tool.label if tool else name
 

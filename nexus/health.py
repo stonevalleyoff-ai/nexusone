@@ -46,10 +46,11 @@ class Health:
     def __init__(self, *, engine: Callable[[], str] | None = None, planner: Any = None, mailbox: Any = None,
                  backup: Any = None, folders: list[Path] | None = None, certificate: Path | None = None,
                  service: Any = None, disk_usage: Callable[[str], Any] = shutil.disk_usage, updater: Any = None,
-                 system_root: Path | None = None, maison: Any = None):
+                 system_root: Path | None = None, maison: Any = None, disques: Any = None):
         self.engine, self.planner, self.mailbox, self.backup = engine, planner, mailbox, backup
         self.updater, self.system_root = updater, system_root
         self.maison = maison          # nexus/maison.py : Home Assistant, s'il est branché
+        self.disques = disques        # nexus/disques.py : ce que les disques disent d'eux-mêmes
         self.folders = [Path(p) for p in (folders or [])]
         self.certificate, self.service, self._disk_usage = certificate, service, disk_usage
 
@@ -58,7 +59,7 @@ class Health:
         now = now or datetime.now()
         found: list[Finding] = []
         for probe in (self._engine, self._tasks, self._mail, self._backup, self._disks, self._certificate, self._service,
-                      self._updates, self._system, self._maison):
+                      self._updates, self._system, self._maison, self._smart):
             try:
                 found += probe(now)
             except Exception as exc:        # la surveillance ne doit jamais tomber avec ce qu'elle surveille
@@ -187,6 +188,21 @@ class Health:
                 found.append(Finding(f'disque:{device}', 'critical' if free < DISK_CRITICAL else 'warning',
                                      f'Disque presque plein : {free:.0f} % libre ({folder})',
                                      'Faire de la place : quand le disque est plein, NEXUS ne peut plus rien enregistrer.'))
+        return found
+
+    def _smart(self, now: datetime) -> list[Finding]:
+        """Un disque qui annonce sa fin. Un disque muet n'est pas un constat : on ne sait rien de lui."""
+        if self.disques is None or not self.disques.available():
+            return []
+        found = []
+        for disk in self.disques.read() or []:
+            why = ' ; '.join(disk.reasons)[:200]
+            if disk.state == 'mauvais':
+                found.append(Finding(f'smart:{disk.name}', 'critical', f'Un disque est en danger : {disk.name}',
+                                     f'{why}. Copie tes fichiers ailleurs dès maintenant, puis remplace-le.'))
+            elif disk.state == 'surveiller':
+                found.append(Finding(f'smart:{disk.name}', 'warning', f'Un disque est à surveiller : {disk.name}',
+                                     f'{why}. Vérifie que ta sauvegarde est récente.'))
         return found
 
     def _certificate(self, now: datetime) -> list[Finding]:

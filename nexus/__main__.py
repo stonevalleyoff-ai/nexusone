@@ -33,9 +33,11 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 import json
+import os
 import sys
 import threading
 import time
@@ -179,7 +181,7 @@ def cmd_chat(args, settings: Settings) -> int:
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
         toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison(),
-                              technique=settings.open_technique(client)))
+                              technique=settings.open_technique(client), **settings.open_extras()))
         toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
@@ -217,7 +219,7 @@ def cmd_ask(args, settings: Settings) -> int:
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
         toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison(),
-                              technique=settings.open_technique(client)))
+                              technique=settings.open_technique(client), **settings.open_extras()))
         toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
@@ -269,7 +271,7 @@ def _runner(settings: Settings):
     agenda = settings.open_agenda()
     mailbox = settings.open_mailbox(client, chooser)
     toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=mailbox, maison=settings.open_maison(),
-                          technique=settings.open_technique(client)))
+                          technique=settings.open_technique(client), **settings.open_extras()))
     planner = settings.open_planner()
     autonomy = settings.open_autonomy(library, agenda, planner)
     toolbox.env.autonomy = autonomy
@@ -667,7 +669,7 @@ def _talk(settings: Settings) -> int:
         library = settings.open_library(client, lambda: chooser.pick('fond').name)
         agenda = settings.open_agenda()
         toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison(),
-                              technique=settings.open_technique(client)))
+                              technique=settings.open_technique(client), **settings.open_extras()))
         toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
         assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
                               souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
@@ -1271,6 +1273,94 @@ def cmd_docs(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_encyclopedie(args, settings: Settings) -> int:
+    """L'encyclopédie hors ligne : Wikipédia sur ce PC (nexus/encyclopedie.py)."""
+    from .encyclopedie import BOOKS, EncyclopedieError, size
+    encyclopedie = settings.open_encyclopedie()
+    value = ' '.join(args.valeur or [])
+    try:
+        if args.action == 'installer':
+            encyclopedie.install(value or 'essentiel', print)
+            print('Prête. Pose une question de culture générale à NEXUS, ou : nexus encyclopedie chercher "hauteur du mont Blanc"')
+        elif args.action == 'retirer':
+            print(f'Supprimé : {encyclopedie.remove(value)}')
+        elif args.action == 'chercher':
+            if not value:
+                raise ValueError('préciser une question : nexus encyclopedie chercher "hauteur du mont Blanc"')
+            print(encyclopedie.lookup(value).excerpts() or 'Aucune page ne correspond.')
+        else:
+            for book in encyclopedie.books():
+                print(f"  {book['fichier']} : " + (book.get('erreur') or f"{book['titre']}, {book['articles']} pages, {size(book['octets'])}"))
+            print('\n'.join(['Livres à installer (nexus encyclopedie installer NOM) :']
+                            + [f"  {name:18} {size(book['octets']):>8}   {book['titre']}" for name, book in BOOKS.items()]))
+    except EncyclopedieError as exc:
+        raise ValueError(str(exc)) from None
+    return 0
+
+
+def cmd_internet(args, settings: Settings) -> int:
+    """La recherche sur Internet à la demande (nexus/recherche.py) : SearXNG, sur ce PC."""
+    from .recherche import RechercheError, install, remove
+    from .service import _exec
+    web = settings.open_web()
+    if web is None:
+        raise ValueError('pas de dossier de réglages')
+    units = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'containers' / 'systemd'
+    value = ' '.join(args.valeur or [])
+
+    def run(argv: list[str]) -> tuple[int, str]:
+        if argv[0] == 'systemctl' and 'restart' in argv:         # le premier démarrage télécharge le conteneur (400 Mo)
+            done = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=960, check=False)
+            return done.returncode, done.stdout + done.stderr
+        return _exec(argv)
+    try:
+        if args.action == 'installer':
+            print('Installation du moteur de recherche (400 Mo à télécharger la première fois)…')
+            install(web, units, run)
+            for _attempt in range(30):
+                try:
+                    web.search('météo')
+                    break
+                except RechercheError:
+                    time.sleep(2)
+            print('Installé. Dis à NEXUS : « Cherche sur internet… ». Il n\'y va jamais de lui-même.')
+        elif args.action == 'retirer':
+            remove(web, units, run)
+            print('Recherche sur Internet retirée.')
+        elif args.action == 'chercher':
+            if not value:
+                raise ValueError('préciser la recherche : nexus internet chercher "prix du timbre"')
+            for found in web.search(value):
+                print(f"- {found['titre']}\n  {found['adresse']}\n  {found['resume'][:200]}")
+        elif not web.available():
+            print('Recherche sur Internet : pas installée (nexus internet installer). NEXUS n\'utilise pas Internet pour répondre.')
+        else:
+            try:
+                print(f"Recherche sur Internet : en marche ({len(web.search('météo'))} résultats à l'essai), seulement quand tu le demandes.")
+            except RechercheError as exc:
+                print(f'Recherche sur Internet : installée, mais {exc}. Voir : systemctl --user status nexus-recherche')
+    except RechercheError as exc:
+        raise ValueError(str(exc)) from None
+    return 0
+
+
+def cmd_disques(args, settings: Settings) -> int:
+    """Ce que les disques disent de leur santé (nexus/disques.py)."""
+    from .disques import report
+    print(report(settings.open_disks()))
+    return 0
+
+
+def cmd_calcul(args, settings: Settings) -> int:
+    """Un calcul exact, sans modèle (nexus/calcul.py)."""
+    from .calcul import reply
+    calculator = settings.open_calculator()
+    if not calculator.available():
+        raise ValueError('il manque Qalculate! : sudo apt install qalc')
+    print(reply(calculator, ' '.join(args.operation)) or 'Je ne lis pas de calcul là-dedans. Exemples : "17 % de 2480", "72 °F en °C", "3 m³ en litres"')
+    return 0
+
+
 def cmd_atelier(args, settings: Settings) -> int:
     """L'atelier : les logiciels libres que NEXUS sait utiliser (PDF, fichiers texte, nettoyage)."""
     from .atelier import AtelierError, CLEANERS, octets, parse, request, sentence
@@ -1570,6 +1660,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--entiere', action='store_true', help='repere : la planche entière plutôt que les abords du repère')
     p.add_argument('--sans-modele', action='store_true', help='essai : ne mesurer que la recherche des extraits')
     p.add_argument('--json', help='essai : écrire le détail dans ce fichier')
+    p = sub.add_parser('encyclopedie', help='Wikipédia hors ligne (liste, installer [essentiel|wikipedia|wikipedia-complet], chercher QUESTION, retirer FICHIER)')
+    p.add_argument('action', nargs='?', default='liste', choices=['liste', 'installer', 'chercher', 'retirer'])
+    p.add_argument('valeur', nargs='*', help='livre à installer, question ou fichier')
+    p = sub.add_parser('internet', help='recherche sur Internet, seulement à ta demande (etat, installer, chercher TEXTE, retirer)')
+    p.add_argument('action', nargs='?', default='etat', choices=['etat', 'installer', 'chercher', 'retirer'])
+    p.add_argument('valeur', nargs='*', help='ce qu\'il faut chercher')
+    sub.add_parser('disques', help='la santé des disques (SMART)')
+    p = sub.add_parser('calcul', help='un calcul exact, sans modèle : nexus calcul "17 % de 2480"')
+    p.add_argument('operation', nargs='+')
     p = sub.add_parser('atelier', help='logiciels libres que NEXUS utilise : PDF, mise en page, fichiers texte, nettoyage '
                                        '(liste, installer, gabarits, coordonnees, nettoyage, ou une phrase)')
     p.add_argument('action', nargs='?', default='liste',
@@ -1678,6 +1777,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('--interval doit valoir au moins 0.5')
     handlers = {'status': cmd_status, 'chat': cmd_chat, 'ask': cmd_ask, 'watch': cmd_watch,
                 'history': cmd_history, 'forget': cmd_forget, 'outils': cmd_outils, 'docs': cmd_docs, 'notices': cmd_notices, 'atelier': cmd_atelier, 'espace': cmd_espace, 'souvenirs': cmd_souvenirs, 'savoir-faire': cmd_skills, 'taches': cmd_taches, 'notifications': cmd_notifications,
+                'encyclopedie': cmd_encyclopedie, 'internet': cmd_internet, 'disques': cmd_disques, 'calcul': cmd_calcul,
                 'planificateur': cmd_planificateur, 'moteur': cmd_moteur, 'serveur': cmd_serveur, 'modeles': cmd_modeles, 'agenda': cmd_agenda, 'maison': cmd_maison, 'activite': cmd_activite, 'journal': cmd_journal, 'courrier': cmd_courrier, 'voix': cmd_voix, 'vpn': cmd_vpn, 'alertes': cmd_alertes, 'service': cmd_service, 'sauvegarde': cmd_sauvegarde, 'sante': cmd_sante, 'mise-a-jour': cmd_mise_a_jour, 'diagnostic': cmd_diagnostic, 'outil': cmd_outil, 'desktop': cmd_desktop, None: cmd_desktop}
     settings = Settings.load()
     if args.command not in (None, 'desktop'):

@@ -139,6 +139,23 @@ usbutils
 poppler-utils
 tesseract-ocr
 tesseract-ocr-fra
+# Les logiciels libres que NEXUS utilise (nexus/convertir.py : FREE_SOFTWARE) : calculs, vidéos, sons, photos,
+# documents, scans, photos ressemblantes, pièces 3D, santé des disques ; et la lecture de l'encyclopédie hors ligne.
+qalc
+ffmpeg
+imagemagick
+libheif-plugin-libde265
+libimage-exiftool-perl
+libreoffice-writer-nogui
+libreoffice-calc-nogui
+libreoffice-impress-nogui
+ghostscript
+ocrmypdf
+python3-img2pdf
+czkawka-cli
+openscad
+udisks2
+python3-libzim
 EOF
 
 # --- application NEXUS --------------------------------------------------------
@@ -413,6 +430,20 @@ chown -R root:root "$VOICE"
 chmod -R u+rwX,go+rX,go-w "$VOICE"
 [[ -x $VOICE/whisper.cpp/build/bin/whisper-cli && -d $VOICE/piper/piper_tts ]] || die 'voix incomplète'
 echo "Voix ($(du -sh "$VOICE" | cut -f1))"
+
+# --- l'encyclopédie hors ligne : le livre « essentiel » (150 Mo), vérifié par NEXUS lui-même ------
+say 'Encyclopédie'
+PYTHONPATH="$ROOT" python3 - "$CACHE/encyclopedies" <<'PY'
+import pathlib, sys
+from nexus.encyclopedie import Encyclopedie
+Encyclopedie(pathlib.Path(sys.argv[1]), shared=pathlib.Path('/nonexistent')).install('essentiel')
+PY
+rm -rf -- "$INC/opt/nexus/encyclopedies"
+mkdir -p "$INC/opt/nexus/encyclopedies"
+BOOK=$(cd "$CACHE/encyclopedies" && ls wikipedia_fr_top_mini_*.zim | tail -1)
+[[ -n $BOOK ]] || die 'encyclopédie absente'
+install -m 644 "$CACHE/encyclopedies/$BOOK" "$INC/opt/nexus/encyclopedies/$BOOK"
+echo "Encyclopédie : $BOOK ($(du -sh "$INC/opt/nexus/encyclopedies" | cut -f1))"
 
 # --- modèle -------------------------------------------------------------------
 MODEL_BYTES=0

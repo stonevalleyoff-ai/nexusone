@@ -4,11 +4,27 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 
 from .assistant import DEFAULT_NUM_CTX
 from .ollama import DEFAULT_URL, MODEL_RE, is_cloud
 
 SYSTEM_DIR = Path('/etc/nexus')
+
+
+def user_places(documents: Path | None) -> tuple[Path, ...]:
+    """Images, Vidéos, Musique, Téléchargements et Bureau de la personne, tels que son bureau les nomme (xdg-user-dirs) :
+    là où l'atelier a le droit de convertir un fichier ou de chercher des doublons, en plus de ses documents."""
+    home = Path.home()
+    if documents is None or home.resolve() not in Path(documents).resolve().parents:
+        return ()                          # des documents rangés ailleurs (essai, autre disque) : rien d'autre n'est ouvert
+    try:
+        text = (_home('XDG_CONFIG_HOME', '.config') / 'user-dirs.dirs').read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError):
+        text = ''
+    named = dict(re.findall(r'^XDG_(\w+)_DIR="\$HOME/([^"\n]+)"', text, re.M))
+    usual = {'PICTURES': 'Images', 'VIDEOS': 'Vidéos', 'MUSIC': 'Musique', 'DOWNLOAD': 'Téléchargements', 'DESKTOP': 'Bureau'}
+    return tuple(p for key, name in usual.items() if (p := home / named.get(key, name)).is_dir() and p.resolve() != home.resolve())
 
 
 def _home(var: str, fallback: str) -> Path:
@@ -192,7 +208,7 @@ class Settings:
         from .atelier import Atelier
         if self.library_root is None or self.autonomy_db is None or not self.library_root.is_dir():
             return None
-        return Atelier(self.library_root, self.autonomy_db.parent)
+        return Atelier(self.library_root, self.autonomy_db.parent, places=user_places(self.library_root))
 
     def open_maison(self):
         """Home Assistant (nexus/maison.py), branché ou non ; None si NEXUS n'a pas de dossier de réglages."""
@@ -234,9 +250,40 @@ class Settings:
         conf = self.autonomy_levels.parent if self.autonomy_levels is not None else None
         databases = self.databases()
         # Ni les moteurs ni leurs modèles (ils se retéléchargent), ni le fichier de service.
-        excluded = [data / 'voix', data / 'service'] + ([self.engine_dir] if self.engine_dir is not None else [])
+        excluded = [data / 'voix', data / 'service', self.encyclopedia_dir] + ([self.engine_dir] if self.engine_dir is not None else [])
         return Backup(data / 'sauvegarde', documents=self.library_root, data=data, config=conf,
                       databases=databases, excluded=excluded)
+
+    def open_extras(self) -> dict:
+        """Les logiciels libres que NEXUS consulte s'ils sont installés : à donner à `tools.Env`."""
+        return {'calculator': self.open_calculator(), 'encyclopedie': self.open_encyclopedie(), 'disques': self.open_disks(),
+                'web': self.open_web()}
+
+    def open_web(self):
+        """La recherche sur Internet (nexus/recherche.py), installée ou non ; None sans dossier de réglages."""
+        from .recherche import Web
+        return Web(self.autonomy_levels.parent / 'recherche') if self.autonomy_levels is not None else None
+
+    @staticmethod
+    def open_disks():
+        """La santé des disques (nexus/disques.py)."""
+        from .disques import Disks
+        return Disks()
+
+    @staticmethod
+    def open_calculator():
+        """La calculatrice (nexus/calcul.py), présente ou non."""
+        from .calcul import Calculator
+        return Calculator()
+
+    @property
+    def encyclopedia_dir(self) -> Path:
+        return self.db_path.parent / 'encyclopedies'
+
+    def open_encyclopedie(self):
+        """L'encyclopédie hors ligne (nexus/encyclopedie.py), installée ou non."""
+        from .encyclopedie import Encyclopedie
+        return Encyclopedie(self.encyclopedia_dir)
 
     @staticmethod
     def engine_probe(client, chooser):
@@ -258,7 +305,7 @@ class Settings:
         return Health(engine=engine, planner=planner, mailbox=mailbox, backup=backup, folders=folders,
                       certificate=data / 'serveur' / 'certificat.pem', service=self.open_service(),
                       updater=updater if updater is not None else self.open_updater(), system_root=Path('/'),
-                      maison=maison if maison is not None else self.open_maison())
+                      maison=maison if maison is not None else self.open_maison(), disques=self.open_disks())
 
     def open_service(self):
         """NEXUS en service du PC (nexus/service.py)."""

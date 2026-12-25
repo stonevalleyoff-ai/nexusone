@@ -1,4 +1,4 @@
-# NEXUS 0.38 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.39 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -1586,6 +1586,107 @@ les autres réponses. Le classement des modèles vient d'une mesure du choix des
 du code. Passer d'un modèle à l'autre demande de le charger en mémoire : quelques secondes ici, bien plus pour un modèle
 de plusieurs gigaoctets. Rien n'a été essayé avec le moteur colibrì ni avec un modèle de plus de 2,5 Go.
 
+## Onze outils libres de plus, sans rien apprendre à taper (0.39)
+
+NEXUS sait maintenant calculer juste, convertir tes fichiers, trouver les doublons, lire la santé des disques, ouvrir une
+encyclopédie hors ligne, chercher sur Internet quand tu le demandes, et construire une pièce à imprimer en 3D. La règle
+ne change pas : **le modèle comprend ta phrase, le code choisit le logiciel et ses arguments**. Aucune commande n'est
+écrite par l'IA, et tes originaux ne sont jamais modifiés.
+
+| Tu dis | Ce que NEXUS utilise | Modules |
+| --- | --- | --- |
+| « 17 % de 2480 », « 72 °F en °C », « 3 m³ en litres » | Qalculate! | `nexus/calcul.py` |
+| « Convertis film.avi en mp4 », « Extrais le son de film.mp4 », « Coupe film.mp4 de 1:10 à 2:30 » | FFmpeg | `nexus/convertir.py` |
+| « Convertis photo.heic en jpg », « Redimensionne les photos du dossier Vacances à 1200 pixels » | ImageMagick, img2pdf | |
+| « Où a été prise photo.jpg ? », « Enlève la localisation de photo.jpg » | ExifTool | |
+| « Convertis lettre.docx en pdf », « Convertis budget.csv en xlsx » | LibreOffice | |
+| « Allège bail.pdf », « Rends scan.pdf cherchable » | Ghostscript, OCRmyPDF | |
+| « Trouve les doublons », « Montre les photos qui se ressemblent » | code de NEXUS, Czkawka | `nexus/doublons.py` |
+| « Mes disques vont bien ? » | UDisks (SMART) | `nexus/disques.py` |
+| « Quelle est la hauteur du mont Blanc ? » | un livre Kiwix (Wikipédia), sans Internet | `nexus/encyclopedie.py` |
+| « Cherche sur internet le prix du timbre vert » | SearXNG, dans un conteneur sur ton PC | `nexus/recherche.py` |
+| « Fais-moi une plaque en 3D de 60 x 40 x 5 mm avec deux trous de 4 mm » | OpenSCAD, dans le bac à sable | `nexus/pieces.py` |
+
+Le bouton **Atelier** de la fenêtre montre chaque logiciel, présent ou non, avec des phrases à essayer. Au terminal :
+
+```bash
+nexus atelier                              # la liste, et ce qui manque
+nexus calcul "17 % de 2480"
+nexus disques
+nexus encyclopedie installer essentiel     # 153 Mo ; « nexus encyclopedie » liste les autres livres
+nexus encyclopedie chercher "tour Eiffel"
+nexus internet installer                   # facultatif : demande Podman et 400 Mo
+```
+
+Sur un PC déjà installé (la clé Live les contient tous, sauf la recherche Internet) :
+
+```bash
+sudo apt install qalc ffmpeg imagemagick libheif-plugin-libde265 libimage-exiftool-perl ghostscript ocrmypdf \
+  tesseract-ocr-fra python3-img2pdf libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+  czkawka-cli openscad udisks2 python3-libzim
+```
+
+**Les calculs.** Une opération ou une conversion comprise en entier est faite **sans modèle**, en un dixième de seconde.
+Pour un problème énoncé (« 7 carreaux à 13,45 € et une colle à 22,90 €, total ? »), le modèle pose l'opération, la
+calculatrice la fait, et l'opération est montrée. S'il a compté de tête, le calcul est refait à part et la réponse dit si
+les deux ne tombent pas d'accord.
+
+**Les fichiers.** Chaque conversion crée un nouveau fichier à côté de l'original, qui ne bouge pas, et se défait par
+« Annuler ». Les documents, images, vidéos, musiques et téléchargements de ton dossier personnel sont accessibles, rien
+d'autre.
+
+**Les doublons.** NEXUS compare le contenu, montre la liste et le gain, et **attend ton « Oui »**. Les copies vont à la
+corbeille, une au moins reste toujours en place. Les photos ressemblantes ne sont que montrées : c'est toi qui tries.
+
+**Les disques.** Lecture seule, sans droits d'administrateur. La surveillance de NEXUS te prévient si un disque
+annonce une panne.
+
+**L'encyclopédie.** La réponse s'appuie sur l'article ouvert, cité. Quand il ne dit rien, la réponse le précise :
+« De mémoire […] À vérifier ».
+
+**La recherche Internet.** NEXUS ne cherche que si ta phrase le demande. Tes mots partent alors vers DuckDuckGo, Bing,
+Brave, Qwant et Mojeek avec l'adresse Internet de la maison : ils ne savent pas que c'est NEXUS, mais ils voient la
+question. Les pages lues sont traitées comme des données, et les adresses de ton réseau privé sont refusées.
+
+**Les pièces 3D.** Le modèle remplit une fiche (plaque, boîte, équerre, tube ; cotes ; trous) et le code écrit la pièce.
+NEXUS la construit, la mesure, la compare à ta demande et donne le `.stl`, le `.scad` modifiable et un aperçu. Une forme
+hors catalogue est écrite librement par le modèle, avec un résultat bien moins sûr.
+
+![Quatre pièces du catalogue, dessinées par NEXUS](docs/pieces.png)
+
+**Mesuré** (4 cœurs, 16 Go, sans carte graphique ; logiciels de Debian 13, ceux de la clé) :
+
+| Essai | Résultat |
+| --- | --- |
+| 87 calculs et conversions écrits en français, sans modèle | 87 / 87 |
+| 12 questions mêlées (calcul, encyclopédie, disques, bavardage), `qwen3:1.7b` et `qwen3.5:2b` | 12 / 12 avec chacun, en 41 et 31 s |
+| 12 problèmes énoncés, `qwen3.5:2b` | 10 / 12 avec la calculatrice, 4 / 12 sans |
+| 12 problèmes énoncés, `qwen3:1.7b` (la clé) | 6 / 12 ; 5 des 6 erreurs signalées, avec la bonne valeur à côté ; 1 fausse alerte |
+| 14 conversions (vidéo, son, photo, bureautique, PDF, reconnaissance de texte), puis 5 sur une photo HEIC | toutes justes |
+| 24 questions de culture générale, `qwen3.5:2b` | 23 / 24 avec l'encyclopédie complète, 12 / 24 sans |
+| Le bon passage retrouvé par l'encyclopédie, sans modèle | 24 / 24 avec un grand livre, 21 / 24 avec celui de la clé |
+| 8 recherches Internet, `qwen3.5:2b` | 7 réponses avec leurs sources, en 9 à 16 s ; une contenait un détail faux |
+| Pièces du catalogue, aux bonnes cotes | 8 / 8 avec `qwen3.5:2b` (6 à 10 s) et avec `qwen3:1.7b` (4 à 12 s) |
+| Pièces hors catalogue, écrites librement par `qwen3.5:2b` | 0 / 3 |
+| Photos ressemblantes : copies réduites, puis photos en rafale | 21 / 23, puis 3 / 23 |
+
+**Ce qu'il faut savoir :**
+
+- **Une opération mal posée donne un résultat faux, calculé juste.** Elle est affichée pour que tu puisses la relire : le
+  petit modèle a écrit « 6,4 × 730 » en oubliant de diviser par 100.
+- **Les photos prises en rafale** ne sont presque jamais reconnues comme ressemblantes.
+- **Le livre de la clé est court** : les résumés des articles les plus lus. Les grands livres pèsent plusieurs gigaoctets.
+- **La recherche Internet dépend de sites qui changent** : un moteur peut refuser de répondre du jour au lendemain.
+- **Une pièce aux bonnes cotes n'est pas une pièce solide** : NEXUS ne juge ni la résistance, ni l'impression.
+
+**Pas vérifié** : un vrai PC ; la lecture SMART d'un vrai disque SATA (une panne simulée de disque NVMe a bien été
+détectée en machine virtuelle) ; le démarrage du service de recherche par systemd ; une impression 3D.
+
+**Écartés, et pourquoi** : yt-dlp (casse à chaque changement des sites, la version de Debian est figée) ; Paperless-ngx,
+Mealie, Radicale, Nextcloud, Jellyfin (doublent NEXUS ou demandent un serveur à part) ; Blender, FreeCAD, ComfyUI (hors de
+portée d'un petit modèle, ou carte graphique nécessaire) ; KiCad, QElectroTech (se pilotent à la souris) ; Vaultwarden
+(NEXUS n'a pas à lire tes mots de passe) ; les guides de réparation iFixit (essayés : les étapes reposent sur les photos).
+
 ## 6. Garder ses données : la persistance (avancé)
 
 Par défaut, rien n'est conservé à l'extinction : c'est voulu. Pour garder conversations, modèles téléchargés et réglages, on peut créer une partition de persistance dans l'espace libre de la clé :
@@ -1602,7 +1703,7 @@ Ce qui est garanti par construction :
 - **L'IA ne peut que lire, et proposer.** Ses outils de consultation ne modifient rien. Ce qui modifie (rangement, agenda, appareils de la maison, atelier) est une liste fermée de gestes exécutés par le code, chacun avec son niveau, son journal et son annulation ; le modèle n'y fournit jamais de commande.
   - **Son espace de travail est le seul endroit où il écrit ce qu'il veut** : des fichiers texte, dans un dossier à lui, hors de tes documents. Il n'en sort pas (ni `..`, ni chemin absolu, ni lien symbolique), et chaque version remplacée ou supprimée est gardée trente jours.
   - **Ce qu'il y écrit n'est lancé que dans un bac à sable** (0.36) : c'est le code qui lance, jamais le modèle, un fichier de l'espace avec une commande fixée (`python3` pour un `.py`), enfermé par bubblewrap sans réseau, sans dossier personnel ni documents, sur une copie jetée ensuite, quelques secondes, mémoire bornée. Sans bubblewrap, rien n'est lancé. C'est la seule exécution de code écrit par le modèle dans tout NEXUS.
-  - Les quelques commandes système utilisées (`journalctl`, `nmcli`, `pdftotext`, `pdftoppm`, `tesseract`) ont leurs arguments fixés dans le code.
+  - Les quelques commandes système utilisées (`journalctl`, `nmcli`, `pdftotext`, `pdftoppm`, `tesseract`, et les logiciels de l'atelier) ont leurs arguments fixés dans le code.
   - L'IA ne choisit que des valeurs vérifiées : une liste de choix, un nombre borné, un chemin confiné au dossier personnel.
   - Aucun interpréteur de commandes n'est utilisé, et un outil inconnu est refusé.
 - **Les fichiers cachés restent hors de portée** : `~/.ssh`, `~/.config` et les autres dossiers ou fichiers cachés ne sont ni listés ni lus, et un lien qui sort du dossier personnel est refusé.
@@ -1631,7 +1732,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 605 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 703 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1660,6 +1761,12 @@ Le code est en Python 3.11+ et n'utilise que la bibliothèque standard.
 | `nexus/vpn.py` | tunnel privé WireGuard : clés, réglages du PC et des appareils, sans service tiers |
 | `nexus/voice.py` | l'oreille : moteur de transcription local tenu par NEXUS, conversion et nettoyage |
 | `nexus/parole.py` | la bouche (Piper), le micro et le haut-parleur du PC, la fin de parole, le texte dit à voix haute |
+| `nexus/calcul.py` | calculs et unités : lire la phrase, faire faire l'opération par Qalculate! |
+| `nexus/convertir.py`, `nexus/doublons.py` | conversions de fichiers par des logiciels libres ; doublons et photos ressemblantes |
+| `nexus/disques.py` | santé des disques, lue par UDisks |
+| `nexus/encyclopedie.py`, `nexus/encyclopedie_lecteur.py` | encyclopédie hors ligne : trouver le bon passage ; lecture du livre dans un processus à part |
+| `nexus/recherche.py` | recherche Internet à la demande, adresses privées refusées |
+| `nexus/pieces.py` | pièces 3D : fiche, construction, mesure, aperçu |
 | `nexus/mail.py` | courrier en lecture seule : relève, tri, résumés, signalement de l'hameçonnage |
 | `nexus/journal.py`, `nexus/news.py` | le journal du matin : collecte, mise en page, PDF, impression ; actualités choisies d'après les souvenirs |
 | `nexus/web/` | l'appli du téléphone (HTML, CSS, JavaScript sans dépendance) |
@@ -1722,6 +1829,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.35 : espace de travail, vrais modèles : 8 demandes enchaînées par l'assistant complet ; fenêtre lancée sous X virtuel (3 demandes, panneau Espace, version précédente, Mousepad, « Annuler ») ; programmes écrits lancés à la main | 8 / 8 avec `qwen3:1.7b`, 7 / 8 avec `qwen3.5:2b` (1 / 8 au premier essai, par appels d'outils) ; scripts simples justes, les deux Pong plantent au démarrage |
 | 0.36 : bac à sable et boucles de correction : 8 essais avec le vrai bubblewrap ; vrais modèles : les deux Pong qui plantaient, écriture avec essai (script, Pong, JSON, morpion), relecture de 7 demandes (5 PDF, 2 textes) ; fenêtre lancée deux fois sous X virtuel (Lancer, Tester, Lancer) | Pong corrigés : 4 corrections et 63 s avec `qwen3:1.7b`, 1 correction et 196 s avec `qwen3.5:2b` ; morpion : échec avec `qwen3:1.7b`, 1 correction avec `qwen3.5:2b` ; relecture : défauts mesurables corrigés ou signalés, le fond n'est pas jugé |
 | 0.37 : relais vers un modèle plus fort : mesure réelle des deux modèles (`nexus modeles evaluer`), le morpion que le petit ne corrigeait pas (relais, corrigé en 1 tour, 77 s), une demande sans relais | OK. Un seul essai de relais ; pas de modèle de plus de 2,5 Go, pas de colibrì, pas dans la fenêtre |
+| 0.39 : onze outils libres, vrais logiciels dans un Debian 13, vrais modèles, fenêtre de l'atelier lancée sous X virtuel | OK (mesures et échecs dans la section) ; vrai PC, vrai disque SATA et impression 3D non essayés |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

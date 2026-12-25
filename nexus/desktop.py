@@ -84,7 +84,7 @@ class NexusDesktop:
         self.mailbox = settings.open_mailbox(self.client, self.chooser)
         self.technique = settings.open_technique(self.client)
         toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox,
-                              maison=settings.open_maison(), technique=self.technique))
+                              maison=settings.open_maison(), technique=self.technique, **settings.open_extras()))
         self.assistant = Assistant(self.client, self.store, num_ctx=settings.num_ctx, toolbox=toolbox,
                                    souvenirs=settings.open_souvenirs(self.client), agenda=self.agenda,
                                    skills=settings.open_skills(toolbox), chooser=self.chooser)
@@ -1107,11 +1107,22 @@ class NexusDesktop:
                               'page, NEXUS écrit le contenu et un gabarit fait la page. Le nettoyage '
                               'supprime pour de bon : NEXUS montre d\'abord ce qui partirait et attend ton « Oui ».',
                  bg=BG, fg=MUTED, font=(FONT, 9), wraplength=720, justify='left').pack(anchor='w', pady=(2, 10))
-        body = tk.Frame(window, bg=BG)
-        body.pack(fill='both', expand=True)
         status = tk.Label(window, text=f'Dossier de travail : {atelier.root}', bg=BG, fg=MUTED, font=(FONT, 9),
                           wraplength=720, justify='left')
-        status.pack(anchor='w', pady=(8, 0))
+        status.pack(side='bottom', anchor='w', pady=(8, 0))
+        # Une quinzaine de logiciels : la liste défile.
+        canvas = tk.Canvas(window, bg=BG, highlightthickness=0)
+        bar = ttk.Scrollbar(window, orient='vertical', command=canvas.yview)
+        bar.pack(side='right', fill='y')
+        canvas.pack(side='left', fill='both', expand=True)
+        body = tk.Frame(canvas, bg=BG)
+        inside = canvas.create_window((0, 0), window=body, anchor='nw')
+        canvas.configure(yscrollcommand=bar.set)
+        body.bind('<Configure>', lambda _event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(inside, width=event.width - 6))
+        for wheel, step in (('<Button-4>', -3), ('<Button-5>', 3)):
+            window.bind(wheel, lambda _event, s=step: canvas.yview_scroll(s, 'units'))
+        env = self.assistant.toolbox.env if self.assistant.toolbox is not None else None
         examples = {
             'PdfCraft': ['Fusionne facture-edf.pdf et facture-eau.pdf', 'Extrais les pages 3 à 7 de bail.pdf',
                          'Enlève la dernière page de contrat.pdf', 'Le scan impots.pdf est à l\'envers',
@@ -1123,7 +1134,32 @@ class NexusDesktop:
             'Éditeur de texte': ['Crée un fichier texte courses.txt avec : lait, pain', 'Ajoute à courses.txt : beurre',
                                  'Rédige une lettre de résiliation pour ma salle de sport dans un fichier',
                                  'Ouvre courses.txt'],
+            'Encyclopédie': ['Quelle est la hauteur du mont Blanc ?', 'Qui a découvert la pénicilline ?'],
+            'Recherche sur Internet': ['Cherche sur internet le prix du timbre vert'],
+            'Qalculate!': ['17 % de 2480', '72 °F en °C', 'Combien font 12 fois 34 ?', '3 m³ en litres'],
+            'FFmpeg': ['Convertis film.avi en mp4', 'Extrais le son de film.mp4', 'Coupe film.mp4 de 1:10 à 2:30',
+                       'Allège film.mp4 pour l\'envoyer par mail'],
+            'ImageMagick': ['Convertis photo.heic en jpg', 'Redimensionne les photos du dossier Vacances à 1200 pixels',
+                            'Allège photo.jpg', 'Fais un PDF avec les photos du dossier Recettes'],
+            'ExifTool': ['Où a été prise photo.jpg ?', 'Enlève la localisation de photo.jpg'],
+            'LibreOffice': ['Convertis lettre.docx en pdf', 'Convertis budget.csv en xlsx'],
+            'Ghostscript': ['Allège bail.pdf'],
+            'OCRmyPDF': ['Rends scan.pdf cherchable'],
+            'Czkawka': ['Trouve les doublons', 'Montre les photos qui se ressemblent'],
+            'OpenSCAD': ['Fais-moi une plaque en 3D de 60 x 40 x 5 mm avec deux trous de 4 mm',
+                         'Crée une boîte en 3D de 80 x 60 x 40 mm avec un couvercle'],
+            'UDisks': ['Mes disques vont bien ?'],
         }
+
+        def catalogue() -> list[dict]:
+            tools = atelier.tools()
+            if env is not None and env.encyclopedie is not None:
+                tools.insert(4, {'nom': 'Encyclopédie', 'present': env.encyclopedie.available(), 'installer': 'nexus encyclopedie installer',
+                                 'sert': 'répondre aux questions de culture générale avec Wikipédia, sans Internet'})
+            if env is not None and env.web is not None:
+                tools.insert(5, {'nom': 'Recherche sur Internet', 'present': env.web.available(), 'installer': 'nexus internet installer',
+                                 'sert': 'chercher sur Internet, seulement quand tu le demandes'})
+            return tools
 
         def ask(phrase: str) -> None:
             if self.generating:
@@ -1139,7 +1175,8 @@ class NexusDesktop:
 
             def work() -> None:
                 try:
-                    done = atelier.install_pdfcraft() if name == 'PdfCraft' else atelier.install_typst()
+                    done = (atelier.install_pdfcraft() if name == 'PdfCraft' else atelier.install_typst() if name == 'Typst' else
+                            env.encyclopedie.install('essentiel', lambda text: None))
                     text = f'{name} installé : {done}'
                 except Exception as exc:   # noqa: BLE001 : réseau coupé, empreinte différente, disque plein
                     text = f'{name} non installé : {exc}'
@@ -1156,7 +1193,7 @@ class NexusDesktop:
         def fill() -> None:
             for child in body.winfo_children():
                 child.destroy()
-            for tool in atelier.tools():
+            for tool in catalogue():
                 box = tk.Frame(body, bg=PANEL, padx=10, pady=8)
                 box.pack(fill='x', pady=(0, 8))
                 head = tk.Frame(box, bg=PANEL)
@@ -1164,7 +1201,7 @@ class NexusDesktop:
                 tk.Label(head, text=tool['nom'], bg=PANEL, fg=INK, font=(FONT, 11, 'bold')).pack(side='left')
                 tk.Label(head, text='présent' if tool['present'] else 'absent', bg=PANEL,
                          fg=OK if tool['present'] else WARN, font=(FONT, 9)).pack(side='left', padx=(10, 0))
-                if not tool['present'] and tool['nom'] in ('PdfCraft', 'Typst'):
+                if not tool['present'] and tool['nom'] in ('PdfCraft', 'Typst', 'Encyclopédie'):
                     self._button(head, 'Installer', lambda n=tool['nom']: install(n)).pack(side='right')
                 elif tool['nom'] == 'Typst':
                     self._button(head, 'Mes coordonnées (lettres)', sender).pack(side='right')

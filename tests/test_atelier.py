@@ -387,7 +387,7 @@ class TextFiles(Workshop):
         (self.docs / 'lien.txt').symlink_to(outside)
         result = self.ask('Ajoute à lien.txt : une ligne')
         self.assertEqual(result['etat'], 'refus')
-        self.assertIn('hors du dossier', result['resume'])
+        self.assertIn('hors des dossiers', result['resume'])
         self.assertFalse((self.docs / 'lien (2).txt').exists())
         self.assertEqual(outside.read_text(encoding='utf-8'), 'secret\n')
         with self.assertRaises(AtelierError):

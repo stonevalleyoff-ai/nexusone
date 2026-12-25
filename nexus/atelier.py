@@ -156,6 +156,7 @@ class Command:
     text: str = ''
     subject: str = ''
     cleaners: tuple[str, ...] = ()
+    wanted: Any = None              # convertir, doublons : la demande détaillée (nexus/convertir.py, nexus/doublons.py)
 
 
 _POLITE = re.compile(r"^(?:(?:nexus|dis|s il te plait|stp|merci de|peux tu|tu peux|pourrais tu|tu pourrais|"
@@ -204,6 +205,14 @@ def parse(text: str) -> Command | None:
     polite = _POLITE.match(folded)
     if polite:
         original, folded = original[polite.end():], folded[polite.end():]
+    from .convertir import parse as parse_conversion
+    wanted = parse_conversion(text)
+    if wanted is not None:
+        return Command('convertir', files=list(wanted.names), wanted=wanted)
+    from .doublons import parse as parse_copies
+    wanted = parse_copies(text)
+    if wanted is not None:
+        return Command('doublons', wanted=wanted)
     for parser in (_parse_clean, _parse_text, _parse_pdf):
         command = parser(original, folded)
         if command is not None:
@@ -472,12 +481,22 @@ def grounded(command: Command, question: str) -> Command | None:
 # ------------------------------------------------------------------------------ l'atelier
 class Atelier:
     def __init__(self, root: Path, data: Path, *, run: Run | None = None, pdfcraft: Path | None = None,
-                 typst: Path | None = None):
+                 typst: Path | None = None, places: tuple[Path, ...] = ()):
         self.root = Path(root).expanduser().resolve()
         self.data = Path(data)
         self._run = run
         self._pdfcraft = pdfcraft
         self._typst = typst
+        # Images, Vidéos, Musique, Téléchargements… : les conversions y cherchent aussi. Le reste de l'atelier, non.
+        self.places = tuple(p for p in (Path(q).expanduser().resolve() for q in places)
+                            if p.is_dir() and p != self.root and self.root not in p.parents)
+        self._outils: Any = None
+
+    def outils(self) -> Any:
+        from .convertir import Outils
+        if self._outils is None:
+            self._outils = Outils(run=self._run)
+        return self._outils
 
     # -- outils présents ------------------------------------------------------------
     def pdfcraft(self) -> Path | None:
@@ -564,7 +583,14 @@ class Atelier:
             {'nom': 'Éditeur de texte', 'present': editor is not None, 'chemin': editor or '',
              'sert': 'ouvrir les fichiers texte que NEXUS crée',
              'installer': 'sudo apt install mousepad'},
-        ]
+            *self._free_software()]
+
+    @staticmethod
+    def _free_software() -> list[dict[str, Any]]:
+        """Les logiciels libres de Debian que NEXUS sait utiliser, dans l'atelier et dans la conversation."""
+        from .convertir import FREE_SOFTWARE
+        return [{'nom': name, 'present': any(shutil.which(p) for p in programs), 'chemin': next((shutil.which(p) for p in programs if shutil.which(p)), ''),
+                 'sert': purpose, 'installer': f'sudo apt install {package}'} for name, programs, package, purpose in FREE_SOFTWARE]
 
     def install_pdfcraft(self, progress: Callable[[str], None] = lambda message: None) -> Path:
         """Télécharge la version de PdfCraft essayée avec NEXUS, vérifie son empreinte, la pose dans ses données."""
@@ -616,21 +642,24 @@ class Atelier:
     # -- fichiers -------------------------------------------------------------------
     def _inside(self, path: Path) -> Path:
         resolved = path.resolve()
-        if resolved != self.root and self.root not in resolved.parents:
-            raise AtelierError('ce fichier est hors du dossier de documents')
+        if not any(resolved == place or place in resolved.parents for place in (self.root, *self.places)):
+            raise AtelierError('ce fichier est hors des dossiers que NEXUS peut ouvrir')
         return resolved
 
     def shown(self, path: Path | str) -> str:
         try:
             return str(Path(path).resolve().relative_to(self.root))
         except ValueError:
+            for place in self.places:
+                if place in Path(path).resolve().parents:
+                    return f'{place.name}/{Path(path).resolve().relative_to(place)}'
             return Path(path).name
 
-    def _walk(self, suffixes: tuple[str, ...]) -> list[Path]:
-        found = []
-        for folder, dirs, files in os.walk(self.root):
+    def _walk(self, suffixes: tuple[str, ...], root: Path | None = None) -> list[Path]:
+        found, root = [], root or self.root
+        for folder, dirs, files in os.walk(root):
             dirs[:] = [d for d in sorted(dirs) if not d.startswith('.')]
-            if len(Path(folder).relative_to(self.root).parts) >= WALK_DEPTH:
+            if len(Path(folder).relative_to(root).parts) >= WALK_DEPTH:
                 dirs[:] = []
             for name in sorted(files):
                 if not name.startswith('.') and name.lower().endswith(suffixes):
@@ -639,12 +668,34 @@ class Atelier:
                 break
         return found
 
-    def find(self, name: str, suffixes: tuple[str, ...] = ('.pdf',)) -> Path:
+    def find_folder(self, name: str) -> Path:
+        """Le dossier que désigne ce nom, dans les documents, les images, les vidéos…"""
+        wanted = fold(name.strip().strip('«»"')).strip().strip('/')
+        found = []
+        for place in (self.root, *self.places):
+            if fold(place.name) == wanted:
+                return place
+            for folder, dirs, _files in os.walk(place):
+                dirs[:] = [d for d in sorted(dirs) if not d.startswith('.')]
+                parts = Path(folder).relative_to(place).parts
+                if len(parts) >= WALK_DEPTH:
+                    dirs[:] = []
+                if parts and (fold(parts[-1]) == wanted or fold('/'.join(parts)) == wanted):
+                    found.append(Path(folder))
+        if not found:
+            raise NotFound(f'je ne trouve pas de dossier « {name} »')
+        if len(found) > 1:
+            raise AtelierError(f'plusieurs dossiers « {name} » : ' + ', '.join(self.shown(p) for p in found[:5]) + '. Lequel ?')
+        return self._inside(found[0])
+
+    def find(self, name: str, suffixes: tuple[str, ...] = ('.pdf',), everywhere: bool = False) -> Path:
         """Le fichier que désigne ce nom : exact d'abord, puis par ses mots. Une ambiguïté est dite, pas tranchée."""
         wanted = fold(name.strip().strip('«»"')).strip()
         if not wanted:
             raise AtelierError('quel fichier ?')
         files = self._walk(suffixes)
+        for place in self.places if everywhere else ():
+            files += self._walk(suffixes, place)
         if '/' in name:                      # un chemin relatif au dossier de documents
             direct = self.root / name.strip()
             if direct.is_file() and direct.suffix.lower() in suffixes:
@@ -659,13 +710,15 @@ class Atelier:
         if len(exact) == 1:
             return self._inside(exact[0])
         if not exact:
-            stem = re.sub(r'\.(?:pdf|txt|md)$', '', bare)
+            stem = re.sub(r'\.(?:pdf|txt|md)$' if not everywhere else r'\.[a-z0-9]{2,5}$', '', bare)
             words = [w for w in re.findall(r'\w+', stem) if len(w) > 1]
+            if everywhere and re.search(r'\.[a-z0-9]{2,5}$', bare):   # « bail.pdf » ne désigne pas « bail.jpg »
+                files = [p for p in files if p.name.lower().endswith(bare[bare.rindex('.'):])]
             exact = [p for p in files if words and all(w in fold(p.stem) for w in words)]
             if len(exact) == 1:
                 return self._inside(exact[0])
         if not exact:
-            raise NotFound(f'je ne trouve pas « {name} » dans {self.root.name}')
+            raise NotFound(f'je ne trouve pas « {name} » dans ' + ', '.join(p.name for p in (self.root, *(self.places if everywhere else ()))))
         listed = ', '.join(self.shown(p) for p in exact[:5])
         raise AtelierError(f'plusieurs fichiers correspondent à « {name} » : {listed}. Lequel ?')
 
@@ -1003,6 +1056,14 @@ class Atelier:
         if command.kind == 'nettoyer':
             detail, what = self.plan_clean(command)
             return 'nettoyer', detail, what
+        if command.kind == 'convertir':
+            from .convertir import plan as plan_conversion
+            detail, what = plan_conversion(self, command.wanted)
+            return 'convertir', detail, what
+        if command.kind == 'doublons':
+            from .doublons import plan as plan_copies
+            detail, what = plan_copies(self, command.wanted)
+            return 'doublons', detail, what
         if command.kind == 'composer':
             from .gabarits import plan as plan_layout
             detail, what = plan_layout(self, command)
@@ -1017,11 +1078,20 @@ class Atelier:
             return self.do_text(detail)
         if gesture == 'nettoyer':
             return self.do_clean(detail)
+        if gesture == 'convertir':
+            from .convertir import do as convert
+            return convert(self, detail)
+        if gesture == 'doublons':
+            from .doublons import do as drop_copies
+            return drop_copies(self, detail)
         raise AtelierError('geste inconnu')
 
     def undo(self, gesture: str, detail: dict[str, Any]) -> str:
         """Défait un geste : le fichier créé part dans `annules`, les lignes ajoutées sont retirées.
         Seulement si rien n'a changé depuis : NEXUS ne défait pas par-dessus ton travail."""
+        if gesture == 'doublons':
+            from .doublons import undo as restore
+            return restore(self, detail)
         if gesture == 'nettoyer':
             raise AtelierError('un nettoyage ne se défait pas : les fichiers sont supprimés')
         if detail.get('operation') == 'ajouter':
@@ -1062,6 +1132,12 @@ def request(atelier: Atelier | None, autonomy: Any, command: Command, source: st
     try:
         if command.kind == 'ouvrir':
             return {'etat': 'ouvert', 'resume': atelier.open_file(atelier.find(command.name, TEXT_SUFFIXES)) + '.'}
+        if command.kind == 'convertir' and command.wanted.action == 'infos':      # lire ne change rien : pas un geste
+            from .convertir import infos
+            return {'etat': 'ouvert', 'resume': infos(atelier, command.wanted)}
+        if command.kind == 'doublons' and command.wanted['action'] != 'enlever':
+            from .doublons import look
+            return {'etat': 'ouvert', 'resume': look(atelier, command.wanted)}
         gesture, detail, what = atelier.plan(command)
     except AtelierError as exc:
         text = str(exc)

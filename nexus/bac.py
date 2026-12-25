@@ -143,6 +143,17 @@ class Sandbox:
             command += ['--setenv', key, value]
         return command + argv, env
 
+    def enclose(self, folder: Path, argv: list[str], readonly: dict[str, str]) -> list[str]:
+        """La commande enfermée d'un logiciel de conversion : il ne voit que `folder` (son travail) et les fichiers de
+        `readonly` {chemin réel: chemin montré}, en lecture seule. Ni réseau, ni dossier personnel."""
+        command, _env = self._command(folder, [])
+        extra = ['--dir', '/entree']
+        for path in ('/etc/libreoffice', '/etc/ImageMagick-6', '/etc/ImageMagick-7', '/etc/ghostscript', '/var/lib/ghostscript', '/etc/papersize'):
+            extra += ['--ro-bind-try', path, path]
+        for real, shown in readonly.items():
+            extra += ['--ro-bind', real, shown]
+        return command + extra + argv
+
     def available(self) -> str:
         """'' si le bac à sable fonctionne ici ; sinon la raison, en clair. Vérifié une fois, en vrai."""
         if self._checked is None:
@@ -394,10 +405,27 @@ class Verdict:
     detail: str = ''                # pour le modèle : la fin de ce que le programme a affiché
     sentence: str = ''              # la phrase pour la personne
     fixable: bool = False           # vrai : une correction par le modèle a un sens
+    piece: Any = None               # nexus/pieces.py : la pièce construite, pour un .scad
+
+
+def _verify_piece(sandbox: Sandbox | None, root: Path, name: str) -> Verdict:
+    """Une pièce OpenSCAD : construite pour de vrai dans le bac à sable, et mesurée."""
+    from .pieces import PieceError, build
+    if sandbox is None or sandbox.available():
+        return Verdict(name, '', sentence=f'{name} : pièce non construite ({sandbox.available() if sandbox else "essai désactivé"})')
+    try:
+        piece = build(sandbox, root, name, _limits)
+    except FileNotFoundError as exc:
+        return Verdict(name, '', sentence=f'{name} : pièce non construite, {exc}')
+    except PieceError as exc:
+        return Verdict(name, 'construite', str(exc), sentence=f'{name} ne se construit pas : {exc}', fixable=True)
+    return Verdict(name, 'construite', sentence=piece.sentence(name), piece=piece)
 
 
 def verify(sandbox: Sandbox | None, root: Path, name: str, text: str, *, run: bool = True) -> Verdict:
     """Vérifie un fichier de l'espace : sa syntaxe, puis, pour un programme, un vrai lancement dans le bac à sable."""
+    if name.lower().endswith('.scad'):
+        return _verify_piece(sandbox if run else None, root, name)
     checked, defect = syntax(name, text)
     if defect:
         return Verdict(name, checked, defect, defect + HINTS.get(Path(name).suffix.lower(), ''), f'{name} : {defect}', fixable=True)

@@ -542,7 +542,7 @@ class AutonomyApiTest(ServerCase):
         self.assertEqual(activity['niveaux'], {'ranger': 'prevenir', 'rendez-vous': 'prevenir', 'tache': 'prevenir',
                                                'rendez-vous-courriel': 'demander', 'tache-courriel': 'demander',
                                                'reprendre-tache': 'prevenir', 'appareil': 'demander', 'pdf': 'prevenir', 'ecrire': 'prevenir',
-                                               'nettoyer': 'demander', 'planifier': 'prevenir',
+                                               'nettoyer': 'demander', 'convertir': 'prevenir', 'doublons': 'demander', 'planifier': 'prevenir',
                                                'espace': 'prevenir', 'lancer': 'prevenir'})
         self.assertFalse((self.docs / data['chemin']).exists())                       # parti du dossier d'arrivée
         self.assertEqual(self.call('GET', '/api/rangement')[1]['propositions'], [])

@@ -63,13 +63,15 @@ GESTURES = {
            'toujours un nouveau fichier',
     'ecrire': 'Créer un fichier texte, ou ajouter des lignes à la fin d\'un fichier texte',
     'nettoyer': 'Nettoyer l\'ordinateur (miniatures, caches des navigateurs, corbeille)',
+    'doublons': 'Mettre à la corbeille les copies strictement identiques d\'un fichier (un exemplaire reste toujours)',
+    'convertir': 'Convertir, couper ou alléger une vidéo, un son, une photo, un document ; toujours un nouveau fichier',
     'planifier': 'Créer une tâche planifiée demandée en une phrase (elle lit et prévient, elle n\'agit pas)',
     'espace': 'Travailler dans son espace de travail : créer, modifier, supprimer ses propres fichiers (tout se défait). '
               '« Demander avant » : seulement quand tu dis « dans ton espace »',
     'lancer': 'Essayer dans un bac à sable (sans réseau, sans tes fichiers, sur une copie) les programmes qu\'il écrit '
               'dans son espace, pour corriger leurs erreurs. « Demander avant » : seulement quand tu dis « teste » ou « lance »',
 }
-WORKSHOP = ('pdf', 'ecrire', 'nettoyer')     # nexus/atelier.py : des logiciels libres, par des gestes fermés
+WORKSHOP = ('pdf', 'ecrire', 'nettoyer', 'convertir', 'doublons')     # nexus/atelier.py : des logiciels libres, par des gestes fermés
 ASKED = (*WORKSHOP, 'planifier')             # gestes demandés dans le dialogue : un échec dit sa raison
 DEVICE_MINUTES = 30                # une commande d'appareil proposée et sans réponse est périmée après ce délai
 RETRY_MINUTES = 60                 # une tâche en échec est relancée une fois, pas avant ce délai
@@ -77,7 +79,7 @@ DEFAULT_LEVEL = 'prevenir'
 # Un courriel peut venir de n'importe qui (fausse facture, faux rendez-vous) : par défaut NEXUS
 # demande, là où il agit seul pour les documents que la personne a elle-même envoyés.
 DEFAULT_LEVELS = {'rendez-vous-courriel': 'demander', 'tache-courriel': 'demander', 'appareil': 'demander',
-                  'nettoyer': 'demander'}
+                  'nettoyer': 'demander', 'doublons': 'demander'}
 DAILY_LIMIT = 40                   # gestes faits seuls par jour ; au-delà, NEXUS demande
 HORIZON_DAYS = 730                 # une date à plus de deux ans n'est pas notée
 

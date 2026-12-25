@@ -112,7 +112,7 @@ class Home:
         self.mailbox = settings.open_mailbox(self.client, self.chooser)
         self.maison = settings.open_maison()                # Home Assistant, s'il est branché
         toolbox = Toolbox(Env(library=self.library, agenda=self.agenda, mailbox=self.mailbox, maison=self.maison,
-                              technique=settings.open_technique(self.client)))
+                              technique=settings.open_technique(self.client), **settings.open_extras()))
         self.assistant = Assistant(self.client, self.store, num_ctx=settings.num_ctx, toolbox=toolbox,
                                    souvenirs=settings.open_souvenirs(self.client),
                                    skills=settings.open_skills(toolbox), chooser=self.chooser, agenda=self.agenda)

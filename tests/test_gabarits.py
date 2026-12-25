@@ -291,7 +291,7 @@ class Gesture(unittest.TestCase):
         with self.assertRaisesRegex(AtelierError, 'gabarit ou style inconnu'):
             self.atelier.do('pdf', {'operation': 'composer', 'gabarit': '../etc', 'donnees': {'style': 'bleu'},
                                     'cible': str(self.docs / 'x.pdf')})
-        with self.assertRaisesRegex(AtelierError, 'hors du dossier'):
+        with self.assertRaisesRegex(AtelierError, 'hors des dossiers'):
             self.atelier.do('pdf', {'operation': 'composer', 'gabarit': 'liste', 'donnees': {'style': 'bleu'},
                                     'cible': str(self.docs.parent / 'ailleurs.pdf')})
 
