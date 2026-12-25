@@ -1636,7 +1636,7 @@ les deux ne tombent pas d'accord.
 d'autre.
 
 **Les doublons.** NEXUS compare le contenu, montre la liste et le gain, et **attend ton « Oui »**. Les copies vont à la
-corbeille, une au moins reste toujours en place. Les photos ressemblantes ne sont que montrées : c'est toi qui tries.
+corbeille, une au moins reste toujours en place. Les fichiers de moins de 1 Ko sont ignorés. Les photos ressemblantes ne sont que montrées : c'est toi qui tries.
 
 **Les disques.** Lecture seule, sans droits d'administrateur. La surveillance de NEXUS te prévient si un disque
 annonce une panne.

@@ -138,7 +138,10 @@ class Voice:
         d'être compilé pour celui de la machine qui le construit."""
         if model not in MODELS:
             raise OllamaError(f'Modèle de voix inconnu. Choix : {", ".join(MODELS)}')
-        for tool, package in (('git', 'git'), ('cmake', 'cmake'), ('c++', 'build-essential'), ('ffmpeg', 'ffmpeg')):
+        needed = [('git', 'git'), ('cmake', 'cmake'), ('c++', 'build-essential')]
+        if not portable:                     # l'image Live a le sien : la machine qui la construit n'en a pas besoin
+            needed.append(('ffmpeg', 'ffmpeg'))
+        for tool, package in needed:
             if shutil.which(tool) is None:
                 raise OllamaError(f'Il manque « {tool} » pour installer la voix : sudo apt install {package}')
         self.base.mkdir(parents=True, exist_ok=True)
