@@ -122,18 +122,20 @@ def _answer(assistant: Assistant, conversation: int, model: str, question: str,
             deep: bool = False, technique: bool = False, speaker=None) -> Turn:
     sample = telemetry.sample()
     watcher.update(sample)
-    turn = Turn()
+    turn, midline = Turn(), False
     try:
         for item in assistant.reply(conversation, model, question,
                                     machine_context(sample, watcher.active()),
                                     use_tools=use_tools, turn=turn, deep=deep, technique=technique,
                                     spoken=speaker is not None):
             if isinstance(item, ToolUse):
-                sys.stdout.write(f'[consulte : {item.label}]\n')
+                sys.stdout.write(('\n' if midline else '') + f'[consulte : {item.label}]\n')
+                midline = False
                 if speaker is not None:
                     speaker.busy()
             else:
                 sys.stdout.write(item)
+                midline = not item.endswith('\n') if item else midline
                 if speaker is not None:
                     speaker.feed(item)
             sys.stdout.flush()

@@ -43,7 +43,7 @@ sudo ./live/build-iso.sh --ollama-version 0.40.16 \
 ./live/build-iso.sh --prepare-only                         # génère la configuration, sans root ni réseau
 ```
 
-L'image fait environ 3 Go, et près de 3,5 Go avec la voix ajoutée dans la 0.38. Les bibliothèques GPU (CUDA, ROCm) d'Ollama sont retirées : elles pèsent 2,4 Go et ne servent à rien sans pilote propriétaire. Pour les garder, ajouter `--keep-gpu`. Si l'image dépasse la limite de 4 Gio d'un fichier ISO, le script s'arrête avec un message clair.
+L'image fait 3,6 Gio depuis la 0.39 (voix, logiciels de l'atelier, encyclopédie) : une clé de 8 Go suffit encore. Les bibliothèques GPU (CUDA, ROCm) d'Ollama sont retirées : elles pèsent 2,4 Go et ne servent à rien sans pilote propriétaire. Pour les garder, ajouter `--keep-gpu`. Si l'image dépasse la limite de 4 Gio d'un fichier ISO, le script s'arrête avec un message clair.
 
 ## 2. Tester dans une machine virtuelle
 
@@ -1829,7 +1829,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.35 : espace de travail, vrais modèles : 8 demandes enchaînées par l'assistant complet ; fenêtre lancée sous X virtuel (3 demandes, panneau Espace, version précédente, Mousepad, « Annuler ») ; programmes écrits lancés à la main | 8 / 8 avec `qwen3:1.7b`, 7 / 8 avec `qwen3.5:2b` (1 / 8 au premier essai, par appels d'outils) ; scripts simples justes, les deux Pong plantent au démarrage |
 | 0.36 : bac à sable et boucles de correction : 8 essais avec le vrai bubblewrap ; vrais modèles : les deux Pong qui plantaient, écriture avec essai (script, Pong, JSON, morpion), relecture de 7 demandes (5 PDF, 2 textes) ; fenêtre lancée deux fois sous X virtuel (Lancer, Tester, Lancer) | Pong corrigés : 4 corrections et 63 s avec `qwen3:1.7b`, 1 correction et 196 s avec `qwen3.5:2b` ; morpion : échec avec `qwen3:1.7b`, 1 correction avec `qwen3.5:2b` ; relecture : défauts mesurables corrigés ou signalés, le fond n'est pas jugé |
 | 0.37 : relais vers un modèle plus fort : mesure réelle des deux modèles (`nexus modeles evaluer`), le morpion que le petit ne corrigeait pas (relais, corrigé en 1 tour, 77 s), une demande sans relais | OK. Un seul essai de relais ; pas de modèle de plus de 2,5 Go, pas de colibrì, pas dans la fenêtre |
-| 0.39 : onze outils libres, vrais logiciels dans un Debian 13, vrais modèles, fenêtre de l'atelier lancée sous X virtuel | OK (mesures et échecs dans la section) ; vrai PC, vrai disque SATA et impression 3D non essayés |
+| 0.39 : onze outils libres, vrais logiciels dans un Debian 13, vrais modèles, fenêtre de l'atelier lancée sous X virtuel ; image ISO construite, puis chaque outil essayé dans la clé démarrée en machine virtuelle, sous le compte ordinaire ; IA, voix et phrases entières essayées avec les programmes de l'image | OK (mesures et échecs dans la section) ; vrai PC, vrai disque SATA et impression 3D non essayés |
 | Question posée dans l'ISO démarrée, réponse reçue et enregistrée | OK en 0.6 ; en 0.7, la consultation part bien, mais la réponse dépasse 10 min en émulation |
 
 ![NEXUS dans l'ISO démarrée en UEFI avec Secure Boot](docs/vm-uefi-secureboot.png)

@@ -1,6 +1,7 @@
 """Le serveur maison : appairage, droits, dialogue en flux, dépôt et lecture de documents."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import http.client
 import json
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from nexus import access as access_module
 from nexus import library as library_module
@@ -69,12 +71,25 @@ class AccessTest(unittest.TestCase):
             self.assertFalse(access.revoke(device['id']))
 
 
+_READ = server.Telemetry.sample
+
+
+def _at_ease(telemetry):
+    """La vraie mesure, sur une machine à l'aise : ses propres alertes (disque presque plein, surchauffe) ne se mêlent
+    pas aux essais. Ils sont aussi rejoués chez toi avant chaque mise à jour, et ne doivent pas échouer pour ça."""
+    return replace(_READ(telemetry), cpu_percent=5.0, load1=0.1, mem_total_mib=16000, mem_available_mib=12000,
+                   disk_total_mib=100_000, disk_free_mib=60_000, temp_c=45.0, battery_percent=None, on_battery=None)
+
+
 class ServerCase(unittest.TestCase):
     tls = False
     forced_model: str | None = 'qwen3:4b'
     autonomous = False          # la plupart des tests veulent voir les propositions, pas un rangement d'office
 
     def setUp(self):
+        machine = mock.patch.object(server.Telemetry, 'sample', _at_ease)
+        machine.start()
+        self.addCleanup(machine.stop)
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.docs = root / 'Documents'

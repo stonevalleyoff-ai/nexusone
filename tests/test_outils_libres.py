@@ -61,7 +61,7 @@ class Conversation(unittest.TestCase):
         text, _turn = self.ask("J'ai 3 boîtes de 12 œufs, j'en casse 5, combien en reste-t-il ?", calculator=self.calculator('31'))
         self.assertEqual([t['function']['name'] for t in self.chats()[0]['tools']], ['calculer'])
         self.assertIn('Il reste 31 œufs.', text)
-        self.assertIn('(Opération faite : ', text)
+        self.assertTrue(text.endswith('(Opération faite : 3 × 12 - 5 = 31)'), text)         # sans le relevé de la machine ('ctx')
         self.assertNotIn('⚠', text)
 
     def test_a_text_that_contradicts_the_calculator_is_flagged(self):

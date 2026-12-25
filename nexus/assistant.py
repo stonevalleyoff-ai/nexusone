@@ -72,7 +72,7 @@ WEB_PROMPT = ("Tu es NEXUS. Réponds en français, uniquement d'après les extra
               "Ne cite pas d'adresse : les sources sont ajoutées automatiquement. "
               "Si les extraits ne donnent pas la réponse, écris seulement le mot : ABSENT")
 SIMILAR_THRESHOLD = 0.75  # « j'avais aussi retenu… » : souvenir proche, peut-être contradictoire
-PERSONAL_TOOLS = {'chercher_documents', 'lire_document', 'rechercher_documents', 'depenses', 'agenda', 'courrier'}
+PERSONAL_TOOLS = {'chercher_documents', 'lire_document', 'rechercher_documents', 'depenses', 'agenda', 'courrier', 'calculer'}
 SOURCE_RE = re.compile(r'^\[([^\]\n]+, page \d+)\]([^\n]*)', re.M)
 
 
