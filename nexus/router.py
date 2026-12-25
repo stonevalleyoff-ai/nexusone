@@ -103,7 +103,7 @@ KNOWLEDGE = re.compile(
     r"reduire|resilier|trier|organiser|choisir)|quelle est la difference|quels sont les avantages|pourquoi les |"
     r"que veut dire|qui a (ecrit|invente|fonde)|donne moi (une recette|des conseils|une idee))")
 WRITING = re.compile(r"^\s*(ecris|redige\w*|raconte\w*|traduis|calcule\w*|convertis|conjugue|combien font)\b")
-GENERAL_HINT = _words(r'en general', r'en deux phrases', r'simplement', r'en quelques mots')
+GENERAL_HINT = _words(r'en general', r'capitale d\w*', r'en deux phrases', r'simplement', r'en quelques mots')
 # Ce qui ramène la question à la machine ou aux affaires de la personne.
 MINE = _words(r'mon', r'ma', r'mes', r'j ai', r'je', r'ce pc', r'cet ordi\w*', r'cette machine', r'chez moi', r'ici')
 # « Trouve mon CV », « où est le fichier budget.ods » : une recherche par NOM, pas dans le contenu.

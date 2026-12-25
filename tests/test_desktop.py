@@ -62,6 +62,105 @@ class DesktopSmoke(unittest.TestCase):
                 app = None
                 gc.collect()
 
+    def test_a_spoken_conversation(self):
+        """Parler, écouter la réponse, réécouter, et s'arrêter sur « merci, c'est tout »."""
+        from nexus import desktop
+        from nexus.parole import CONSENT_NOTE, Heard
+
+        class Speaker:
+            def __init__(self):
+                self.said, self.error, self.stopped, self.first_sound = '', '', False, None
+
+            def feed(self, text):
+                self.said += text
+
+            def busy(self):
+                pass
+
+            def finish(self):
+                pass
+
+            def wait(self, timeout=None):
+                return True
+
+            def stop(self):
+                self.stopped = True
+
+        class FakeDialogue:
+            def __init__(self, *texts):
+                self.texts, self.speakers, self.lacking = list(texts), [], []
+
+            def missing(self):
+                return self.lacking
+
+            def listen(self, done, cancelled, *, heard):
+                heard('attente')
+                text = self.texts.pop(0)
+                if not text:
+                    return Heard('')
+                heard('parole')
+                heard('comprend')
+                self.speakers.append(Speaker())
+                return Heard(text, self.speakers[-1], 1.0)
+
+        with FakeOllama() as fake, tempfile.TemporaryDirectory() as tmp:
+            settings = Settings(ollama_url=fake.url, model='qwen3:4b', db_path=Path(tmp) / 'db.sqlite3',
+                                rules_path=Path(tmp) / 'none.json', num_ctx=4096)
+            root, app = tk.Tk(), None
+            try:
+                app = desktop.NexusDesktop(root, settings)
+                self.assertTrue(self.pump(root, lambda: app.status.cget('text').startswith('Prêt')))
+                quiet = lambda: not app.voice_state and not app.generating                  # noqa: E731
+                text = lambda: app.transcript.get('1.0', 'end')                             # noqa: E731
+
+                # Mains libres : deux tours, puis au revoir.
+                app.dialogue = talk = FakeDialogue('Bonjour ?', 'Merci, c\'est tout.')
+                app.hands_free.set(True)
+                app.talk()
+                self.assertTrue(self.pump(root, lambda: not app.hands_free.get() and quiet()))
+                self.assertIn('Bonjour !', talk.speakers[0].said)
+                self.assertTrue(talk.speakers[1].stopped)
+                self.assertEqual(talk.texts, [])
+                self.assertEqual(sum(path == '/api/chat' for path, _body in fake.requests), 1)     # « merci » n'est pas une question
+
+                # Un « oui » entendu ne valide rien et n'arrive pas au modèle.
+                app.dialogue = talk = FakeDialogue('Oui, vas-y.')
+                app.awaiting_act = True
+                app.talk()
+                self.assertTrue(self.pump(root, lambda: talk.speakers and quiet()))
+                self.assertEqual(talk.speakers[0].said, CONSENT_NOTE)
+                self.assertTrue(app.awaiting_act)
+                self.assertEqual(sum(path == '/api/chat' for path, _body in fake.requests), 1)
+
+                # Rien d'entendu : les mains libres s'arrêtent d'elles-mêmes.
+                app.dialogue = FakeDialogue('')
+                app.hands_free.set(True)
+                app.talk()
+                self.assertTrue(self.pump(root, lambda: not app.hands_free.get() and quiet()))
+                self.assertIn('rien entendu', app.status.cget('text'))
+
+                # Voix pas installée : dire ce qui manque, proposer de l'installer, ne pas ouvrir le micro.
+                app.dialogue = talk = FakeDialogue()
+                talk.lacking = ['une voix']
+                app.talk()
+                self.assertIn('il manque : une voix', text())
+                self.assertEqual(app.voice_state, '')
+
+                # Une question tapée coupe la voix.
+                app.speaker, app.voice_state = Speaker(), 'parle'
+                speaker = app.speaker
+                app.entry.insert('1.0', 'Et toi ?')
+                app.send()
+                self.assertTrue(speaker.stopped)
+                self.assertTrue(self.pump(root, quiet))
+            finally:
+                for thread in threading.enumerate():
+                    if thread.name.startswith('nexus-'):
+                        thread.join(10)
+                root.destroy()
+                app = None
+                gc.collect()
+
     def test_the_window_starts_the_engine_and_stops_it_on_close(self):
         """colibrì tenu par NEXUS : ouvrir la fenêtre suffit, la fermer libère la mémoire."""
         from nexus import desktop

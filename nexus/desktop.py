@@ -20,6 +20,7 @@ from .config import Settings
 from .memory import Store
 from .models import AUTO
 from .ollama import OllamaClient, OllamaError, pick_model
+from .parole import CONSENT_NOTE, is_consent, is_goodbye
 from .telemetry import Sample, Telemetry, gib
 from .tools import Env, Toolbox
 from .watch import Watcher, load_rules_file
@@ -96,6 +97,14 @@ class NexusDesktop:
         self.cancel = threading.Event()
         self.generating = False
         self.checking = False
+        # Parler avec NEXUS : le micro n'est ouvert que le temps d'une question (nexus/parole.py).
+        self.dialogue = settings.open_dialogue()
+        self.voice_state = ''                 # '', 'ecoute', 'comprend' ou 'parle'
+        self.voice_done, self.voice_cancel = threading.Event(), threading.Event()
+        self.speaker = None                   # la voix de la réponse en cours
+        self.question_ended = 0.0
+        self.awaiting_act = False             # un geste proposé attend un clic
+        self.installing_voice = False
 
         root.title(f'NEXUS {__version__}')
         root.geometry('1120x720')
@@ -191,7 +200,7 @@ class NexusDesktop:
         top.pack(fill='x')
         tk.Label(top, text='Modèle', bg=BG, fg=MUTED, font=(FONT, 10)).pack(side='left')
         self.model = tk.StringVar()
-        self.model_box = ttk.Combobox(top, textvariable=self.model, state='readonly', width=28)
+        self.model_box = ttk.Combobox(top, textvariable=self.model, state='readonly', width=18)
         self.model_box.pack(side='left', padx=10)
         self.model_box.bind('<<ComboboxSelected>>', lambda e: self.model_changed())
         self.dot = tk.Label(top, text='●', bg=BG, fg=MUTED, font=(FONT, 12))
@@ -217,8 +226,15 @@ class NexusDesktop:
         side.pack(side='right', padx=(10, 0), fill='y')
         self.send_button = self._button(side, 'Envoyer', self.send, primary=True)
         self.send_button.pack(fill='x', ipady=6)
-        tk.Label(side, text='Maj+Entrée :\nsaut de ligne', bg=BG, fg=MUTED,
-                 font=(FONT, 8)).pack(pady=(6, 0))
+        self.voice_button = self._button(side, 'Parler', self.talk)
+        self.voice_button.configure(width=13)      # la colonne garde sa largeur quand le bouton change de nom
+        self.voice_button.pack(fill='x', pady=(6, 0), ipady=2)
+        # Coché : NEXUS réécoute après chaque réponse, jusqu'à « merci, c'est tout » ou un silence.
+        self.hands_free = tk.BooleanVar(value=False)
+        tk.Checkbutton(side, text='Mains libres', variable=self.hands_free, bg=BG, fg=MUTED,
+                       selectcolor=FIELD, activebackground=BG, activeforeground=INK,
+                       highlightthickness=0, bd=0, font=(FONT, 9)).pack(pady=(4, 0))
+        self.root.bind('<Escape>', lambda e: self.hush())
         box = tk.Frame(bottom, bg=FIELD, padx=10, pady=8)
         box.pack(side='left', fill='x', expand=True)
         self.entry = tk.Text(box, height=3, bg=FIELD, fg=INK, insertbackground=INK, relief='flat',
@@ -312,8 +328,7 @@ class NexusDesktop:
                 choice = self.chooser.pick('dialogue')
                 model = self.auto_model = choice.name
                 self.events.put(('status', f'Chargement de {model} ({choice.reason})…'))
-            self.assistant.info(model)
-            self.client.load(model)
+            self.assistant.load(model)
             ahead = getattr(self.client, 'reads_ahead_for', None)
             if ahead(model) if ahead is not None else getattr(self.client, 'reads_ahead', False):
                 self.events.put(('status', f'{model} lit ses consignes (une fois par démarrage, quelques minutes)…'))
@@ -899,6 +914,7 @@ class NexusDesktop:
                 self._offer_files(files)
 
         def answer(yes: bool) -> None:
+            self.awaiting_act = False
             for child in line.winfo_children()[1:]:
                 child.destroy()
             if not yes:
@@ -1306,16 +1322,25 @@ class NexusDesktop:
             self.send_button.configure(text='Arrêt…')
             return
         question = self.entry.get('1.0', 'end').strip()
+        if not question or not self._ready_to_ask():
+            return
+        self.hush()                 # une question tapée coupe la voix et le micro
+        self.entry.delete('1.0', 'end')
+        self._ask(question)
+
+    def _ready_to_ask(self) -> bool:
+        if self.connected and self.model.get():
+            return True
+        self._write(f'{self.client.name} ou le modèle n\'est pas encore prêt. Patientez quelques secondes.\n', 'error')
+        return False
+
+    def _ask(self, question: str, speaker=None) -> None:
+        """Pose une question, tapée ou dite. `speaker` : la voix qui lira la réponse au fur et à mesure."""
         model = self.model.get()
         shown = (self.auto_model or 'NEXUS') if model == AUTO_LABEL else model
-        if not question:
-            return
-        if not self.connected or not model:
-            self._write(f'{self.client.name} ou le modèle n\'est pas encore prêt. Patientez quelques secondes.\n', 'error')
-            return
         if self.conversation is None:
             self.conversation = self.store.new_conversation()
-        self.entry.delete('1.0', 'end')
+        self.awaiting_act = False
         self._message('user', question)
         self._write('NEXUS\n', 'who_nexus')
         self._mark_reply_start()
@@ -1327,20 +1352,162 @@ class NexusDesktop:
         context = machine_context(self.sample, self.watcher.active())
         threading.Thread(name='nexus-reply_worker', target=self._reply_worker,
                          args=(self.conversation, model, question, context, self.use_tools.get(),
-                               self.tech_mode.get()),
+                               self.tech_mode.get(), speaker),
                          daemon=True).start()
 
+    # -- parler avec NEXUS -------------------------------------------------------------
+    def _voice(self, state: str) -> None:
+        self.voice_state = state
+        self.voice_button.configure(text={'': 'Parler', 'ecoute': 'J\'écoute…', 'comprend': 'Un instant…',
+                                          'parle': 'Couper la voix'}[state])
+
+    def talk(self) -> None:
+        """Le bouton « Parler » : écouter ; pendant l'écoute, finir tout de suite ; pendant la réponse, faire taire."""
+        if self.voice_state == 'ecoute':
+            self.voice_done.set()
+        elif self.voice_state == 'parle':
+            self.hush()
+        elif not self.voice_state and not self.generating:
+            missing = self.dialogue.missing()
+            if missing:
+                self._offer_voice(missing)
+            elif self._ready_to_ask():
+                self._listen()
+
+    def hush(self) -> None:
+        """Échap, ou une question tapée : plus de micro, plus de voix. La réponse continue à l'écran."""
+        self.voice_cancel.set()
+        self.hands_free.set(False)
+        if self.speaker is not None:
+            self.speaker.stop()
+            self.speaker = None
+        if self.voice_state:
+            self._voice('')
+            if not self.generating and self.connected:
+                self._set_status(self._ready_text(), OK)
+
+    def _listen(self) -> None:
+        self.voice_done, self.voice_cancel = done, cancel = threading.Event(), threading.Event()
+        model = AUTO if self.model.get() == AUTO_LABEL else self.model.get()
+        self._voice('ecoute')
+        self._set_status('J\'ouvre le micro…', WARN)
+
+        def work() -> None:
+            try:
+                threading.Thread(name='nexus-reveil', target=self.assistant.get_ready, args=(model,), daemon=True).start()
+                heard = self.dialogue.listen(done, cancel, heard=lambda state: self.events.put(('voice', (cancel, state))))
+                self.events.put(('heard', (cancel, heard, '')))
+            except Exception as exc:   # noqa: BLE001 : l'écran doit toujours recevoir une réponse
+                reason = str(exc) if isinstance(exc, OllamaError) else f'Micro : {type(exc).__name__} : {exc}'
+                self.events.put(('heard', (cancel, None, reason)))
+        threading.Thread(name='nexus-ecoute', target=work, daemon=True).start()
+
+    def _heard(self, cancel: threading.Event, heard, problem: str) -> None:
+        if cancel.is_set():            # annulé pendant la transcription
+            if heard is not None and heard.speaker is not None:
+                heard.speaker.stop()
+            return
+        self._voice('')
+        if problem or heard is None or not heard.text:
+            self.hands_free.set(False)
+            if problem:
+                self._write(problem + '\n', 'error')
+            self._set_status('Je n\'ai rien entendu' if not problem else 'Micro indisponible', WARN)
+            return
+        speaker, self.question_ended = heard.speaker, heard.ended
+        if self.hands_free.get() and is_goodbye(heard.text):
+            speaker.stop()
+            self.hands_free.set(False)
+            self._message('user', heard.text)
+            self._set_status(self._ready_text(), OK)
+            return
+        self.speaker = speaker
+        self._voice('parle')
+        if self.awaiting_act and is_consent(heard.text):
+            # Un « oui » entendu ne vaut pas un clic, et le modèle ne doit pas prétendre avoir agi.
+            self._message('user', heard.text)
+            self._message('assistant', CONSENT_NOTE)
+            speaker.feed(CONSENT_NOTE)
+            self._finish_speech(speaker)
+            return
+        self._ask(heard.text, speaker)
+
+    def _finish_speech(self, speaker) -> None:
+        speaker.finish()
+
+        def work() -> None:
+            speaker.wait()
+            self.events.put(('spoken', speaker))
+        threading.Thread(name='nexus-fin-parole', target=work, daemon=True).start()
+
+    def _spoken(self, speaker) -> None:
+        """La réponse a été lue en entier : en mains libres, à toi."""
+        if speaker is not self.speaker:       # coupée entre-temps
+            return
+        self.speaker = None
+        self._voice('')
+        if not self.generating:
+            self._set_status(self._ready_text(), OK)
+        if speaker.error:
+            self._write(f'Voix : {speaker.error}\n', 'error')
+            self.hands_free.set(False)
+        elif self.hands_free.get() and not self.generating:
+            self._listen()
+
+    def _offer_voice(self, missing: list[str]) -> None:
+        """La voix n'est pas encore là : dire ce qu'il manque, et proposer de l'installer d'un clic."""
+        self._write('Pour parler avec moi, il manque : ' + ' ; '.join(missing) + '\n', 'note')
+        if self.voice_state or self.installing_voice:
+            return
+        line = tk.Frame(self.transcript, bg=PANEL)
+        label = tk.Label(line, text='Installer la voix (environ 700 Mo, une seule fois) ?', bg=PANEL, fg=ACCENT,
+                         font=(FONT, 9), wraplength=620, justify='left')
+        label.pack(side='left')
+
+        def show(text: str) -> None:
+            if label.winfo_exists():
+                label.configure(text=text, fg=MUTED)
+
+        def install() -> None:
+            button.destroy()
+            self.installing_voice = True
+
+            def say(text: str) -> None:
+                self.events.put(('call', lambda: show(text)))
+
+            def work() -> None:
+                try:
+                    if self.dialogue.voice.missing(recorded_here=True):
+                        self.dialogue.voice.install(say=say)
+                    self.dialogue.speech.install(say=say)
+                    left = self.dialogue.missing()
+                    say('Il manque encore : ' + ' ; '.join(left) if left else 'La voix est prête : clique sur « Parler ».')
+                except Exception as exc:   # noqa: BLE001
+                    say(f'Impossible : {exc}')
+                finally:
+                    self.installing_voice = False
+            threading.Thread(name='nexus-voix-installation', target=work, daemon=True).start()
+
+        button = tk.Button(line, text='Installer', command=install, relief='flat', bd=0, bg='#1f7fa8', fg=INK,
+                           font=(FONT, 9, 'bold'), padx=10, highlightthickness=0, cursor='hand2')
+        button.pack(side='left', padx=(8, 0))
+        self._line(line)
+
     def _reply_worker(self, conversation: int, model: str, question: str, context: str,
-                      use_tools: bool, technique: bool = False) -> None:
+                      use_tools: bool, technique: bool = False, speaker=None) -> None:
         turn = Turn()
         try:
             for item in self.assistant.reply(conversation, model, question, context,
                                              cancelled=self.cancel.is_set, use_tools=use_tools,
-                                             turn=turn, technique=technique):
+                                             turn=turn, technique=technique, spoken=speaker is not None):
                 if isinstance(item, ToolUse):
                     self.events.put(('tool', item.label))
+                    if speaker is not None:
+                        speaker.busy()
                 else:
                     self.events.put(('chunk', item))
+                    if speaker is not None:
+                        speaker.feed(item)
             self.events.put(('reply_done', turn))
         except OllamaError as exc:
             self.events.put(('reply_error', str(exc)))
@@ -1397,6 +1564,17 @@ class NexusDesktop:
         elif kind == 'load_failed':
             self._set_status('Échec du chargement du modèle', BAD)
             self._write(f'{value}\n', 'error')
+        elif kind == 'voice':
+            cancel, state = value
+            if not cancel.is_set():
+                if state == 'comprend':
+                    self._voice('comprend')
+                self._set_status({'attente': 'À toi, je t\'écoute (Échap pour annuler)', 'parole': 'Je t\'entends…',
+                                  'comprend': 'J\'écris ce que tu as dit…'}[state], ACCENT)
+        elif kind == 'heard':
+            self._heard(*value)
+        elif kind == 'spoken':
+            self._spoken(value)
         elif kind == 'chunk':
             self._write(value, 'nexus')
         elif kind == 'tool':
@@ -1406,6 +1584,11 @@ class NexusDesktop:
         elif kind in ('reply_done', 'reply_error'):
             self.generating = False
             self.send_button.configure(text='Envoyer')
+            speaker = self.speaker
+            if speaker is not None and (kind == 'reply_error' or value.cancelled):
+                self.hush()
+            elif speaker is not None:
+                self._finish_speech(speaker)
             if kind == 'reply_error':
                 self._write(f'\n{value}\n', 'error')
                 self._set_status('Erreur pendant la réponse', BAD)
@@ -1431,6 +1614,7 @@ class NexusDesktop:
                 if turn.planches:
                     self._offer_sheets(turn.planches)
                 if turn.act is not None:
+                    self.awaiting_act = True
                     self._offer_act(turn.act)
                 if turn.files or turn.undo is not None:
                     self._offer_files(turn.files, turn.undo)
@@ -1482,6 +1666,7 @@ class NexusDesktop:
 
     def close(self) -> None:
         self.planner_stop.set()
+        self.hush()
         self.cancel.set()
         self.client.abort()
         engine = getattr(self.client, 'engine', None)

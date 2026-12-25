@@ -170,7 +170,7 @@ class OpenAICompatClient(OllamaClient):
                                  context_length=limit if isinstance(limit, int) and limit > 0 else None)
         raise OllamaError(f'Modèle {model!r} non servi par {self.name} (voir : coli status)')
 
-    def load(self, model: str, keep_alive: str = '30m') -> None:
+    def load(self, model: str, keep_alive: str = '30m', num_ctx: int | None = None) -> None:
         """Le modèle est chargé au démarrage de `coli serve` : on vérifie seulement qu'il répond."""
         self.health(timeout=10)
 

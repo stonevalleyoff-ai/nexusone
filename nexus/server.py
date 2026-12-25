@@ -79,7 +79,7 @@ MAGIC = {'.pdf': (b'%PDF-',), '.jpg': (b'\xff\xd8\xff',), '.jpeg': (b'\xff\xd8\x
 MIME = {'.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
         '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png'}
 SECURITY_HEADERS = {
-    'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Content-Security-Policy': "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
@@ -132,6 +132,8 @@ class Home:
                                            mailbox=self.mailbox, backup=self.backup, updater=self.updater)
         self.listeners = 0                                  # abonnés aux alertes en ce moment
         self.voice = settings.open_voice()
+        self.speech = settings.open_speech()
+        self.speaking = threading.Lock()       # une seule lecture fabriquée à la fois
         self.press = settings.open_press()
         self.publish = publisher(settings, client=self.client, chooser=self.chooser, library=self.library,
                                  agenda=self.agenda, autonomy=self.autonomy, souvenirs=self.assistant.souvenirs,
@@ -220,7 +222,7 @@ class Home:
         """Démarre le moteur et lui fait lire ses consignes, pour que la 1re question n'attende pas."""
         try:
             name = self.chooser.pick('dialogue').name
-            self.client.load(name)
+            self.assistant.load(name)
             self.assistant.warm_up(name, use_tools=self.settings.tools)
         except OllamaError:
             pass
@@ -297,6 +299,7 @@ class Home:
             # Un second modèle, meilleur mais plus lent : proposé pour une « réponse approfondie ».
             'modele_approfondi': deep.name if deep and talk and deep.name != talk.name else None,
             'etat': self.status, 'voix': self.voice.installed(),
+            'parole': self.speech.installed(),
             'maison': self.maison is not None and self.maison.configured(),
             'occupe': self.busy.locked(), 'conversation_en_cours': self.answering,
             'machine': describe(sample) if sample is not None else [],
@@ -886,6 +889,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, home.tidy_undo())
         if route == ('POST', 'voix', 1):
             return self._listen(home)
+        if route == ('POST', 'parole', 1):
+            return self._speak(home)
         if route == ('GET', 'courrier', 1):
             return self._json(200, home.mail_state())
         if route == ('GET', 'journal', 1):
@@ -1107,6 +1112,22 @@ class Handler(BaseHTTPRequestHandler):
         except OllamaError as exc:
             raise Refused(422, str(exc)) from None
         self._json(200, {'texte': text})
+
+    def _speak(self, home: Home) -> None:
+        """Une réponse dite par la voix du PC, pour le téléphone. Rien n'est gardé."""
+        text = self._body().get('texte')
+        if not isinstance(text, str) or not text.strip() or len(text) > 20_000:
+            raise Refused(400, 'Préciser le texte à dire')
+        if not home.speaking.acquire(timeout=20):
+            raise Refused(503, 'La voix est occupée')
+        try:
+            sound = home.speech.wav(text)
+        except OllamaError as exc:
+            raise Refused(422, str(exc)) from None
+        finally:
+            home.speaking.release()
+        self._headers(200, 'audio/wav', len(sound))
+        self.wfile.write(sound)
 
     def _page(self, path: Path) -> None:
         """Une page du journal : composée par NEXUS, sans script ; le navigateur n'a le droit de rien charger d'autre."""

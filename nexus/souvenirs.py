@@ -179,6 +179,11 @@ class Souvenirs:
         self.degraded = False
         return vector
 
+    def wake(self) -> None:
+        """Met en mémoire le modèle de sens, s'il servira à la prochaine question."""
+        if self.list():
+            self._vector('bonjour')
+
     def _refresh_vectors(self) -> None:
         """Souvenirs enregistrés sans vecteur, ou avec un autre modèle : on les recalcule."""
         stale = self.db.execute('SELECT id, texte FROM souvenirs WHERE vecteur IS NULL OR modele IS NOT ?',
@@ -196,6 +201,9 @@ class Souvenirs:
         """Souvenirs classés par proximité. Sans modèle de sens, on compare des mots : pour
         remplacer (`duplicate`) ou effacer (`forget`) un souvenir, la comparaison est alors
         beaucoup plus stricte, car un seul mot commun (« voiture ») ne prouve rien."""
+        if not self.list(statut):         # aucun souvenir : inutile de réveiller le modèle de sens
+            self._by_words = True
+            return []
         vector = self._vector(query)
         self._by_words = vector is None
         if vector is not None:

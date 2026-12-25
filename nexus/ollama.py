@@ -250,10 +250,14 @@ class OllamaClient:
             raise OllamaError('Réponse d\'embedding inattendue')
         return vectors
 
-    def load(self, model: str, keep_alive: str = '30m') -> None:
-        """Charge le modèle en mémoire à l'avance (requête vide)."""
-        self._json('/api/generate', {'model': model_name(model), 'keep_alive': keep_alive},
-                   timeout=self.timeout)
+    def load(self, model: str, keep_alive: str = '30m', num_ctx: int | None = None) -> None:
+        """Charge le modèle en mémoire à l'avance (requête vide).
+
+        `num_ctx` doit être celui des questions : sinon Ollama recharge tout le modèle à la première."""
+        body: dict[str, Any] = {'model': model_name(model), 'keep_alive': keep_alive}
+        if num_ctx:
+            body['options'] = {'num_ctx': num_ctx}
+        self._json('/api/generate', body, timeout=self.timeout)
 
     def unload(self, model: str) -> None:
         """Libère la mémoire prise par le modèle (sans attendre le délai habituel)."""

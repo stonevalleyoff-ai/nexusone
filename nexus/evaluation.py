@@ -51,7 +51,7 @@ def evaluate(client: Any, model: str, schemas: list[dict[str, Any]],
     tools = schemas if info.tools else None
     system = {'role': 'system', 'content': TOOLS_SYSTEM_PROMPT}
     progress(f'{model} : chargement…')
-    client.load(model)
+    client.load(model, num_ctx=6144)
     good = 0
     for number, (text, expected) in enumerate(QUESTIONS, 1):
         progress(f'{model} : question {number}/{len(QUESTIONS)}')
@@ -119,7 +119,7 @@ def run_set(questions: list[dict[str, Any]], client: Any = None, model: str | No
         if not info.chat:
             raise OllamaError(f'{model} ne dialogue pas (modèle de sens ?)')
         progress(f'{model} : chargement…')
-        client.load(model)
+        client.load(model, num_ctx=6144)
     rows, started = [], time.monotonic()
     for number, q in enumerate(questions, 1):
         if cancelled():

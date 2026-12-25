@@ -233,13 +233,45 @@ async function listerConversations() {
 }
 
 // -- voix : dicter la question, écouter la réponse -----------------------------------------
-// Le son part vers le PC de la maison, qui le transcrit lui-même. La réponse est lue par la
-// voix du téléphone. Rien ne passe par un service extérieur.
+// Le son part vers le PC de la maison, qui le transcrit lui-même. La réponse est dite par la voix de
+// NEXUS, fabriquée sur le PC, ou à défaut par celle du téléphone. Rien ne passe par un service extérieur.
 let enregistreur = null;
 let lireReponse = false;       // la dernière question a été dictée : sa réponse sera lue à voix haute
 
-function dire(texte) {
-  if (!('speechSynthesis' in window) || !texte) return;
+let lecture = null;            // la voix de NEXUS en train de parler
+let tourDeLecture = 0;         // une lecture demandée puis coupée ne doit pas démarrer en retard
+
+function taire() {
+  tourDeLecture += 1;
+  if (lecture) { lecture.pause(); URL.revokeObjectURL(lecture.src); lecture = null; }
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
+async function dire(texte) {
+  if (!texte) return;
+  taire();
+  const tour = tourDeLecture;
+  if (dernierEtat && dernierEtat.parole) {
+    try {
+      const reponse = await fetch('/api/parole', { method: 'POST', credentials: 'same-origin',
+        headers: { 'X-Nexus': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ texte }) });
+      if (tour !== tourDeLecture) return;
+      if (reponse.ok) {
+        const son = new Audio(URL.createObjectURL(await reponse.blob()));
+        if (tour !== tourDeLecture) return;
+        lecture = son;
+        await son.play();
+        return;
+      }
+    } catch (e) { /* le téléphone lit lui-même */ }
+    if (tour !== tourDeLecture) return;
+    lecture = null;
+  }
+  direTelephone(texte);
+}
+
+function direTelephone(texte) {
+  if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
   const propre = texte.replace(/\*\*|`|^#+\s*/gm, '').replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '').replace(/\s+/g, ' ').slice(0, 1500);
   const parole = new SpeechSynthesisUtterance(propre);
@@ -249,7 +281,7 @@ function dire(texte) {
 
 async function basculerMicro() {
   const bouton = $('micro');
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();      // un appui coupe aussi la lecture en cours
+  taire();                                       // un appui coupe aussi la lecture en cours
   if (enregistreur) { enregistreur.stop(); return; }
   if (repond) return;
   let flux;

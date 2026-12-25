@@ -28,7 +28,7 @@ class JeuOutilsTest(unittest.TestCase):
             def show(self, model):
                 return type('I', (), {'chat': True, 'tools': True})()
 
-            def load(self, model):
+            def load(self, model, **_options):
                 pass
 
             def chat_stream(self, info, messages, **kw):

@@ -52,6 +52,37 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(self.engines.received, b'\x1aE\xdf\xa3 faux webm')
         self.assertTrue(all(not path.exists() for path in self.engines.seen_files))           # rien n'est gardé
 
+    def test_a_question_from_the_pc_microphone_needs_no_conversion_and_goes_fast(self):
+        self.engines.heard = ' Vite la corbeille.'
+        self.assertEqual(self.voice.transcribe_pcm(b'\0\0' * 16000 * 3), 'Vide la corbeille.')     # confusion connue, corrigée
+        self.assertEqual(len(self.engines.calls), 1)                                          # pas de ffmpeg
+        for heard, meant in (('Rappele-moi demain.', 'Rappelle-moi demain.'), ('Ajoute du lettre aux courses.', 'Ajoute du lait aux courses.'),
+                             ('À quoi sert un parfeu ?', 'À quoi sert un pare-feu ?'), ('Écris une lettre.', 'Écris une lettre.'),
+                             ('Vide le cache avec la corbeille', 'Vide le cache avec la corbeille')):
+            self.engines.heard = heard
+            self.assertEqual(self.voice.transcribe_pcm(b'\0\0' * 16000 * 3), meant)
+        self.engines.calls = self.engines.calls[:1]
+        argv = self.engines.calls[0]
+        self.assertEqual(argv[argv.index('-ac') + 1], '768')
+        self.assertEqual(argv[argv.index('--prompt') + 1], voice_module.VOCABULARY)
+        self.assertTrue(all(not path.exists() for path in self.engines.seen_files))
+        self.voice.transcribe_pcm(b'\0\0' * 16000 * 28)                                       # longue question : fenêtre entière
+        self.assertNotIn('-ac', self.engines.calls[-1])
+        self.assertEqual(self.voice.transcribe_pcm(b'\0\0' * 1000), '')                       # trop court : moteur pas lancé
+        self.assertEqual(len(self.engines.calls), 2)
+        self.engines.heard = ' ...'
+        self.assertEqual(self.voice.transcribe_pcm(b'\0\0' * 16000), '')
+
+    def test_the_live_image_engine_is_used_until_another_is_installed(self):
+        shipped, own = Path(self.tmp.name) / 'image', Path(self.tmp.name) / 'voix'
+        voice = Voice(own, self.engines, system=shipped)
+        for root in (shipped, own):
+            program = root / 'whisper.cpp' / 'build' / 'bin' / 'whisper-cli'
+            program.parent.mkdir(parents=True)
+            program.write_bytes(b'')
+            (root / 'ggml-small.bin').write_bytes(b'')
+            self.assertEqual((voice.binary, voice.model()), (program, root / 'ggml-small.bin'))
+
     def test_silence_and_ghost_sentences_are_not_questions(self):
         for heard in ('', '   \n', '[BLANK_AUDIO]', ' (silence) ', "Sous-titres réalisés par la communauté d'Amara.org",
                       "Merci d'avoir regardé cette vidéo !", '[Musique] '):
@@ -108,12 +139,12 @@ class VoiceTest(unittest.TestCase):
         voice_module.request.urlopen = lambda *a, **k: Response()
         try:
             with self.assertRaises(OllamaError) as caught:
-                Voice._download('https://huggingface.co/x', target, 'a' * 64)
+                voice_module.download('https://huggingface.co/x', target, 'a' * 64)
             self.assertIn('empreinte', str(caught.exception))
             self.assertFalse(target.exists())
             self.assertEqual(list(Path(self.tmp.name).glob('*.partiel')), [])
             import hashlib
-            Voice._download('https://huggingface.co/x', target, hashlib.sha256(b'pas le bon modele').hexdigest())
+            voice_module.download('https://huggingface.co/x', target, hashlib.sha256(b'pas le bon modele').hexdigest())
             self.assertTrue(target.is_file())
         finally:
             voice_module.request.urlopen = original

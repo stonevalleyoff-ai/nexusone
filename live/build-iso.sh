@@ -111,6 +111,9 @@ ristretto
 network-manager-gnome
 pipewire-pulse
 wireplumber
+# Parler avec NEXUS au micro du PC (nexus/parole.py) : enregistrer et jouer le son ; libgomp1 sert à whisper.cpp
+pulseaudio-utils
+libgomp1
 pavucontrol
 firefox-esr
 firefox-esr-l10n-fr
@@ -384,6 +387,32 @@ tar -xJf "$TYPST_ARCHIVE" -C "$INC/opt/nexus/outils" --no-same-owner
 mv -- "$INC/opt/nexus/outils/$TYPST_NAME" "$INC/opt/nexus/outils/typst"
 [[ -x $INC/opt/nexus/outils/typst/typst ]] || die 'archive Typst inattendue : typst absent'
 echo "Typst $TYPST_VERSION ($(du -sh "$INC/opt/nexus/outils/typst" | cut -f1))"
+
+# --- la voix de NEXUS : l'oreille (whisper.cpp) et la bouche (Piper) ----------------
+# Versions et empreintes : celles de nexus/voice.py et nexus/parole.py, vérifiées par NEXUS lui-même.
+# whisper.cpp est compilé avec un code par famille de processeurs, choisi au démarrage : la clé va sur n'importe quel PC.
+say 'Voix : whisper.cpp et Piper'
+VOICE_CACHE="$CACHE/voix"
+mkdir -p "$VOICE_CACHE"
+PYTHONPATH="$ROOT" python3 - "$VOICE_CACHE" <<'PY'
+import pathlib, sys
+from nexus.parole import Speech
+from nexus.voice import Voice
+base, nowhere = pathlib.Path(sys.argv[1]), pathlib.Path('/nonexistent')
+Voice(base, system=nowhere).install('small', portable=True)
+speech = Speech(base, system=nowhere)
+speech.install(python='3.13')              # le Python de Debian 13
+PY
+VOICE="$INC/opt/nexus/outils/voix"
+rm -rf -- "$VOICE"
+mkdir -p "$VOICE/whisper.cpp/build/bin"
+cp -a "$VOICE_CACHE/piper" "$VOICE_CACHE/voix" "$VOICE_CACHE/ggml-small.bin" "$VOICE/"
+cp -a "$VOICE_CACHE/whisper.cpp/LICENSE" "$VOICE/whisper.cpp/"
+cp -a "$VOICE_CACHE/whisper.cpp/build/bin/whisper-cli" "$VOICE_CACHE/whisper.cpp/build/bin/"*.so* "$VOICE/whisper.cpp/build/bin/"
+chown -R root:root "$VOICE"
+chmod -R u+rwX,go+rX,go-w "$VOICE"
+[[ -x $VOICE/whisper.cpp/build/bin/whisper-cli && -d $VOICE/piper/piper_tts ]] || die 'voix incomplète'
+echo "Voix ($(du -sh "$VOICE" | cut -f1))"
 
 # --- modèle -------------------------------------------------------------------
 MODEL_BYTES=0

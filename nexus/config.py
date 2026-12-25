@@ -275,6 +275,16 @@ class Settings:
         from .voice import Voice
         return Voice(self.db_path.parent / 'voix')
 
+    def open_speech(self):
+        """La voix de NEXUS (nexus/parole.py) : Piper lit les réponses, sur ce PC."""
+        from .parole import Speech
+        return Speech(self.db_path.parent / 'voix')
+
+    def open_dialogue(self):
+        """Parler avec NEXUS au micro du PC : l'oreille (nexus/voice.py) et la bouche (nexus/parole.py)."""
+        from .parole import Dialogue
+        return Dialogue(self.open_voice(), self.open_speech())
+
     def open_press(self):
         """Le kiosque du journal du matin (nexus/journal.py)."""
         from .journal import Press

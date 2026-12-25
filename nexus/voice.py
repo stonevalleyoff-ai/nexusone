@@ -1,8 +1,9 @@
-"""La voix : parler à NEXUS depuis le téléphone, sans qu'un mot quitte la maison.
+"""L'oreille : parler à NEXUS depuis le téléphone ou au micro du PC, sans qu'un mot quitte la maison.
 
-Le téléphone enregistre la question et l'envoie au PC. Le PC la transcrit avec whisper.cpp,
-un moteur de reconnaissance vocale local, puis NEXUS répond comme à une question écrite.
-La réponse est lue par la synthèse vocale du téléphone lui-même.
+Le téléphone enregistre la question et l'envoie au PC, ou le PC l'enregistre lui-même (nexus/parole.py).
+Le PC la transcrit avec whisper.cpp, un moteur de reconnaissance vocale local, puis NEXUS répond comme
+à une question écrite. La réponse est lue par la voix de NEXUS (Piper, nexus/parole.py) ou, à défaut,
+par la synthèse vocale du téléphone.
 
 Le moteur est un programme séparé, tenu par NEXUS comme colibrì : `nexus voix installer` le
 télécharge à une version précise, le compile et récupère son modèle (empreinte vérifiée).
@@ -20,6 +21,7 @@ import tempfile
 import threading
 from typing import Callable
 from urllib import parse, request
+import wave
 
 from .ollama import OllamaError
 
@@ -35,7 +37,20 @@ MAX_AUDIO = 8 * 2**20           # octets : largement une minute de voix compress
 MAX_SECONDS = 90
 # Ce que le moteur « entend » parfois dans un silence : des phrases de sous-titres apprises par cœur.
 GHOSTS = re.compile(r"sous[- ]titr|amara\.org|merci d'avoir regard|abonnez[- ]vous|\bsoustitreur", re.I)
-NOISE = re.compile(r'[\[(][^\])]{0,40}[\])]')      # [Musique], (silence), [BLANK_AUDIO]…
+NOISE = re.compile(r'[\[(][^\])]{0,40}[\])]|>>+')      # [Musique], (silence), [BLANK_AUDIO]…
+
+SYSTEM = Path('/opt/nexus/outils/voix')          # posé là par l'image Live
+# D'où NEXUS accepte de télécharger ses voix : les hôtes de Hugging Face et de PyPI, et rien d'autre.
+HOSTS = re.compile(r'(?:huggingface\.co|[a-z0-9.-]+\.hf\.co|[a-z0-9.-]+\.huggingface\.co|files\.pythonhosted\.org)')
+
+# Des mots que NEXUS entend souvent, donnés en exemple à whisper.cpp : un tiers d'erreurs en moins sur les ordres
+# courts, sans effet sur les autres phrases ni sur le bruit (mesuré).
+VOCABULARY = ("Nexus, vide la corbeille. Éteins la lumière du salon. Quelle est la température du processeur ? "
+              "Ajoute du pain à la liste de courses. Rappelle-moi demain.")
+# Des confusions constatées aux essais. Aucune n'est du français correct, sauf en tête de phrase où l'ordre est évident.
+MISHEARD = ((re.compile(r'^(?:vide|vite|vid|vides|avec|vie de) la corbei(?:lle)?\b', re.I), 'Vide la corbeille'),
+            (re.compile(r'^rapp?el+e[ -]moi\b', re.I), 'Rappelle-moi'),
+            (re.compile(r'\bdu lettre\b', re.I), 'du lait'), (re.compile(r'\bpar[ -]?feu\b', re.I), 'pare-feu'))
 
 Run = Callable[[list[str], int], tuple[int, bytes]]
 
@@ -48,30 +63,59 @@ def _exec(argv: list[str], timeout: int) -> tuple[int, bytes]:
         return 1, b''
 
 
+def download(url: str, target: Path, digest: str, what: str = 'du modèle de voix') -> None:
+    """Télécharge un fichier et le refuse s'il n'a pas l'empreinte attendue."""
+    partial = target.with_suffix('.partiel')
+    sha = hashlib.sha256()
+    try:
+        with request.urlopen(request.Request(url, headers={'User-Agent': 'telechargement-modele'}), timeout=60) as response:
+            if not HOSTS.fullmatch(parse.urlsplit(response.geturl()).hostname or ''):
+                raise OllamaError(f'Téléchargement {what} : adresse inattendue, refusé')
+            with partial.open('wb') as out:
+                while True:
+                    block = response.read(1 << 20)
+                    if not block:
+                        break
+                    sha.update(block)
+                    out.write(block)
+    except OSError as exc:
+        partial.unlink(missing_ok=True)
+        raise OllamaError(f'Téléchargement {what} impossible ({type(exc).__name__})') from exc
+    if sha.hexdigest() != digest:
+        partial.unlink(missing_ok=True)
+        raise OllamaError(f'Téléchargement {what} : le fichier n\'a pas l\'empreinte attendue, il a été refusé')
+    os.replace(partial, target)
+
+
 def clean_transcript(text: str) -> str:
     """Le texte reconnu, sans les bruits entre crochets ni les phrases fantômes des silences."""
     text = ' '.join(NOISE.sub(' ', text).split()).strip(' -–—')
-    return '' if not text or GHOSTS.search(text) else text[:1000]
+    text = '' if not text or GHOSTS.search(text) else text[:1000]
+    return text if re.search(r'\w', text) else ''              # « … » : rien d'intelligible
 
 
 class Voice:
-    def __init__(self, base: Path, run: Run | None = None):
-        self.base, self._run = Path(base), run
+    def __init__(self, base: Path, run: Run | None = None, system: Path = SYSTEM):
+        self.base, self._run, self.system = Path(base), run, Path(system)
         self._lock = threading.Lock()         # une transcription à la fois : elle prend tous les cœurs
 
     # -- installation ---------------------------------------------------------------------
     @property
     def binary(self) -> Path:
-        return self.base / 'whisper.cpp' / 'build' / 'bin' / 'whisper-cli'
+        """Le moteur installé par toi, sinon celui de l'image Live."""
+        own, shipped = (root / 'whisper.cpp' / 'build' / 'bin' / 'whisper-cli' for root in (self.base, self.system))
+        return shipped if shipped.is_file() and not own.is_file() else own
 
     def model(self) -> Path | None:
-        for _name, (filename, _sha, _size) in MODELS.items():
-            if (self.base / filename).is_file():
-                return self.base / filename
+        for root in (self.base, self.system):
+            for _name, (filename, _sha, _size) in MODELS.items():
+                if (root / filename).is_file():
+                    return root / filename
         return None
 
-    def missing(self) -> list[str]:
-        """Ce qu'il manque pour que la voix marche (liste vide : tout est là)."""
+    def missing(self, recorded_here: bool = False) -> list[str]:
+        """Ce qu'il manque pour que la voix marche (liste vide : tout est là). Le son du micro du PC est déjà au bon
+        format : `recorded_here` ne demande pas ffmpeg."""
         if self._run is not None:
             return []
         missing = []
@@ -79,15 +123,19 @@ class Voice:
             missing.append('le moteur de transcription (nexus voix installer)')
         if self.model() is None:
             missing.append('son modèle (nexus voix installer)')
-        if shutil.which('ffmpeg', path=TOOLS_PATH) is None:
+        if not recorded_here and shutil.which('ffmpeg', path=TOOLS_PATH) is None:
             missing.append('ffmpeg (sudo apt install ffmpeg)')
         return missing
 
     def installed(self) -> bool:
         return not self.missing()
 
-    def install(self, model: str = 'small', *, source: str = SOURCE, say: Callable[[str], None] = print) -> None:
-        """Télécharge whisper.cpp à la version épinglée, le compile, récupère le modèle et vérifie son empreinte."""
+    def install(self, model: str = 'small', *, source: str = SOURCE, say: Callable[[str], None] = print,
+                portable: bool = False) -> None:
+        """Télécharge whisper.cpp à la version épinglée, le compile, récupère le modèle et vérifie son empreinte.
+
+        `portable` : pour l'image Live, un moteur qui choisit au démarrage le code adapté au processeur, au lieu
+        d'être compilé pour celui de la machine qui le construit."""
         if model not in MODELS:
             raise OllamaError(f'Modèle de voix inconnu. Choix : {", ".join(MODELS)}')
         for tool, package in (('git', 'git'), ('cmake', 'cmake'), ('c++', 'build-essential'), ('ffmpeg', 'ffmpeg')):
@@ -113,12 +161,15 @@ class Voice:
             git('checkout', '-q', '--detach', 'FETCH_HEAD')
             if git('rev-parse', 'HEAD') != PINNED_COMMIT:
                 raise OllamaError('La version téléchargée du moteur de voix n\'est pas celle attendue')
-        if not self.binary.is_file():
+        built = code / 'build' / 'bin' / 'whisper-cli'
+        if not built.is_file():
+            flags = (['-DGGML_NATIVE=OFF', '-DGGML_BACKEND_DL=ON', '-DGGML_CPU_ALL_VARIANTS=ON',
+                      '-DCMAKE_BUILD_RPATH_USE_ORIGIN=ON'] if portable else [])
             say('Compilation du moteur de voix (quelques minutes)…')
             for argv in (['cmake', '-S', str(code), '-B', str(code / 'build'), '-DCMAKE_BUILD_TYPE=Release',
-                          '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_SERVER=OFF'],
-                         ['cmake', '--build', str(code / 'build'), '--config', 'Release', '--target', 'whisper-cli',
-                          '-j', str(os.cpu_count() or 2)]):
+                          '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_SERVER=OFF', *flags],
+                         ['cmake', '--build', str(code / 'build'), '--config', 'Release',
+                          *([] if portable else ['--target', 'whisper-cli']), '-j', str(os.cpu_count() or 2)]):
                 done = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=3600)
                 if done.returncode != 0:
                     raise OllamaError('Compilation du moteur de voix impossible : '
@@ -127,42 +178,17 @@ class Voice:
         target = self.base / filename
         if not target.is_file():
             say(f'Téléchargement du modèle de voix « {model} » ({size // 2**20} Mo)…')
-            self._download(MODEL_URL + filename, target, digest)
+            download(MODEL_URL + filename, target, digest)
         for other, (name, _sha, _size) in MODELS.items():      # un seul modèle : le dernier demandé
             if other != model:
                 (self.base / name).unlink(missing_ok=True)
-
-    @staticmethod
-    def _download(url: str, target: Path, digest: str) -> None:
-        partial = target.with_suffix('.partiel')
-        sha = hashlib.sha256()
-        try:
-            with request.urlopen(request.Request(url, headers={'User-Agent': 'telechargement-modele'}), timeout=60) as response:
-                host = parse.urlsplit(response.geturl()).hostname or ''
-                if not (host == 'huggingface.co' or host.endswith('.hf.co') or host.endswith('.huggingface.co')):
-                    raise OllamaError('Le modèle de voix est proposé depuis une adresse inattendue : téléchargement refusé')
-                with partial.open('wb') as out:
-                    while True:
-                        block = response.read(1 << 20)
-                        if not block:
-                            break
-                        sha.update(block)
-                        out.write(block)
-        except OSError as exc:
-            partial.unlink(missing_ok=True)
-            raise OllamaError(f'Téléchargement du modèle de voix impossible ({type(exc).__name__})') from exc
-        if sha.hexdigest() != digest:
-            partial.unlink(missing_ok=True)
-            raise OllamaError('Le modèle de voix téléchargé n\'a pas l\'empreinte attendue : il a été refusé')
-        os.replace(partial, target)
 
     # -- transcription --------------------------------------------------------------------
     def transcribe(self, audio: bytes) -> str:
         """Le texte dit dans l'enregistrement ('' si rien d'intelligible). L'enregistrement n'est pas gardé."""
         if not audio or len(audio) > MAX_AUDIO:
             raise OllamaError('Enregistrement vide ou trop long (une minute et demie au plus)')
-        if self.missing():
-            raise OllamaError('La voix n\'est pas installée sur le PC : ' + ' ; '.join(self.missing()))
+        self._ready()
         run = self._run or _exec
         with self._lock, tempfile.TemporaryDirectory(prefix='nexus-voix-') as tmp:
             source, wav = Path(tmp) / 'question', Path(tmp) / 'question.wav'
@@ -172,18 +198,49 @@ class Voice:
                               '-t', str(MAX_SECONDS), '-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', str(wav)], 60)
             if code != 0 or not wav.is_file() or wav.stat().st_size < 8000:        # moins d'un quart de seconde
                 raise OllamaError('Enregistrement illisible ou trop court : réessaie en parlant un peu plus longtemps')
-            model = self.model() or Path('modele')
-            code, out = run([str(self.binary), '-m', str(model), '-f', str(wav), '-l', 'fr', '-nt', '-np',
-                             '-t', str(min(8, os.cpu_count() or 2))], 180)
-            if code != 0:
-                raise OllamaError('La transcription a échoué (moteur de voix)')
+            return self._recognise(run, wav, [])
+
+    def transcribe_pcm(self, pcm: bytes) -> str:
+        """Une question prise au micro du PC (16 kHz, 16 bits, une voie), en réglage rapide : quelqu'un attend.
+
+        whisper.cpp étudie toujours une fenêtre de 30 secondes. Pour une phrase courte, une fenêtre raccourcie et
+        une seule piste à la fois divisent l'attente par deux (3,1 s → 1,4 s), pour très peu de mots perdus."""
+        seconds = len(pcm) / 32000
+        if seconds < 0.25:
+            return ''
+        self._ready(recorded_here=True)
+        window = max(768, int(seconds * 50) + 256)
+        options = ['-bs', '1', '-bo', '1', '--prompt', VOCABULARY] + (['-ac', str(window)] if window < 1500 else [])
+        with self._lock, tempfile.TemporaryDirectory(prefix='nexus-voix-') as tmp:
+            path = Path(tmp) / 'question.wav'
+            with wave.open(str(path), 'wb') as sound:
+                sound.setnchannels(1)
+                sound.setsampwidth(2)
+                sound.setframerate(16000)
+                sound.writeframes(pcm[:MAX_SECONDS * 32000])
+            text = self._recognise(self._run or _exec, path, options)
+        for wrong, right in MISHEARD:
+            text = wrong.sub(right, text)
+        return text
+
+    def _ready(self, recorded_here: bool = False) -> None:
+        missing = self.missing(recorded_here)
+        if missing:
+            raise OllamaError('La voix n\'est pas installée sur le PC : ' + ' ; '.join(missing))
+
+    def _recognise(self, run: Run, wav: Path, options: list[str]) -> str:
+        model = self.model() or Path('modele')
+        code, out = run([str(self.binary), '-m', str(model), '-f', str(wav), '-l', 'fr', '-nt', '-np',
+                         '-t', str(min(8, os.cpu_count() or 2)), *options], 180)
+        if code != 0:
+            raise OllamaError('La transcription a échoué (moteur de voix)')
         return clean_transcript(out.decode('utf-8', errors='replace'))
 
     def describe(self) -> list[str]:
-        missing = self.missing()
+        missing = self.missing(recorded_here=True)
         if missing:
-            return ['Voix : pas prête. Il manque ' + ' ; '.join(missing) + '.']
-        model = self.model()
-        name = next((n for n, (f, _s, _z) in MODELS.items() if model is not None and f == model.name), '?')
-        return [f'Voix : prête (whisper.cpp, modèle « {name} »). Bouton micro dans l\'appli du téléphone.']
-
+            return ['Écoute : pas prête. Il manque ' + ' ; '.join(missing) + '.']
+        name = next((n for n, (filename, _s, _z) in MODELS.items() if self.model() and self.model().name == filename), '?')
+        lines = [f'Écoute : prête (whisper.cpp, modèle « {name} »).']
+        extra = self.missing()          # ce qu'il faut de plus pour les enregistrements du téléphone
+        return lines + (['Écoute du téléphone : il manque ' + ' ; '.join(extra) + '.'] if extra else [])

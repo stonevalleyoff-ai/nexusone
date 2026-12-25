@@ -602,6 +602,27 @@ class VoiceApiTest(ServerCase):
         self.assertEqual(self.call('POST', '/api/voix', b'silence')[1], {'texte': ''})
 
 
+class SpeechApiTest(ServerCase):
+    def test_the_phone_gets_the_voice_of_the_pc(self):
+        import io
+        import wave
+        from tests.test_parole import fake_speech
+        self.pair()
+        self.assertFalse(self.call('GET', '/api/etat')[1]['parole'])                     # pas installée : le téléphone lit lui-même
+        self.assertEqual(self.call('POST', '/api/parole', {'texte': 'Bonjour.'})[0], 422)
+        self.home.speech = fake_speech(Path(self.tmp.name) / 'parole')
+        self.assertTrue(self.call('GET', '/api/etat')[1]['parole'])
+        status, sound, headers = self.call('POST', '/api/parole', {'texte': 'Bonjour. **Tout** va bien.'})
+        self.assertEqual((status, headers['Content-Type']), (200, 'audio/wav'))
+        with wave.open(io.BytesIO(sound)) as opened:
+            self.assertGreater(opened.getnframes(), 1000)
+        self.assertIn("media-src 'self' blob:", headers['Content-Security-Policy'])
+        for wrong in ({}, {'texte': '  '}, {'texte': 5}, {'texte': 'x' * 20_001}):
+            self.assertEqual(self.call('POST', '/api/parole', wrong)[0], 400)
+        self.assertEqual(self.call('POST', '/api/parole', {'texte': 'a'}, cookie=None)[0], 401)
+        self.assertEqual(self.call('POST', '/api/parole', {'texte': 'a'}, headers={'X-Nexus': None})[0], 403)
+
+
 class MailApiTest(ServerCase):
     def test_important_mail_is_listed_and_accounts_stay_on_the_pc(self):
         self.pair()

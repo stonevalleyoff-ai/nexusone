@@ -1,4 +1,4 @@
-# NEXUS 0.37 — un assistant IA local, sur clé USB ou en serveur maison
+# NEXUS 0.38 — un assistant IA local, sur clé USB ou en serveur maison
 
 On démarre un ordinateur sur une clé USB, sans rien installer ni toucher au disque interne. On arrive sur un bureau Debian 13 (XFCE, en français). La fenêtre NEXUS s'ouvre toute seule : on discute avec une IA qui tourne **entièrement sur la machine** (Ollama, modèle `qwen3:1.7b` préchargé), sans Internet et sans compte.
 
@@ -43,7 +43,7 @@ sudo ./live/build-iso.sh --ollama-version 0.40.16 \
 ./live/build-iso.sh --prepare-only                         # génère la configuration, sans root ni réseau
 ```
 
-L'image fait environ 3 Go. Les bibliothèques GPU (CUDA, ROCm) d'Ollama sont retirées : elles pèsent 2,4 Go et ne servent à rien sans pilote propriétaire. Pour les garder, ajouter `--keep-gpu`. Si l'image dépasse la limite de 4 Gio d'un fichier ISO, le script s'arrête avec un message clair.
+L'image fait environ 3 Go, et près de 3,5 Go avec la voix ajoutée dans la 0.38. Les bibliothèques GPU (CUDA, ROCm) d'Ollama sont retirées : elles pèsent 2,4 Go et ne servent à rien sans pilote propriétaire. Pour les garder, ajouter `--keep-gpu`. Si l'image dépasse la limite de 4 Gio d'un fichier ISO, le script s'arrête avec un message clair.
 
 ## 2. Tester dans une machine virtuelle
 
@@ -631,10 +631,55 @@ Ce qu'il faut savoir :
 - **Les pièces jointes ne sont pas récupérées** pour l'instant : une facture en PDF jointe à un courriel n'arrive pas dans tes documents.
 - **La relève envoie ton adresse IP et ton identifiant à ton fournisseur de messagerie**, comme n'importe quel logiciel de courrier. Rien d'autre ne sort.
 
+## Parler avec NEXUS au PC : l'oreille, le modèle et la bouche (0.38)
+
+```bash
+nexus voix installer              # une fois : whisper.cpp et son modèle, Piper et une voix (environ 700 Mo)
+nexus voix conversation           # au terminal ; dans la fenêtre : bouton « Parler »
+nexus voix choisir pierre         # siwis (par défaut), jessica, pierre ou gilles
+nexus voix vitesse 1.15           # 1 : normale
+nexus voix parler "Bonjour"       # --fichier bonjour.wav pour écrire un fichier
+```
+
+Clique sur **Parler**, attends la note, pose ta question. NEXUS s'arrête d'écouter quand tu te tais, écrit ce qu'il a compris, et **répond à voix haute, phrase par phrase, pendant que la suite s'écrit**. Avec **Mains libres**, il réécoute après chaque réponse, jusqu'à « merci, c'est tout » ou un silence de 8 secondes. **Échap** coupe le micro et la voix ; la réponse continue à l'écran.
+
+La chaîne : micro → [whisper.cpp](https://github.com/ggml-org/whisper.cpp) → le modèle de dialogue → [Piper](https://github.com/OHF-Voice/piper1-gpl) → haut-parleur. **Tout tourne sur le PC.**
+
+- **Pas d'écoute permanente** : le micro s'ouvre quand tu cliques, le temps d'une question. Pas de mot d'éveil. NEXUS n'écoute pas pendant qu'il parle.
+- **Rien n'est gardé** : ni ton enregistrement, ni la voix fabriquée.
+- **Un « oui » entendu ne valide rien.** Pour vider la corbeille ou fusionner des fichiers, il faut cliquer. La transcription se trompe trop souvent sur les mots courts pour lui confier un geste définitif.
+- **La réponse est faite pour être écoutée** : courte, sans liste ; les unités et les dates sont dites en toutes lettres, le code et les tableaux restent à l'écran. Au-delà de 900 caractères, la suite aussi.
+- **Quand il doit consulter quelque chose, il dit « Je regarde »** au lieu de laisser un silence.
+- **Piper n'est pas mêlé au code de NEXUS** : c'est un programme séparé (licence GPL-3.0), lancé par sa ligne de commande. Chaque fichier téléchargé est vérifié par son empreinte ; pas de `pip`, rien d'installé dans le système. Il faut Python 3.12, 3.13 ou 3.14.
+- **Les voix ont été choisies aussi pour leur licence** : siwis (CC-BY 4.0), jessica et pierre (CC-BY-SA 4.0), gilles (CC0).
+
+**Mesures** (4 cœurs sans carte graphique, `qwen3.5:2b`, micro et haut-parleur virtuels, questions dites par une voix de synthèse) :
+
+| Question dite, aucun modèle chargé au départ | Première parole après la fin de l'écoute |
+| --- | --- |
+| « Combien de mémoire est libre sur ce PC ? » | 1,6 s (« Je regarde », puis la réponse) |
+| « Quelle est la capitale de l'Italie ? » | 3,1 s |
+| « Ajoute du lait à la liste de courses. » | 1,6 s |
+| « Explique-moi simplement à quoi sert un pare-feu. » | 3,4 s |
+| « Combien font douze fois quinze ? » | 2,9 s |
+
+La fin de l'écoute elle-même demande 1,1 s de silence. Dans le détail : transcription 1,2 à 1,6 s (3,1 s avec les anciens réglages), première phrase du modèle 1 à 4 s, voix 0,2 s par phrase.
+
+Le premier essai mettait **27 s** à dire son premier mot. Deux causes, corrigées aussi pour les questions tapées : NEXUS préchargeait son modèle avec une taille de contexte différente de celle des questions, et Ollama le rechargeait entièrement ; et il réveillait le modèle des souvenirs même quand il n'y en a aucun.
+
+Ce qu'il faut savoir :
+
+- **La transcription se trompe encore.** Sur 24 ordres courts dits par deux voix de synthèse, 9 et 13 mots faux sur 64 ; sur 10 vrais enregistrements téléphoniques, 18 % des mots. Lis ce que NEXUS a écrit avant de croire sa réponse.
+- **Un mot mal compris donne une réponse absurde, dite avec assurance.** « Pare-feu » écrit « parfeu » est devenu « une petite boîte en bois ». Cette confusion est corrigée, d'autres viendront.
+- **« C'est tout » et « stop » se disent quand il écoute**, pas pendant qu'il parle : pour l'interrompre, Échap ou le bouton.
+- Il faut `git`, `cmake`, `build-essential` et `pulseaudio-utils`.
+
+**Pas vérifié** : un vrai micro, un vrai haut-parleur, une voix humaine dans une pièce bruyante, un mini-PC. Sur un processeur plus lent que celui de l'essai, l'attente s'allonge d'autant.
+
 ## Parler à NEXUS depuis le téléphone (0.22)
 
 ```bash
-nexus voix installer        # sur le PC, une fois : moteur de transcription local et son modèle (465 Mo)
+nexus voix installer        # sur le PC, une fois : l'oreille (465 Mo) et la bouche (150 Mo)
 nexus voix                  # prête ou non, et ce qu'il manque
 nexus voix essai fichier.wav
 ```
@@ -643,7 +688,7 @@ Une fois la voix installée, un bouton micro apparaît dans l'appli à côté d'
 
 Comment c'est fait :
 
-- **Rien ne quitte la maison.** Le téléphone envoie l'enregistrement au PC ; le PC le transcrit avec [whisper.cpp](https://github.com/ggml-org/whisper.cpp), un moteur local. La réponse est lue par la synthèse vocale du téléphone lui-même. Aucun service de reconnaissance vocale en ligne n'est utilisé.
+- **Rien ne quitte la maison.** Le téléphone envoie l'enregistrement au PC ; le PC le transcrit avec [whisper.cpp](https://github.com/ggml-org/whisper.cpp), un moteur local. La réponse est dite par la voix de NEXUS, fabriquée sur le PC (depuis la 0.38), ou par celle du téléphone si le PC n'en a pas. Aucun service de reconnaissance vocale en ligne n'est utilisé.
 - **L'enregistrement n'est pas gardé** : converti, transcrit, effacé.
 - **Le moteur est tenu par NEXUS**, comme colibrì : téléchargé à une version précise (1.9.6), compilé sur place, modèle vérifié par son empreinte avant d'être accepté.
 - **Les silences ne deviennent pas des questions** : ce type de moteur « entend » parfois des phrases de sous-titres dans un silence ; elles sont écartées.
@@ -1586,7 +1631,7 @@ Le prompt du premier tour reste minimal, et les consignes de rédaction (citer l
 ## 8. Développer
 
 ```bash
-python3 -m unittest discover -s tests -t .   # 570 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
+python3 -m unittest discover -s tests -t .   # 605 tests : faux serveurs (dont Home Assistant) Ollama et colibrì, faux moteur géré, faux documents, mémoire, savoir-faire, tâches,
                                              # et un test de non-régression par défaut trouvé en relecture (tests/test_revue.py)
 python3 -m tests.bench_modele                # banc d'essai d'un modèle (demande un moteur qui tourne), faux système, interface sous X
 python3 -m tests.bench_ocr                   # mesure de la reconnaissance de texte (demande tesseract et ImageMagick)
@@ -1613,7 +1658,8 @@ Le code est en Python 3.11+ et n'utilise que la bibliothèque standard.
 | `nexus/service.py` | NEXUS en service du PC : fichier systemd et son enfermement, commandes à lancer, programmes manquants |
 | `nexus/alerts.py` | alertes sur téléphone verrouillé : relais en lecture seule au protocole ntfy, sans service tiers |
 | `nexus/vpn.py` | tunnel privé WireGuard : clés, réglages du PC et des appareils, sans service tiers |
-| `nexus/voice.py` | la voix : moteur de transcription local tenu par NEXUS, conversion et nettoyage |
+| `nexus/voice.py` | l'oreille : moteur de transcription local tenu par NEXUS, conversion et nettoyage |
+| `nexus/parole.py` | la bouche (Piper), le micro et le haut-parleur du PC, la fin de parole, le texte dit à voix haute |
 | `nexus/mail.py` | courrier en lecture seule : relève, tri, résumés, signalement de l'hameçonnage |
 | `nexus/journal.py`, `nexus/news.py` | le journal du matin : collecte, mise en page, PDF, impression ; actualités choisies d'après les souvenirs |
 | `nexus/web/` | l'appli du téléphone (HTML, CSS, JavaScript sans dépendance) |
@@ -1660,6 +1706,7 @@ Vérifié pendant le développement, sur un hôte Ubuntu 24.04 :
 | 0.20 : journal du matin composé avec les vrais flux d'actualités, PDF de deux pages, lu depuis l'appli | OK en 25 s ; impression non essayée |
 | 0.21 : tri de huit faux courriels par les deux modèles, relève contre un faux serveur de messagerie | 8/8 ; vraies boîtes Gmail et La Poste non essayées |
 | 0.22 : question dictée dans l'appli avec une vraie voix, transcrite par le moteur local, réponse lue à voix haute | OK en 3,3 s ; 24 enregistrements publics mesurés (voir la section) |
+| 0.38 : conversation parlée complète, micro et haut-parleur virtuels, modèle réel, dans la fenêtre et au terminal | OK : première parole en 1,6 à 3,4 s ; interruption, silence et « oui » entendu essayés ; moteurs de la clé essayés dans un Debian 13 |
 | 0.23 : vrai tunnel WireGuard entre deux réseaux isolés, NEXUS joint par le tunnel avec l'autorité de la maison, appareil retiré | OK (5 vérifications dans la section) ; box et téléphone réels non essayés |
 | 0.24 : alertes reçues par de vrais clients (curl, Node, Chromium) sur un serveur chiffré, rappel d'agenda compris | OK (6 vérifications dans la section) ; appli ntfy sur un vrai téléphone non essayée |
 | 0.25 : service installé sous un vrai systemd, enfermement sondé (15 interdits refusés, 6 actions utiles possibles), usage complet, arrêt brutal, redémarrage | OK (détail dans la section) ; vrai mini-PC, tunnel au démarrage et gros moteur non essayés |

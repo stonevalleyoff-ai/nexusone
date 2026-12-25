@@ -94,11 +94,11 @@ class Fleet:
             return ModelInfo(name=model, thinking=True, context_length=None, tools=True)
         return self.ollama.show(model)
 
-    def load(self, model: str, keep_alive: str = '30m') -> None:
+    def load(self, model: str, keep_alive: str = '30m', num_ctx: int | None = None) -> None:
         if self.engine_of(model) == 'colibri':
             self._serving()
         else:
-            self.ollama.load(model, keep_alive)
+            self.ollama.load(model, keep_alive, num_ctx)
 
     def unload(self, model: str) -> None:
         (self.colibri if self.engine_of(model) == 'colibri' else self.ollama).unload(model)

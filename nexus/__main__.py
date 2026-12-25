@@ -19,7 +19,7 @@
   python3 -m nexus sauvegarde … copie chiffrée sur un autre disque : installer DOSSIER, maintenant, etat, restaurer DOSSIER
   python3 -m nexus service …    NEXUS démarre avec le PC, enfermé par systemd : installer, etat, journal, retirer
   python3 -m nexus alertes …    alertes sur téléphone verrouillé, sans tiers : activer, essai, discret oui|non, renouveler
-  python3 -m nexus voix …       parler à NEXUS depuis le téléphone : installer, etat, essai FICHIER
+  python3 -m nexus voix …       parler avec NEXUS, au PC ou au téléphone : installer, conversation, choisir VOIX, parler "Bonjour"
   python3 -m nexus courrier …   courrier en lecture seule : ajouter gmail ADRESSE, relever, retirer NOM
   python3 -m nexus journal …    le journal du matin : composer le numéro du jour, liste, reglages imprimer oui
   python3 -m nexus maison …     Home Assistant : installer, brancher ADRESSE, appareils, autoriser ENTITE, commander ENTITE ACTION
@@ -37,6 +37,7 @@ from dataclasses import replace
 from pathlib import Path
 import json
 import sys
+import threading
 import time
 
 from . import __version__
@@ -116,22 +117,29 @@ def cmd_status(args, settings: Settings) -> int:
 
 def _answer(assistant: Assistant, conversation: int, model: str, question: str,
             telemetry: Telemetry, watcher: Watcher, use_tools: bool = True, interactive: bool = False,
-            deep: bool = False, technique: bool = False) -> None:
+            deep: bool = False, technique: bool = False, speaker=None) -> Turn:
     sample = telemetry.sample()
     watcher.update(sample)
     turn = Turn()
     try:
         for item in assistant.reply(conversation, model, question,
                                     machine_context(sample, watcher.active()),
-                                    use_tools=use_tools, turn=turn, deep=deep, technique=technique):
+                                    use_tools=use_tools, turn=turn, deep=deep, technique=technique,
+                                    spoken=speaker is not None):
             if isinstance(item, ToolUse):
                 sys.stdout.write(f'[consulte : {item.label}]\n')
+                if speaker is not None:
+                    speaker.busy()
             else:
                 sys.stdout.write(item)
+                if speaker is not None:
+                    speaker.feed(item)
             sys.stdout.flush()
     except KeyboardInterrupt:
         print('\n[interrompu]')
-        return
+        if speaker is not None:
+            speaker.stop()
+        return turn
     if turn.skill_proposal:
         print(f'\n  Pour l\'activer : nexus savoir-faire valider {turn.skill_proposal}', end='')
     if turn.recalled:
@@ -158,6 +166,7 @@ def _answer(assistant: Assistant, conversation: int, model: str, question: str,
                 assistant.souvenirs.reject(souvenir_id)
         else:
             print(f'  NEXUS propose de retenir « {text} » : nexus souvenirs valider {souvenir_id}')
+    return turn
 
 
 def cmd_chat(args, settings: Settings) -> int:
@@ -585,21 +594,122 @@ def cmd_alertes(args, settings: Settings) -> int:
 
 
 def cmd_voix(args, settings: Settings) -> int:
-    """La voix : moteur de transcription local (whisper.cpp), tenu par NEXUS."""
-    voice = settings.open_voice()
+    """Parler avec NEXUS : l'oreille (whisper.cpp) et la bouche (Piper), tenues par NEXUS sur ce PC."""
+    from .parole import TIMBRES
+    voice, speech = settings.open_voice(), settings.open_speech()
+    value = ' '.join(args.valeur or [])
     if args.action == 'installer':
-        voice.install(args.valeur or 'small')
-        print('Voix installée. Dans l\'appli du téléphone, un bouton micro apparaît à côté d\'« Envoyer ».')
+        speech.install()
+        voice.install(value or 'small')
+        print('Voix installée. Dans la fenêtre de NEXUS : bouton « Parler ». Au terminal : nexus voix conversation.')
     elif args.action == 'essai':
-        if not args.valeur:
+        if not value:
             raise ValueError('préciser un fichier audio : nexus voix essai enregistrement.wav')
         started = time.monotonic()
-        text = voice.transcribe(Path(args.valeur).expanduser().read_bytes())
+        text = voice.transcribe(Path(value).expanduser().read_bytes())
         print(f'« {text} »' if text else '(rien d\'intelligible)')
         print(f'  transcrit en {time.monotonic() - started:.1f} s')
+    elif args.action == 'parler':
+        if not value:
+            raise ValueError('préciser un texte : nexus voix parler "Bonjour"')
+        _speak(speech, value, args.fichier)
+    elif args.action == 'choisir':
+        if value not in TIMBRES:
+            for name, timbre in TIMBRES.items():
+                print(f"  {'→' if name == speech.timbre else ' '} {name:8} {timbre.label:6} {timbre.licence}")
+            print('Pour en changer : nexus voix choisir NOM')
+            return 0 if not value else 2
+        speech.choose(value)
+        print(f'Voix : {value}.')
+        if speech.installed():
+            _speak(speech, 'Bonjour, voici ma nouvelle voix.', None)
+    elif args.action == 'vitesse':
+        speech.set_speed(float(value.replace(',', '.') or 1))
+        print(f'Vitesse : {speech.speed:g}')
+    elif args.action == 'conversation':
+        return _talk(settings)
     else:
-        print('\n'.join(voice.describe()))
+        print('\n'.join(voice.describe() + speech.describe()))
     return 0
+
+
+def _speak(speech, text: str, target: str | None) -> None:
+    if target:
+        Path(target).expanduser().write_bytes(speech.wav(text))
+        print(f'Écrit : {target}')
+        return
+    from .parole import Speaker, sound_missing
+    if sound_missing():
+        raise OllamaError('Il manque ' + sound_missing()[0])
+    speaker = Speaker(speech)
+    try:
+        speaker.feed(text)
+        speaker.finish()
+        speaker.wait()
+    except KeyboardInterrupt:
+        speaker.stop()
+    if speaker.error:
+        raise OllamaError(speaker.error)
+
+
+def _talk(settings: Settings) -> int:
+    """La conversation au micro, au terminal : NEXUS écoute, répond à voix haute, réécoute. Ctrl+C pour sortir."""
+    from .parole import CONSENT_NOTE, is_consent, is_goodbye
+    dialogue = settings.open_dialogue()
+    if dialogue.missing():
+        raise OllamaError('Pour parler avec NEXUS, il manque : ' + ' ; '.join(dialogue.missing()))
+    client = settings.open_client()
+    chooser = settings.open_chooser(client)
+    telemetry, watcher = Telemetry(), Watcher(load_rules_file(settings.rules_path))
+    telemetry.sample()
+    states = {'attente': 'J\'écoute…', 'parole': 'Je t\'entends…', 'comprend': 'J\'écris ce que tu as dit…'}
+    with Store(settings.db_path) as store:
+        library = settings.open_library(client, lambda: chooser.pick('fond').name)
+        agenda = settings.open_agenda()
+        toolbox = Toolbox(Env(library=library, agenda=agenda, mailbox=settings.open_mailbox(), maison=settings.open_maison(),
+                              technique=settings.open_technique(client)))
+        toolbox.env.autonomy = settings.open_autonomy(library, agenda, settings.open_planner())
+        assistant = Assistant(client, store, num_ctx=settings.num_ctx, toolbox=toolbox, chooser=chooser, agenda=agenda,
+                              souvenirs=settings.open_souvenirs(client), skills=settings.open_skills(toolbox))
+        conversation, speaker, proposed = store.new_conversation(), None, False
+        print('Parle après la note. « Merci, c\'est tout », un silence ou Ctrl+C pour finir.')
+        try:
+            while True:
+                threading.Thread(target=assistant.get_ready, args=(AUTO,), daemon=True).start()   # pendant que tu parles
+                heard = dialogue.listen(heard=lambda state: print(f'\r{states[state]:30}', end='', flush=True))
+                print('\r' + ' ' * 30 + '\r', end='')
+                speaker = heard.speaker
+                if not heard.text:
+                    print('Je n\'ai rien entendu : je m\'arrête là.')
+                    return 0
+                print(f'\nVous > {heard.text}')
+                if is_goodbye(heard.text):
+                    speaker.stop()
+                    return 0
+                print('NEXUS > ', end='')
+                if proposed and is_consent(heard.text):
+                    note = CONSENT_NOTE.replace('clique sur « Oui » ou « Non » à l\'écran', 'passe par « nexus activite »')
+                    print(note)
+                    speaker.feed(note)
+                else:
+                    try:
+                        proposed = _answer(assistant, conversation, AUTO, heard.text, telemetry, watcher, settings.tools,
+                                           speaker=speaker).act is not None
+                    except OllamaError as exc:
+                        print(f'\nErreur : {exc}')
+                        speaker.stop()
+                        return 1
+                speaker.finish()
+                speaker.wait()
+                if speaker.error:
+                    raise OllamaError(speaker.error)
+                if speaker.first_sound:
+                    print(f'  (première parole {speaker.first_sound - heard.ended:.1f} s après ta question)')
+        except KeyboardInterrupt:
+            if speaker is not None:
+                speaker.stop()
+            print()
+            return 0
 
 
 def cmd_courrier(args, settings: Settings) -> int:
@@ -1515,9 +1625,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('action', nargs='?', default='etat', choices=['etat', 'installer', 'ajouter', 'retirer'])
     p.add_argument('valeur', nargs='?', help='adresse publique de la maison (installer), ou nom de l\'appareil')
     p.add_argument('--port', type=int, default=51820, help='port UDP du tunnel (défaut 51820)')
-    p = sub.add_parser('voix', help='parler à NEXUS depuis le téléphone (etat, installer [small|base], essai FICHIER)')
-    p.add_argument('action', nargs='?', default='etat', choices=['etat', 'installer', 'essai'])
-    p.add_argument('valeur', nargs='?', help='modèle à installer (small par défaut, base : plus léger), ou fichier audio à essayer')
+    p = sub.add_parser('voix', help='parler avec NEXUS : etat, installer [small|base], conversation, parler TEXTE, choisir [VOIX], '
+                                    'vitesse 1.1, essai FICHIER')
+    p.add_argument('action', nargs='?', default='etat',
+                   choices=['etat', 'installer', 'conversation', 'parler', 'choisir', 'vitesse', 'essai'])
+    p.add_argument('valeur', nargs='*', help='texte à dire, voix, vitesse (1 : normale), modèle d\'écoute, ou fichier à transcrire')
+    p.add_argument('--fichier', help='avec « parler » : écrire un fichier .wav au lieu de jouer le son')
     p = sub.add_parser('courrier', help='courrier en lecture seule (voir, ajouter gmail|laposte ADRESSE, retirer NOM, relever)')
     p.add_argument('action', nargs='?', default='voir', choices=['voir', 'ajouter', 'retirer', 'relever'])
     p.add_argument('valeur', nargs='?', help='gmail ou laposte (ajouter), nom de la boîte (retirer)')
