@@ -89,8 +89,8 @@ function note(bloc, classe, texte) {
 function accueil() {
   $('messages').replaceChildren();
   ajouterMessage('assistant', 'Bonjour. Je tourne sur le PC de la maison : tes questions et tes documents ' +
-    'n\'en sortent pas. Je peux expliquer, rédiger, chercher dans tes documents et examiner le PC. ' +
-    'Je ne fais que lire : je ne modifie jamais rien.');
+    'n\'en sortent pas, sauf si tu demandes une recherche sur Internet. Je peux expliquer, rédiger, chercher dans tes documents et examiner le PC. ' +
+    'Ce que je fais sur tes fichiers est noté dans l\'activité de NEXUS et peut être défait, sauf un nettoyage que tu as validé.');
 }
 
 async function ouvrirConversation(numero) {

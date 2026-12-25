@@ -166,16 +166,25 @@ class NexusDesktop:
         self.alerts.pack(fill='x')
 
         self._section(side, 'Assistant')
-        self._button(side, 'Ce que NEXUS sait de moi', self.open_memory).pack(fill='x')
-        self._button(side, 'Savoir-faire', self.open_skills).pack(fill='x', pady=(6, 0))
-        self._button(side, 'Agenda', self.open_agenda).pack(fill='x', pady=(6, 0))
-        self._button(side, 'Notices techniques', self.open_notices).pack(fill='x', pady=(6, 0))
-        self._button(side, 'Atelier', self.open_atelier).pack(fill='x', pady=(6, 0))
-        self._button(side, 'Espace', self.open_espace).pack(fill='x', pady=(6, 0))
-        self._button(side, 'Activité de NEXUS', self.open_activity).pack(fill='x', pady=(6, 0))
-        self._button(side, 'Tâches planifiées', self.open_tasks).pack(fill='x', pady=(6, 0))
-        self.notes_button = self._button(side, 'Notifications', self.open_notifications)
-        self.notes_button.pack(fill='x', pady=(6, 0))
+        # Serré, les libellés courts deux par deux : sur un écran de 800 points de haut, la liste des conversations
+        # disparaissait sous les boutons.
+        rows = tk.Frame(side, bg=PANEL)
+        rows.pack(fill='x')
+        for column in (0, 1):
+            rows.columnconfigure(column, weight=1, uniform='boutons')
+        for row, entries in enumerate(([('Ce que NEXUS sait de moi', self.open_memory)],
+                                       [('Savoir-faire', self.open_skills), ('Agenda', self.open_agenda)],
+                                       [('Atelier', self.open_atelier), ('Espace', self.open_espace)],
+                                       [('Notices techniques', self.open_notices)],
+                                       [('Activité de NEXUS', self.open_activity)],
+                                       [('Tâches planifiées', self.open_tasks)],
+                                       [('Notifications', self.open_notifications)])):
+            for column, (text, command) in enumerate(entries):
+                button = self._button(rows, text, command)
+                button.configure(pady=3, padx=6, font=(FONT, 9))
+                button.grid(row=row, column=column, columnspan=1 if len(entries) > 1 else 2, sticky='ew',
+                            padx=(4 if column else 0, 0), pady=(0, 4))
+        self.notes_button = button
 
         self._section(side, 'Conversations')
         buttons = tk.Frame(side, bg=PANEL)
@@ -286,10 +295,10 @@ class NexusDesktop:
     def _welcome(self) -> None:
         self._clear()
         self._write('NEXUS\n', 'who_nexus')
-        self._write('Bonjour. Je tourne entièrement sur cet ordinateur : vos questions ne partent '
-                    'pas sur Internet. Je peux expliquer, rédiger, résumer vos documents, et examiner '
-                    'la machine (programmes, réseau, matériel, erreurs, disques) pour vous aider à '
-                    'diagnostiquer un problème. Je ne fais que lire : je ne modifie jamais rien.\n', 'nexus')
+        self._write('Bonjour. Je tourne entièrement sur cet ordinateur : tes questions ne partent pas sur Internet, '
+                    'sauf si tu me demandes d\'y chercher. Je peux expliquer, rédiger, calculer, retrouver ou convertir '
+                    'tes fichiers, et examiner la machine quand quelque chose ne va pas. Ce que je fais sur tes fichiers '
+                    'est noté dans « Activité de NEXUS » et peut être défait, sauf un nettoyage que tu as validé.\n', 'nexus')
 
     # -- Ollama -------------------------------------------------------------------
     def _set_status(self, text: str, colour: str = MUTED) -> None:
