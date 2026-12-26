@@ -33,7 +33,7 @@ Choisis en comparant six modèles récents sur huit demandes courantes en franç
 ./gradlew recordPaparazziDebug -Pcaptures          # une image de chaque écran, sans téléphone
 ```
 
-Avec un vrai modèle, sur un PC sous Linux :
+Avec un vrai modèle, sur un PC sous Linux (une vraie discussion, puis la fin du fichier reprise sur Hugging Face) :
 
 ```bash
 cmake -S app/src/main/cpp -B /tmp/moteur -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/moteur --target nexuspoche -j

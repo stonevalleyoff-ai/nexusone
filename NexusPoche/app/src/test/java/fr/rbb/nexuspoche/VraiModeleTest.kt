@@ -1,6 +1,7 @@
 package fr.rbb.nexuspoche
 
 import fr.rbb.nexuspoche.modele.Modele
+import fr.rbb.nexuspoche.modele.Telechargement
 import fr.rbb.nexuspoche.moteur.Fil
 import fr.rbb.nexuspoche.moteur.Fin
 import fr.rbb.nexuspoche.moteur.MoteurLlama
@@ -12,6 +13,31 @@ import java.io.File
 
 /** Avec le vrai moteur et un vrai modèle, sur un PC. Ignoré si on ne donne pas leurs chemins (voir README.md). */
 class VraiModeleTest {
+    /** La vraie adresse, le vrai renvoi, la reprise et l'empreinte, sans retélécharger des gigaoctets. */
+    @Test fun `la fin du fichier arrive de Hugging Face`() {
+        val modele = File(System.getProperty("nexus.modele") ?: "").also { assumeTrue(it.isFile) }
+        val choisi = Modele.entries.first { it.fichier == modele.name }
+        val dossier = File(modele.parentFile, "reprise").also { it.mkdirs() }
+        try {
+            val t = Telechargement(dossier)
+            val deja = choisi.taille - 20_000_000
+            modele.inputStream().use { e ->
+                t.provisoire(choisi).outputStream().use { s ->
+                    val bloc = ByteArray(1 shl 20)
+                    var reste = deja
+                    while (reste > 0) { val n = e.read(bloc, 0, minOf(reste, bloc.size.toLong()).toInt()); s.write(bloc, 0, n); reste -= n }
+                }
+            }
+            var premier = 0L
+            t.lancer(choisi, { true }, { if (premier == 0L) premier = it }, { })
+            assertTrue("reprend au lieu de recommencer : $premier", premier >= deja)
+            assertTrue(choisi.installe(dossier))
+            println("${choisi.fichier} : reprise à $deja octets, empreinte vérifiée")
+        } finally {
+            dossier.deleteRecursively()
+        }
+    }
+
     @Test fun discussion() {
         val modele = System.getProperty("nexus.modele")
         assumeTrue(modele != null && System.getProperty("nexus.moteur") != null)
