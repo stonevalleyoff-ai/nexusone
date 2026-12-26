@@ -13,27 +13,27 @@ class Annule : Exception("Téléchargement arrêté")
 class Refuse(message: String) : IOException(message)
 
 /**
- * Télécharge un modèle dans un fichier provisoire, qui garde sa progression : coupure, arrêt ou appli fermée, on
+ * Télécharge un fichier dans un fichier provisoire, qui garde sa progression : coupure, arrêt ou appli fermée, on
  * reprend où on en était. Le fichier ne prend son vrai nom qu'une fois son empreinte vérifiée.
  */
 class Telechargement(
     private val dossier: File,
     private val place: (File) -> Long = { it.usableSpace },
     private val attendre: (Long) -> Unit = { Thread.sleep(it) },
-    private val adresse: (Modele) -> String = { it.adresse },
+    private val adresse: (Distant) -> String = { it.adresse },
 ) {
-    fun provisoire(m: Modele) = File(dossier, m.fichier + ".partiel")
+    fun provisoire(m: Distant) = File(dossier, m.fichier + ".partiel")
 
     /** [surProgres] reçoit les octets déjà là ; [surVerification] la part vérifiée, de 0 à 100. */
-    fun lancer(m: Modele, continuer: () -> Boolean, surProgres: (Long) -> Unit, surVerification: (Int) -> Unit) =
+    fun lancer(m: Distant, continuer: () -> Boolean, surProgres: (Long) -> Unit, surVerification: (Int) -> Unit) =
         lancer(m, m.taille, m.sha256, continuer, surProgres, surVerification)
 
     internal fun lancer(
-        m: Modele, taille: Long, sha256: String,
+        m: Distant, taille: Long, sha256: String,
         continuer: () -> Boolean, surProgres: (Long) -> Unit, surVerification: (Int) -> Unit,
     ) {
-        dossier.mkdirs()
         val partiel = provisoire(m)
+        partiel.parentFile?.mkdirs()
         if (partiel.length() > taille) partiel.delete()
         val manque = taille - partiel.length()
         if (place(dossier) < manque + RESERVE) {
@@ -58,7 +58,7 @@ class Telechargement(
             partiel.delete()
             throw Refuse("Le fichier reçu est abîmé, il a été supprimé. Relance le téléchargement.")
         }
-        if (!partiel.renameTo(m.dans(dossier))) throw IOException("Le modèle n'a pas pu être enregistré.")
+        if (!partiel.renameTo(m.dans(dossier))) throw IOException("Le fichier n'a pas pu être enregistré.")
     }
 
     private fun recevoir(adresse: String, partiel: File, taille: Long, continuer: () -> Boolean, surProgres: (Long) -> Unit) {
@@ -69,7 +69,7 @@ class Telechargement(
                 HttpURLConnection.HTTP_PARTIAL -> Unit
                 HttpURLConnection.HTTP_OK -> if (debut > 0) partiel.delete()      // reprise refusée : depuis le début
                 in 500..599, 429 -> throw IOException("Le serveur a répondu $code")
-                else -> throw Refuse("Le modèle est introuvable (réponse $code du serveur).")
+                else -> throw Refuse("Le fichier est introuvable (réponse $code du serveur).")
             }
             var recu = partiel.length()
             FileOutputStream(partiel, true).use { sortie ->
@@ -136,5 +136,6 @@ class Telechargement(
         const val RESERVE = 500_000_000L
 
         fun enGo(octets: Long) = "%.1f\u00a0Go".format(java.util.Locale.FRANCE, octets / 1e9)
+        fun enMo(octets: Long) = "${octets / 1_000_000}\u00a0Mo"
     }
 }

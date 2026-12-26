@@ -29,6 +29,13 @@ class Processeur(private val racine: File = File("/")) {
      */
     val candidats: List<Int> get() = listOf(2, rapides, rapides + 2, coeurs).map { it.coerceIn(1, minOf(coeurs, 8)) }.distinct().sorted()
 
+    /**
+     * Les fils de l'IA pendant une conversation à la voix, si elle en a [fils] d'habitude. Piper ne calcule que par à-coups :
+     * essayé sur un PC, lui réserver des cœurs ralentit plus l'IA que de les partager. Avec six cœurs ou plus, les
+     * derniers apportent peu à l'IA : on lui en laisse deux.
+     */
+    fun enParlant(fils: Int) = if (coeurs >= 6) minOf(fils, coeurs - 2) else fils
+
     /** Le moteur est compilé pour les puces 64 bits qui ont ces instructions (depuis 2018 environ). */
     val compatible: Boolean get() {
         val traits = runCatching { File(racine, "proc/cpuinfo").readLines() }.getOrDefault(emptyList())

@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.rbb.nexuspoche.modele.Annule
+import fr.rbb.nexuspoche.modele.Distant
+import fr.rbb.nexuspoche.modele.FichierVoix
 import fr.rbb.nexuspoche.modele.Modele
 import fr.rbb.nexuspoche.modele.Telechargement
 import fr.rbb.nexuspoche.moteur.Chrono
@@ -19,6 +21,10 @@ import fr.rbb.nexuspoche.moteur.Fin
 import fr.rbb.nexuspoche.moteur.LectureArretee
 import fr.rbb.nexuspoche.moteur.MoteurLlama
 import fr.rbb.nexuspoche.moteur.Processeur
+import fr.rbb.nexuspoche.voix.Conversation
+import fr.rbb.nexuspoche.voix.Dire
+import fr.rbb.nexuspoche.voix.Phrases
+import fr.rbb.nexuspoche.voix.PriseDeParole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -28,6 +34,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -35,12 +43,27 @@ import java.util.concurrent.Executors
 
 enum class Page { ACCUEIL, DISCUSSION, MESURE, APROPOS }
 
-data class Message(val deMoi: Boolean, val texte: String, val note: String? = null, val chrono: Chrono? = null)
+data class Message(val deMoi: Boolean, val texte: String, val note: String? = null, val chrono: Chrono? = null, val voixS: Double? = null)
 
 sealed interface Reception {
     data class EnCours(val recu: Long, val octetsS: Long) : Reception
     data class Verification(val part: Int) : Reception
 }
+
+/** Où en est la conversation à la voix. OUVRE : le micro tourne déjà, le modèle d'écoute s'ouvre. */
+enum class Moment { REPOS, OUVRE, ECOUTE, REPONSE, PAROLE }
+
+data class Voix(
+    val installee: Boolean = false,
+    /** Octets déjà téléchargés. */
+    val recu: Long = 0,
+    /** La personne a touché « Parler » sans avoir encore la voix. */
+    val proposee: Boolean = false,
+    val moment: Moment = Moment.REPOS,
+    val entendu: String = "",
+    /** Réécouter après chaque réponse. */
+    val mainsLibres: Boolean = true,
+)
 
 data class Etat(
     val page: Page = Page.ACCUEIL,
@@ -50,6 +73,9 @@ data class Etat(
     /** Octets déjà téléchargés des modèles commencés, pour proposer de reprendre. */
     val commences: Map<Modele, Long> = emptyMap(),
     val reception: Reception? = null,
+    /** Le téléchargement en cours est celui de la voix, pas du modèle. */
+    val recoitVoix: Boolean = false,
+    val voix: Voix = Voix(),
     val chargement: Boolean = false,
     /** Le modèle en mémoire, prêt à répondre. */
     val pret: Modele? = null,
@@ -66,7 +92,7 @@ data class Etat(
     val erreur: String? = null,
     val incompatible: Boolean = false,
 ) {
-    val occupe get() = repond || chargement || mesure != null
+    val occupe get() = repond || chargement || mesure != null || voix.moment != Moment.REPOS
 }
 
 class PocheViewModel(app: Application) : AndroidViewModel(app) {
@@ -77,6 +103,12 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     /** Un seul fil d'exécution touche au modèle : le moteur n'accepte pas deux demandes à la fois. */
     private val calcul = Executors.newSingleThreadExecutor { Thread(it, "moteur") }.asCoroutineDispatcher()
 
+    /** Et un seul à l'écoute : la voix suit la même règle. */
+    private val parole = Executors.newSingleThreadExecutor { Thread(it, "parole") }.asCoroutineDispatcher()
+    private val dossierVoix = app.noBackupFilesDir.resolve("voix")
+    private val conversation = Conversation(dossierVoix)
+    private val prise = PriseDeParole(app) { arreter() }
+
     @Volatile private var moteur: MoteurLlama? = null
     private var fil: Fil? = null
     private var econome = false
@@ -84,7 +116,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var continuer = true
     @Volatile private var recevoir = true
     private var enEffort = false
-    private var aLEcran = true
+    @Volatile private var aLEcran = true
     private var receptionJob: Job? = null
 
     private val _etat = MutableStateFlow(depart())
@@ -111,6 +143,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         return copy(
             installes = Modele.entries.filter { it.installe(dossier) }.toSet(),
             commences = Modele.entries.associateWith { t.provisoire(it).length() }.filterValues { it > 0 },
+            voix = voix.copy(installee = FichierVoix.installes(dossierVoix), recu = FichierVoix.recus(dossierVoix, Telechargement(dossierVoix)),
+                mainsLibres = reglages.getBoolean(MAINS_LIBRES, true)),
         )
     }
 
@@ -119,10 +153,11 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun aller(page: Page) {
+        if (page != Page.DISCUSSION) quitterVoix()
         _etat.update { it.copy(page = page, erreur = null) }
-        if (page == Page.DISCUSSION) preparer()
+        if (page == Page.DISCUSSION) { preparer(); preparerVoix() }
     }
-    fun oublierErreur() = _etat.update { it.copy(erreur = null) }
+    fun dire(souci: String) = _etat.update { it.copy(erreur = souci) }
 
     fun choisir(m: Modele) {
         if (_etat.value.reception != null || _etat.value.occupe) return
@@ -136,30 +171,42 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun telecharger() {
         val m = _etat.value.modele
-        if (receptionJob?.isActive == true || m in _etat.value.installes) return
+        if (m !in _etat.value.installes) recevoir(listOf(m), dossier, voix = false)
+    }
+
+    fun telechargerVoix() = recevoir(FichierVoix.entries, dossierVoix, voix = true)
+
+    private fun recevoir(fichiers: List<Distant>, ou: File, voix: Boolean) {
+        if (receptionJob?.isActive == true) return
         recevoir = true
-        val t = Telechargement(dossier)
-        _etat.update { it.copy(reception = Reception.EnCours(t.provisoire(m).length(), 0), erreur = null) }
+        val t = Telechargement(ou)
+        fun recus() = fichiers.sumOf { if (it.installe(ou)) it.taille else t.provisoire(it).length() }
+        val depart = recus()
+        _etat.update { it.copy(reception = Reception.EnCours(depart, 0), recoitVoix = voix, erreur = null) }
         receptionJob = viewModelScope.launch(Dispatchers.IO) {
             val debut = System.nanoTime()
-            val depart = t.provisoire(m).length()
             var affiche = 0L
             val erreur = try {
-                t.lancer(m, { recevoir }, surProgres = { recu ->
-                    val t0 = System.nanoTime()
-                    if (t0 - affiche > 250_000_000) {
-                        affiche = t0
-                        val s = (t0 - debut) / 1e9
-                        _etat.update { it.copy(reception = Reception.EnCours(recu, if (s > 1) ((recu - depart) / s).toLong() else 0)) }
-                    }
-                }, surVerification = { p -> _etat.update { it.copy(reception = Reception.Verification(p)) } })
+                for (f in fichiers) {
+                    if (f.installe(ou)) continue
+                    val avant = recus() - t.provisoire(f).length()
+                    t.lancer(f, { recevoir }, surProgres = { n ->
+                        val t0 = System.nanoTime()
+                        if (t0 - affiche > 250_000_000) {
+                            affiche = t0
+                            val s = (t0 - debut) / 1e9
+                            _etat.update { it.copy(reception = Reception.EnCours(avant + n, if (s > 1) ((avant + n - depart) / s).toLong() else 0)) }
+                        }
+                    }, surVerification = { p -> if (f.taille > 100_000_000) _etat.update { it.copy(reception = Reception.Verification(p)) } })
+                }
+                if (voix) reglages.edit().putBoolean(PARLE, true).apply()
                 null
             } catch (e: Annule) {
                 null
             } catch (e: Exception) {
                 e.message ?: "Le téléchargement a échoué."
             }
-            _etat.update { it.copy(reception = null, erreur = erreur).avecFichiers() }
+            _etat.update { it.copy(reception = null, recoitVoix = false, erreur = erreur).avecFichiers() }
         }
     }
 
@@ -176,6 +223,16 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun supprimerVoix() {
+        if (_etat.value.occupe || _etat.value.reception != null) return
+        viewModelScope.launch(parole) {
+            conversation.fermer()
+            dossierVoix.deleteRecursively()
+            reglages.edit().remove(PARLE).apply()
+            _etat.update { it.avecFichiers() }
+        }
+    }
+
     /** Charge le modèle choisi s'il ne l'est pas déjà, puis ouvre [page]. */
     fun ouvrir(page: Page) {
         val m = _etat.value.modele
@@ -187,7 +244,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             fermer()
             val libre = memoire().availMem
             // On essaie toujours : c'est Android qui sait ce qu'il peut libérer, pas nous.
-            econome = m.econome(libre) || reglages.getInt(ECONOME, 0) == BuildConfig.VERSION_CODE
+            val pourLaVoix = if (voixProbable) Conversation.MEMOIRE else 0
+            econome = m.econome(libre - pourLaVoix) || reglages.getInt(ECONOME, 0) == BuildConfig.VERSION_CODE
             memoireAuDepart = "${Telechargement.enGo(libre)} libres au départ, " + if (econome) "mode économe" else "mode rapide"
             surveiller(true)
             val debut = System.nanoTime()
@@ -201,7 +259,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(chargement = false, pret = m, page = page, messages = emptyList(), bilan = null, rapport = null,
                         chargementS = (System.nanoTime() - debut) / 1e9)
                 }
-                if (page == Page.DISCUSSION) preparer()
+                if (page == Page.DISCUSSION) { preparer(); preparerVoix() }
             } catch (e: Throwable) {
                 // Error compris : une bibliothèque absente ou une mémoire refusée ne doit pas fermer l'appli sans un mot.
                 surveiller(false)
@@ -218,6 +276,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             _etat.update { it.copy(prepare = true) }
             surveiller(true)
             try {
+                moteur?.reglerFils(if (voixProbable) processeur.enParlant(fils()) else fils())
                 f.preparer()
             } catch (e: Exception) {
                 // Interrompu ou raté : la première question lira les consignes elle-même.
@@ -242,6 +301,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     @Synchronized fun affichee(oui: Boolean) {
         aLEcran = oui
+        if (oui && _etat.value.page == Page.DISCUSSION) preparerVoix()
+        if (!oui) quitterVoix()              // jamais de micro ouvert, ni de voix qui parle, derrière une autre appli
         if (enEffort) surveiller(true)
     }
 
@@ -255,7 +316,66 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         _etat.update { it.copy(pret = null) }
     }
 
-    fun demander(question: String) {
+    /** « Parler » : une question à la voix, et la réponse dite. */
+    fun parler() {
+        if (!_etat.value.voix.installee) { proposerVoix(true); return }
+        if (moteur == null || _etat.value.occupe) return
+        ecouter(suite = false)
+    }
+
+    /** La dernière question était à la voix, ou la voix vient d'être installée : la prochaine sera sans doute à la voix. */
+    private val voixProbable get() = _etat.value.voix.installee && reglages.getBoolean(PARLE, false)
+
+    private fun preparerVoix() {
+        if (voixProbable && _etat.value.pret != null)
+            viewModelScope.launch(parole) { try { conversation.preparer() } catch (e: Throwable) { /* redit au moment de parler */ } }
+    }
+
+    fun proposerVoix(oui: Boolean) = _etat.update { it.copy(voix = it.voix.copy(proposee = oui)) }
+
+    fun mainsLibres(oui: Boolean) {
+        reglages.edit().putBoolean(MAINS_LIBRES, oui).apply()
+        _etat.update { it.copy(voix = it.voix.copy(mainsLibres = oui)) }
+    }
+
+    fun conclure() = conversation.conclure()
+
+    private fun voix(m: Moment, entendu: String = "") = _etat.update { it.copy(voix = it.voix.copy(moment = m, entendu = entendu, proposee = false)) }
+
+    /** [suite] : l'appli réécoute d'elle-même après une réponse ; elle le signale, et se tait si personne ne répond. */
+    private fun ecouter(suite: Boolean) {
+        conversation.autoriser()
+        prise.prendre()
+        voix(Moment.OUVRE)
+        _etat.update { it.copy(erreur = null) }
+        viewModelScope.launch {
+            var souci: String? = null
+            val texte = withContext(parole) {
+                try {
+                    conversation.ecouter(suite, { voix(Moment.ECOUTE) }, { voix(Moment.ECOUTE, it) })
+                } catch (e: Throwable) {
+                    souci = e.message ?: "L'écoute n'a pas pu démarrer."
+                    null
+                }
+            }
+            if (texte != null && texte.isEmpty() && !suite) souci = "Je n'ai rien entendu. Touche « Parler », puis pose ta question."
+            voix(Moment.REPOS)
+            if (!texte.isNullOrEmpty() && !Dire.adieu(texte)) demander(texte, aVoixHaute = true)
+            else _etat.update { it.copy(erreur = souci) }
+            if (_etat.value.voix.moment == Moment.REPOS) prise.rendre()
+        }
+    }
+
+    /** Coupe le micro et la voix, et rend leur mémoire. */
+    private fun quitterVoix() {
+        conversation.annuler()
+        conversation.taire()
+        viewModelScope.launch(parole) { conversation.fermer() }
+    }
+
+    fun demander(question: String) = demander(question, aVoixHaute = false)
+
+    private fun demander(question: String, aVoixHaute: Boolean) {
         val q = question.trim()
         val f = fil ?: return
         val m = moteur ?: return
@@ -263,14 +383,24 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         continuer = true
         val envoi = System.nanoTime() / 1_000_000
         _etat.update { it.copy(messages = it.messages + Message(true, q) + Message(false, ""), repond = true, lecture = 0, erreur = null) }
+        reglages.edit().putBoolean(PARLE, aVoixHaute).apply()
+        val bouche = if (aVoixHaute) { voix(Moment.REPONSE); conversation.parler { premierSon(envoi) } } else null
         val suivi = viewModelScope.launch {
             while (true) { delay(200); _etat.update { if (it.lecture != null) it.copy(lecture = m.avancement) else it } }
         }
-        viewModelScope.launch(calcul) {
+        val reponse = viewModelScope.launch(calcul) {
             surveiller(true)
+            val phrases = Phrases()
+            var dit = 0
             try {
                 if (!continuer) throw LectureArretee()
-                val r = f.repondre(q, envoi) { texte -> derniere(Message(false, texte)); continuer }
+                m.reglerFils(if (aVoixHaute) processeur.enParlant(fils()) else fils())
+                val r = f.repondre(q, envoi) { texte ->
+                    derniere(Message(false, texte))
+                    if (bouche != null && texte.length > dit) { phrases.ajouter(texte.substring(dit)).forEach(bouche::dire); dit = texte.length }
+                    continuer
+                }
+                if (r.fin != Fin.ARRETEE) phrases.finir().forEach { bouche?.dire(it) }
                 derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, when (r.fin) {
                     Fin.TERMINEE -> null
                     Fin.ARRETEE -> "Arrêtée à ta demande."
@@ -287,13 +417,31 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
                 _etat.update { it.copy(repond = false, lecture = null) }
             }
         }
+        if (bouche != null) viewModelScope.launch {
+            reponse.join()
+            val souci = withContext(parole) { conversation.finirDeDire() }
+            voix(Moment.REPOS)
+            if (souci != null) _etat.update { it.copy(erreur = it.erreur ?: "La voix n'a pas pu lire la réponse : ${souci.message}") }
+            // Arrêté ou en échec, on ne rouvre pas le micro sans qu'on le demande.
+            val e = _etat.value
+            if (souci == null && continuer && aLEcran && e.erreur == null && e.voix.mainsLibres && e.page == Page.DISCUSSION) ecouter(suite = true)
+            else prise.rendre()
+        }
     }
 
-    private fun derniere(m: Message) = _etat.update { it.copy(messages = it.messages.dropLast(1) + m, lecture = null) }
+    private fun premierSon(envoi: Long) {
+        val s = (System.nanoTime() / 1_000_000 - envoi) / 1000.0
+        _etat.update { it.copy(voix = it.voix.copy(moment = Moment.PAROLE), messages = it.messages.dropLast(1) + it.messages.last().copy(voixS = s)) }
+    }
+
+    private fun derniere(m: Message) =
+        _etat.update { it.copy(messages = it.messages.dropLast(1) + m.copy(voixS = it.messages.last().voixS), lecture = null) }
 
     fun arreter() {
         continuer = false
         moteur?.demanderArret()
+        conversation.annuler()
+        conversation.taire()
     }
 
     fun nouvelleDiscussion() {
@@ -354,11 +502,19 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         m?.demanderArret()
         calcul.executor.execute { fermer() }
         calcul.close()
+        conversation.annuler()
+        conversation.taire()
+        parole.executor.execute { conversation.fermer() }
+        parole.close()
+        prise.rendre()
     }
 
     companion object {
         private const val EFFORT = "effort"
         private const val ECONOME = "econome"
+        private const val MAINS_LIBRES = "mainsLibres"
+        /** La voix a servi : il faut lui garder de la mémoire. */
+        private const val PARLE = "parle"
 
         /** La même règle que NEXUS sur PC : il ne prétend jamais avoir agi. Sans l'heure : le texte sert toute la journée. */
         fun consigne(maintenant: LocalDateTime = LocalDateTime.now()): String =

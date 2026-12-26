@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,9 +26,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,14 +44,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.rbb.nexuspoche.Etat
 import fr.rbb.nexuspoche.Mesure
 import fr.rbb.nexuspoche.Message
+import fr.rbb.nexuspoche.Moment
 import fr.rbb.nexuspoche.Page
+import fr.rbb.nexuspoche.R
 import fr.rbb.nexuspoche.Reception
+import fr.rbb.nexuspoche.Voix
+import fr.rbb.nexuspoche.modele.FichierVoix
 import fr.rbb.nexuspoche.modele.Modele
 import fr.rbb.nexuspoche.modele.Telechargement
 import java.util.Locale
@@ -65,6 +74,12 @@ class Actions(
     val nouvelle: () -> Unit = {},
     val mesurer: () -> Unit = {},
     val partager: (String) -> Unit = {},
+    val parler: () -> Unit = {},
+    val conclure: () -> Unit = {},
+    val mainsLibres: (Boolean) -> Unit = {},
+    val proposerVoix: (Boolean) -> Unit = {},
+    val telechargerVoix: () -> Unit = {},
+    val supprimerVoix: () -> Unit = {},
 )
 
 private fun un(v: Double) = "%.1f".format(Locale.FRANCE, v)
@@ -101,7 +116,7 @@ private fun Erreur(texte: String?) {
 private fun Accueil(etat: Etat, a: Actions) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("◉ NEXUS de poche", color = Teintes.Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Une IA qui tourne dans ton téléphone. Une fois le modèle téléchargé, elle répond sans Internet et rien de ce que tu écris n'en sort.",
+        Text("Une IA qui tourne dans ton téléphone. Une fois le modèle téléchargé, elle répond sans Internet, et rien de ce que tu écris ou dis n'en sort.",
             color = Teintes.Encre, fontSize = 16.sp)
         if (etat.incompatible) {
             Erreur("Le processeur de ce téléphone est trop ancien pour NEXUS de poche.")
@@ -112,21 +127,11 @@ private fun Accueil(etat: Etat, a: Actions) {
         Erreur(etat.erreur)
 
         val m = etat.modele
-        val r = etat.reception
         when {
-            r is Reception.EnCours -> {
-                LinearProgressIndicator({ r.recu.toFloat() / m.taille }, Modifier.fillMaxWidth(), color = Teintes.Accent, trackColor = Teintes.Champ)
-                val reste = if (r.octetsS > 0) ((m.taille - r.recu) / r.octetsS / 60 + 1).let { ", encore $it min environ" } else ""
-                Text("${Telechargement.enGo(r.recu)} sur ${Telechargement.enGo(m.taille)}$reste. Garde l'appli ouverte.", color = Teintes.Doux, fontSize = 14.sp)
-                OutlinedButton(a.arreterTelechargement, Modifier.fillMaxWidth()) { Text("Mettre en pause", color = Teintes.Encre, fontSize = 16.sp) }
-            }
-            r is Reception.Verification -> {
-                LinearProgressIndicator({ r.part / 100f }, Modifier.fillMaxWidth(), color = Teintes.Bon, trackColor = Teintes.Champ)
-                Text("Vérification du fichier : ${r.part} %", color = Teintes.Doux, fontSize = 14.sp)
-            }
+            etat.reception != null && !etat.recoitVoix -> Avancement(etat.reception, m.taille, a)
             m !in etat.installes -> {
                 val deja = etat.commences[m] ?: 0
-                Gros(if (deja > 0) "Reprendre (${Telechargement.enGo(m.taille - deja)} restants)" else "Télécharger (${Telechargement.enGo(m.taille)})", a.telecharger)
+                Gros(if (deja > 0) "Reprendre (${Telechargement.enGo(m.taille - deja)} restants)" else "Télécharger (${Telechargement.enGo(m.taille)})", etat.reception == null, a.telecharger)
                 Text("À faire en Wi-Fi. C'est le seul moment où l'appli va sur Internet.", color = Teintes.Doux, fontSize = 14.sp)
             }
             etat.chargement -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -140,13 +145,61 @@ private fun Accueil(etat: Etat, a: Actions) {
                 }
             }
         }
+        if (etat.installes.isNotEmpty()) CarteVoix(etat, libre, a)
         TextButton({ a.aller(Page.APROPOS) }, Modifier.align(Alignment.CenterHorizontally)) { Text("À propos", color = Teintes.Doux, fontSize = 15.sp) }
     }
 }
 
 @Composable
-private fun Gros(texte: String, action: () -> Unit) =
-    Button(action, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(texte, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+private fun Avancement(r: Reception, taille: Long, a: Actions) {
+    val dire = if (taille < 1_000_000_000) Telechargement::enMo else Telechargement::enGo
+    when (r) {
+        is Reception.EnCours -> {
+            LinearProgressIndicator({ r.recu.toFloat() / taille }, Modifier.fillMaxWidth(), color = Teintes.Accent, trackColor = Teintes.Champ)
+            val reste = if (r.octetsS > 0) ((taille - r.recu) / r.octetsS / 60 + 1).let { ", encore $it min environ" } else ""
+            Text("${dire(r.recu)} sur ${dire(taille)}$reste. Garde l'appli ouverte.", color = Teintes.Doux, fontSize = 14.sp)
+            OutlinedButton(a.arreterTelechargement, Modifier.fillMaxWidth()) { Text("Mettre en pause", color = Teintes.Encre, fontSize = 16.sp) }
+        }
+        is Reception.Verification -> {
+            LinearProgressIndicator({ r.part / 100f }, Modifier.fillMaxWidth(), color = Teintes.Bon, trackColor = Teintes.Champ)
+            Text("Vérification du fichier : ${r.part} %", color = Teintes.Doux, fontSize = 14.sp)
+        }
+    }
+}
+
+/** Le bouton de téléchargement de la voix, ou son avancement. */
+@Composable
+private fun RecevoirVoix(etat: Etat, a: Actions) {
+    if (etat.reception != null) { if (etat.recoitVoix) Avancement(etat.reception, FichierVoix.TOTAL, a); return }
+    val reste = Telechargement.enMo(FichierVoix.TOTAL - etat.voix.recu)
+    OutlinedButton(a.telechargerVoix, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !etat.occupe) {
+        Text(if (etat.voix.recu > 0) "Reprendre ($reste restants)" else "Télécharger la voix ($reste)", color = Teintes.Encre, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun CarteVoix(etat: Etat, libre: Boolean, a: Actions) {
+    val forme = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth().clip(forme).background(Teintes.Panneau).border(1.dp, Teintes.Trait, forme).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("La voix", Modifier.weight(1f), color = Teintes.Encre, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (etat.voix.installee) Text("installée", color = Teintes.Bon, fontSize = 14.sp)
+        }
+        Text(if (etat.voix.installee) "Ouvre la discussion et touche « Parler ». Ta voix reste dans le téléphone, rien n'est enregistré."
+            else "Parle à NEXUS et écoute sa réponse, sans Internet non plus.", color = Teintes.Doux, fontSize = 14.sp)
+        if (!etat.voix.installee) RecevoirVoix(etat, a)
+        else if (libre) {
+            var sur by rememberSaveable { mutableStateOf(false) }
+            TextButton({ if (sur) { sur = false; a.supprimerVoix() } else sur = true }) {
+                Text(if (sur) "Toucher encore pour la supprimer" else "Supprimer du téléphone", color = if (sur) Teintes.Mauvais else Teintes.Doux, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Gros(texte: String, actif: Boolean = true, action: () -> Unit) =
+    Button(action, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = actif) { Text(texte, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 
 @Composable
 private fun CarteModele(etat: Etat, m: Modele, libre: Boolean, a: Actions) {
@@ -202,11 +255,49 @@ private fun Discussion(etat: Etat, a: Actions) {
             item { Erreur(etat.erreur); Spacer(Modifier.padding(2.dp)) }
         }
         var saisie by rememberSaveable { mutableStateOf("") }
-        Row(Modifier.fillMaxWidth().background(Teintes.Panneau).padding(10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(saisie, { saisie = it }, Modifier.weight(1f), placeholder = { Text("Écris à NEXUS", color = Teintes.Doux) }, maxLines = 5)
-            if (etat.repond) Button(a.arreter, Modifier.heightIn(min = 56.dp)) { Text("Arrêter", fontSize = 16.sp) }
-            else Button({ a.demander(saisie); saisie = "" }, Modifier.heightIn(min = 56.dp), enabled = saisie.isNotBlank() && !etat.occupe) { Text("Envoyer", fontSize = 16.sp) }
+        Column(Modifier.fillMaxWidth().background(Teintes.Panneau).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val v = etat.voix
+            if (v.moment == Moment.OUVRE || v.moment == Moment.ECOUTE) { PanneauEcoute(v, a); return@Column }
+            if (v.proposee && !v.installee) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pour parler, il me faut une oreille et une voix, à télécharger une seule fois.", Modifier.weight(1f), color = Teintes.Encre, fontSize = 15.sp)
+                    if (etat.reception == null) TextButton({ a.proposerVoix(false) }) { Text("Plus tard", color = Teintes.Doux, fontSize = 15.sp) }
+                }
+                RecevoirVoix(etat, a)
+            }
+            if (v.moment == Moment.PAROLE && !etat.repond) Text("Je te réponds à voix haute.", color = Teintes.Accent, fontSize = 15.sp)
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(saisie, { saisie = it }, Modifier.weight(1f), placeholder = { Text("Écris à NEXUS", color = Teintes.Doux) }, maxLines = 5)
+                val grand = Modifier.heightIn(min = 56.dp)
+                if (etat.repond || v.moment != Moment.REPOS) Button(a.arreter, grand) { Text("Arrêter", fontSize = 16.sp) }
+                else if (saisie.isNotBlank()) Button({ a.demander(saisie); saisie = "" }, grand, enabled = !etat.occupe) { Text("Envoyer", fontSize = 16.sp) }
+                else Button(a.parler, grand, enabled = !etat.occupe && etat.reception == null) {
+                    Icon(painterResource(R.drawable.micro), null, Modifier.size(20.dp))
+                    Text("Parler", Modifier.padding(start = 6.dp), fontSize = 16.sp)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PanneauEcoute(v: Voix, a: Actions) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(painterResource(R.drawable.micro), null, Modifier.size(28.dp), tint = Teintes.Accent)
+        Text(if (v.moment == Moment.OUVRE) "J'écoute. Mon oreille s'ouvre, tu peux déjà parler." else "J'écoute…", color = Teintes.Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+    Text(v.entendu.ifEmpty { "Pose ta question. Je réponds dès que tu t'arrêtes." }, Modifier.heightIn(min = 44.dp), color = if (v.entendu.isEmpty()) Teintes.Doux else Teintes.Encre, fontSize = 17.sp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Mains libres", color = Teintes.Encre, fontSize = 15.sp)
+            Text(if (v.mainsLibres) "Je réécoute après chaque réponse. Pour finir\u00a0: «\u00a0merci, c'est tout\u00a0»." else "Touche « Parler » à chaque question.", color = Teintes.Doux, fontSize = 13.sp)
+        }
+        Switch(v.mainsLibres, a.mainsLibres, colors = SwitchDefaults.colors(
+            uncheckedThumbColor = Teintes.Doux, uncheckedTrackColor = Teintes.Champ, uncheckedBorderColor = Teintes.Doux))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(a.arreter, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Annuler", color = Teintes.Encre, fontSize = 16.sp) }
+        Button(a.conclure, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("J'ai fini", fontSize = 16.sp) }
     }
 }
 
@@ -220,7 +311,7 @@ private fun Bulle(m: Message, etat: Etat) {
             } else SelectionContainer { Text(misEnForme(m.texte), color = Teintes.Encre, fontSize = 16.sp) }
             m.note?.let { Text(it, Modifier.padding(top = 6.dp), color = Teintes.Attention, fontSize = 13.sp) }
             m.chrono?.let {
-                Text("Premier mot après ${un(it.attenteS)} s · ${un(it.motsParSeconde)} mots/s", Modifier.padding(top = 6.dp), color = Teintes.Doux, fontSize = 12.sp)
+                Text("Premier mot après ${un(it.attenteS)} s · ${un(it.motsParSeconde)} mots/s" + (m.voixS?.let { s -> " · voix après ${un(s)} s" } ?: ""), Modifier.padding(top = 6.dp), color = Teintes.Doux, fontSize = 12.sp)
             }
         }
     }
@@ -238,7 +329,7 @@ private fun PageMesure(etat: Etat, a: Actions) {
                 LinearProgressIndicator({ mesure.first / Mesure.ETAPES.toFloat() }, Modifier.fillMaxWidth(), color = Teintes.Accent, trackColor = Teintes.Champ)
                 Text("${mesure.second}…", color = Teintes.Doux, fontSize = 15.sp)
                 OutlinedButton(a.arreter, Modifier.fillMaxWidth()) { Text("Arrêter", color = Teintes.Encre, fontSize = 16.sp) }
-            } else Gros(if (etat.bilan == null) "Lancer la mesure" else "Refaire la mesure", a.mesurer)
+            } else Gros(if (etat.bilan == null) "Lancer la mesure" else "Refaire la mesure", action = a.mesurer)
             Erreur(etat.erreur)
             etat.bilan?.let { b ->
                 Text(b.verdict, color = if (b.motsS >= 2.5) Teintes.Bon else if (b.motsS >= 1.2) Teintes.Attention else Teintes.Mauvais,
@@ -263,10 +354,15 @@ private fun APropos(a: Actions) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (t in listOf(
                 "Une appli d'essai, pour savoir si NEXUS peut vivre dans un téléphone. Elle ne remplace pas NEXUS sur PC et n'est pas reliée à Tableau de bord.",
-                "Internet ne sert qu'à télécharger le modèle depuis Hugging Face. Ni tes messages ni tes mesures ne sont envoyés : le résultat d'une mesure ne part que si tu l'envoies toi-même.",
+                "Internet ne sert qu'à télécharger les modèles depuis Hugging Face. Ni ta voix, ni tes messages, ni tes mesures ne sont envoyés : le résultat d'une mesure ne part que si tu l'envoies toi-même.",
+                "Le micro n'est ouvert que lorsque l'écran affiche « J'écoute ». Le son est transformé en texte au fur et à mesure et n'est jamais enregistré.",
+                "Cette appli est un logiciel libre, sous licence GPL 3.0. Son code : github.com/stonevalleyoff-ai/nexusone, dossier NexusPoche.",
                 "Moteur : llama.cpp, licence MIT, © les auteurs de ggml.",
                 "Modèles : Gemma 4 E2B de Google et Qwen3 1.7B d'Alibaba Cloud, licence Apache 2.0, convertis par Unsloth ; " +
                     "LFM2.5 1.2B de Liquid AI, licence LFM 1.0.",
+                "Voix : Piper, voix « siwis » (corpus SIWIS, CC BY 4.0), avec la prononciation d'eSpeak NG, licence GPL 3.0. " +
+                    "Écoute : Kroko ASR de Banafo, licence CC BY-SA, et Silero VAD, licence MIT. " +
+                    "Les trois tournent avec sherpa-onnx, licence Apache 2.0, et ONNX Runtime, licence MIT.",
             )) Text(t, color = Teintes.Encre, fontSize = 16.sp)
         }
     }

@@ -35,5 +35,14 @@ class Captures {
         val b = Bilan(42.0, mapOf(4 to 7.9, 6 to 6.1), 4, 7.6, 4.1, 88)
         image("7-mesure", pret.copy(page = Page.MESURE, bilan = b, rapport = Mesure.rapport(b, "Samsung SM-A366B, Android 16, puce QTI SM6475, 8 cœurs, 5,6 Go de mémoire", "gemma-4-E2B-it-Q4_0.gguf", 4.2, "28,1 °C puis 30,4 °C")))
         image("8-apropos", base.copy(page = Page.APROPOS))
+        val parle = pret.copy(page = Page.DISCUSSION, voix = Voix(installee = true))
+        image("9-voix-a-telecharger", pret)
+        image("a-voix-proposee", pret.copy(page = Page.DISCUSSION, voix = Voix(proposee = true)))
+        image("b-voix-telechargement", pret.copy(page = Page.DISCUSSION, voix = Voix(proposee = true), reception = Reception.EnCours(52_000_000, 3_000_000), recoitVoix = true))
+        image("c-ecoute", parle.copy(messages = dialogue.take(2), voix = Voix(true, moment = Moment.ECOUTE, entendu = "Et ça consomme beaucoup d'électricité en")))
+        image("d-ecoute-ouvre", parle.copy(voix = Voix(true, moment = Moment.OUVRE, mainsLibres = false)))
+        image("e-parole", parle.copy(messages = dialogue.dropLast(1).map { if (it.deMoi) it else it.copy(voixS = 2.4) }, voix = Voix(true, moment = Moment.PAROLE)))
+        image("f-discussion-parler", parle.copy(messages = dialogue.take(2)))
+        image("g-voix-installee", pret.copy(voix = Voix(installee = true)))
     }
 }

@@ -3,6 +3,7 @@
 Une appli Android d'essai : NEXUS dans le téléphone, sans PC et sans Internet une fois le modèle téléchargé. Elle sert à répondre à une question : **est-ce assez rapide sur un téléphone ordinaire ?** Elle est séparée de Tableau de bord et ne partage rien avec elle.
 
 - **Discuter** : questions, explications, rédaction. Sous chaque réponse, l'attente avant le premier mot et la vitesse.
+- **Parler** : la question à la voix, la réponse dite par Piper, puis NEXUS réécoute (« mains libres », débrayable). Sans Internet non plus.
 - **Mesurer la vitesse** : lecture, meilleur nombre de cœurs, écriture longue, ralentissement quand le téléphone chauffe. Le résultat ne part que si on l'envoie.
 - Elle ne voit ni agenda, ni fichiers, et ne peut rien faire dans le téléphone. La discussion s'efface quand l'appli se ferme.
 
@@ -31,9 +32,25 @@ Vif est venu ensuite, pour les téléphones de 4 Go. Sur quinze demandes en fran
 
 Sur un Galaxy A17 (4 Go), la version 0.1.3 a mesuré Léger en économe à 7,5 jetons/s en lecture et 4,8 en écriture, soit 2,4 mots/s.
 
+## La voix
+
+À télécharger une fois (136 Mo), depuis l'accueil ou au premier « Parler ». Trois petits modèles, tous exécutés par [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) :
+
+| Rôle | Modèle | Taille | Licence |
+| --- | --- | --- | --- |
+| Transformer la voix en texte | Kroko, français (`voix/Ecoute.kt`) | 71 Mo | CC BY-SA |
+| Entendre que la personne s'est tue | Silero VAD | 2 Mo | MIT |
+| Parler | Piper, voix « siwis », celle de NEXUS sur PC (`voix/Bouche.kt`) | 63 Mo, 1 Mo pour eSpeak NG | CC BY 4.0, GPL 3.0 pour eSpeak NG |
+
+- **Kroko a été choisi en comparant trois modèles** sur de vraies voix françaises ([FLEURS](https://huggingface.co/datasets/google/fleurs)). Whisper base se trompait sur un mot sur trois. Canary 180M se trompe un peu moins que Kroko, mais prend 570 Mo de mémoire, contre 150. Dans l'appli, Kroko se trompe sur 12 % des mots (85 phrases lues, dans le calme).
+- **La fin de la question est un vrai silence** de 1,2 s, pas l'absence de nouveaux mots : Kroko n'écrit que toutes les 1,3 s. Aucune des 85 phrases n'est coupée. Après un seul mot, NEXUS attend 2 s.
+- **Le micro s'ouvre avant le modèle** : ce qui est dit pendant le chargement est gardé, puis rattrapé.
+- **La réponse est dite phrase par phrase** pendant qu'elle s'écrit. Le code et les tableaux restent à l'écran (`voix/Dire.kt`, les mêmes règles que `nexus/parole.py`).
+- **Rien n'est enregistré**, et le micro n'est ouvert que lorsque l'écran affiche « J'écoute ». Quitter la discussion ou l'appli coupe le micro et la voix, et rend leur mémoire (environ 0,3 Go).
+
 ## Comment c'est fait
 
-- **Moteur** : llama.cpp (MIT) à une version désignée par son empreinte, compilé par `app/src/main/cpp`. Calcul sur le processeur, avec autant de fils que de cœurs rapides, ou le nombre que la mesure a trouvé meilleur (2 à 8).
+- **Moteur** : llama.cpp (MIT) à une version désignée par son empreinte, compilé par `app/src/main/cpp`. Calcul sur le processeur, avec autant de fils que de cœurs rapides, ou le nombre que la mesure a trouvé meilleur (2 à 8). Pendant une conversation à la voix, l'IA laisse deux cœurs à Piper si le téléphone en a six ou plus.
 - **Le modèle ne relit pas la discussion** : il garde en mémoire ce qu'il a lu, et ne lit que la nouvelle question (`moteur/Fil.kt`). Mémoire pleine : il repart avec les derniers échanges.
 - **Les consignes sont lues d'avance** : dès que la discussion s'ouvre, pendant que la personne écrit. L'état du modèle juste après est gardé dans le cache de l'appli, et sert toute la journée (la date en fait partie) : une fraction de seconde au lieu d'une relecture.
 - **Mode économe** : choisi seul quand la mémoire libre ne dépasse pas d'au moins 15 % ce qu'il faudrait réserver. Le moteur lit alors les poids directement dans le fichier, que le système peut libérer et relire, au lieu d'en garder une copie accélérée. Sur PC, la lecture est au moins deux fois plus lente et l'écriture ralentit d'environ 40 % (Qwen3). L'appli ne refuse jamais d'essayer ; si Android la ferme en plein calcul, elle le remarque au démarrage suivant et passe en économe.
@@ -47,6 +64,12 @@ Sur un Galaxy A17 (4 Go), la version 0.1.3 a mesuré Léger en économe à 7,5 j
 ./gradlew recordPaparazziDebug -Pcaptures          # une image de chaque écran, sans téléphone
 ```
 
+Avec la vraie voix, sur un PC : `sherpa-onnx-v1.12.21-linux-x64-jni.tar.bz2` (dossier `jni/1.12.21` de [sherpa-onnx-libs](https://huggingface.co/csukuangfj/sherpa-onnx-libs)), et un dossier vide, où l'essai télécharge la voix comme le fait l'appli. En ajoutant `-Dnexus.moteur` et `-Dnexus.modele` (plus bas), l'essai va jusqu'à une question parlée qui reçoit une réponse parlée.
+
+```bash
+./gradlew testDebugUnitTest --tests '*VraieVoixTest' -Dnexus.voix=/chemin/voix -Dnexus.sherpa=/chemin/sherpa-onnx-v1.12.21-linux-x64-jni/lib
+```
+
 Avec un vrai modèle, sur un PC sous Linux (une vraie discussion, puis la fin du fichier reprise sur Hugging Face) :
 
 ```bash
@@ -55,3 +78,7 @@ cmake -S app/src/main/cpp -B /tmp/moteur -DCMAKE_BUILD_TYPE=Release && cmake --b
 ```
 
 Chaque envoi sur `main` publie une version `poche-N`, jamais marquée « dernière version » : ce titre appartient à Tableau de bord, dont la mise à jour automatique dépend.
+
+## Licence
+
+Le contenu de ce dossier est sous [GPL 3.0](LICENSE) : Piper s'appuie sur eSpeak NG, sous cette licence, qui est ici dans la même appli. Sur PC, Piper reste un programme séparé, et rien ne change pour le reste du dépôt. Les composants gardent leur propre licence : llama.cpp et ONNX Runtime (MIT), sherpa-onnx (Apache 2.0).

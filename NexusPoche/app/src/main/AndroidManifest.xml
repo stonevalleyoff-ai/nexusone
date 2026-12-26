@@ -3,6 +3,9 @@
     <!-- Internet : seulement pour télécharger le modèle. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Le micro : demandé la première fois qu'on touche « Parler », ouvert seulement pendant une question. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:allowBackup="false"

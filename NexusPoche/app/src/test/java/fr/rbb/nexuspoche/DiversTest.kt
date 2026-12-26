@@ -32,6 +32,8 @@ class DiversTest {
         assertEquals(listOf(2, 4, 6, 8), a36.candidats)
         assertEquals("deux gros et six petits à fréquences proches", listOf(2, 4, 6, 8), processeur(List(6) { 2_000_000 } + List(2) { 2_200_000 }).candidats)
         assertEquals(listOf(1), processeur(listOf(2_000_000)).candidats)
+        assertEquals("deux cœurs libres pour la voix", listOf(6, 6, 2), listOf(8, 6, 2).map { a36.enParlant(it) })
+        assertEquals("pas sur un petit processeur", 4, processeur(List(4) { 2_000_000 }).enParlant(4))
         assertEquals("deux cœurs rapides seulement", 2, processeur(List(6) { 2_000_000 } + List(2) { 2_400_000 }).rapides)
         assertEquals("un très rapide et trois rapides", 4, processeur(List(4) { 1_800_000 } + List(3) { 2_400_000 } + 2_900_000).rapides)
         assertEquals("tous pareils", 4, processeur(List(8) { 2_000_000 }).rapides)

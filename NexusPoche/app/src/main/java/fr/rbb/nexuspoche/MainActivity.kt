@@ -1,7 +1,10 @@
 package fr.rbb.nexuspoche
 
+import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -9,6 +12,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,12 +26,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC         // les boutons du téléphone règlent la voix, même entre deux phrases
         val barre = SystemBarStyle.dark(0xFF0D1520.toInt())
         enableEdgeToEdge(barre, barre)
         val actions = Actions(
-            aller = vm::aller, choisir = vm::choisir, telecharger = ::telecharger, arreterTelechargement = vm::arreterTelechargement,
+            aller = vm::aller, choisir = vm::choisir, telecharger = { enWifi(vm::telecharger) }, arreterTelechargement = vm::arreterTelechargement,
             supprimer = vm::supprimer, ouvrir = vm::ouvrir, demander = vm::demander, arreter = vm::arreter,
             nouvelle = vm::nouvelleDiscussion, mesurer = vm::mesurer, partager = ::partager,
+            parler = ::parler, conclure = vm::conclure, mainsLibres = vm::mainsLibres, proposerVoix = vm::proposerVoix,
+            telechargerVoix = { enWifi(vm::telechargerVoix) }, supprimerVoix = vm::supprimerVoix,
         )
         setContent {
             val etat by vm.etat.collectAsStateWithLifecycle()
@@ -45,11 +52,21 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); vm.affichee(true) }
     override fun onStop() { vm.affichee(false); super.onStop() }
 
-    private fun telecharger() {
-        if (!vm.connexionComptee()) return vm.telecharger()
+    private val micro = registerForActivityResult(ActivityResultContracts.RequestPermission()) { accorde ->
+        if (accorde) vm.parler()
+        else vm.dire("Sans le micro, je ne peux pas t'entendre. Tu peux l'autoriser dans les paramètres du téléphone : Applications, NEXUS de poche, Autorisations.")
+    }
+
+    private fun parler() {
+        if (!vm.etat.value.voix.installee || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.parler()
+        else micro.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun enWifi(telecharger: () -> Unit) {
+        if (!vm.connexionComptee()) return telecharger()
         AlertDialog.Builder(this)
             .setMessage("Tu n'es pas en Wi-Fi. Ce téléchargement prendra une grosse part de ton forfait. Continuer quand même ?")
-            .setPositiveButton("Continuer") { _, _ -> vm.telecharger() }
+            .setPositiveButton("Continuer") { _, _ -> telecharger() }
             .setNegativeButton("Attendre le Wi-Fi", null)
             .show()
     }

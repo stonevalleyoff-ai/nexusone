@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -67,10 +69,14 @@ android {
     }
     // Captures d'écran (Paparazzi) : sources à part, ajoutées seulement avec -Pcaptures.
     if (project.hasProperty("captures")) sourceSets["test"].java.srcDir("src/captures/java")
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs.excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")      // pour d'autres langages
+    }
     testOptions.unitTests.all { t ->
         // Essai avec un vrai modèle sur un PC : voir README.md.
-        for (nom in listOf("nexus.moteur", "nexus.modele")) System.getProperty(nom)?.let { v -> t.systemProperty(nom, v) }
+        for (nom in listOf("nexus.moteur", "nexus.modele", "nexus.voix", "nexus.sons", "nexus.fils")) System.getProperty(nom)?.let { v -> t.systemProperty(nom, v) }
+        System.getProperty("nexus.sherpa")?.let { t.systemProperty("java.library.path", it) }
         t.testLogging { showStandardStreams = true }
     }
 }
@@ -83,7 +89,19 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("k2fsa:sherpa-onnx:1.12.21@aar")
     testImplementation(libs.junit)
 }
+
+// Rien de cette bibliothèque n'est compilé si ce n'est pas exactement celle qui a été essayée.
+val verifierSherpa by tasks.registering {
+    val aar = configurations.detachedConfiguration(dependencies.create("k2fsa:sherpa-onnx:1.12.21@aar"))
+    inputs.files(aar)
+    doLast {
+        val h = MessageDigest.getInstance("SHA-256").digest(aar.singleFile.readBytes()).joinToString("") { "%02x".format(it) }
+        check(h == "4ce353cda9ab9e4c2e398dfd45aeb43cca1b5f97279051d354ebcdbd043e74ef") { "sherpa-onnx : empreinte inattendue $h" }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifierSherpa) }
 
 if (project.hasProperty("captures")) apply(plugin = "app.cash.paparazzi")

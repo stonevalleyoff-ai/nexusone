@@ -1,7 +1,6 @@
 package fr.rbb.nexuspoche.modele
 
 import fr.rbb.nexuspoche.moteur.Dialogue
-import java.io.File
 
 /**
  * Un modèle proposé. L'adresse désigne une version figée du dépôt, et l'empreinte est vérifiée après le
@@ -12,13 +11,13 @@ enum class Modele(
     val resume: String,
     val depot: String,
     val version: String,
-    val fichier: String,
-    val taille: Long,
-    val sha256: String,
+    override val fichier: String,
+    override val taille: Long,
+    override val sha256: String,
     /** Mémoire réservée une fois chargé sans économie, mesurée sur un PC. */
     val memoire: Long,
     val dialogue: Dialogue,
-) {
+) : Distant {
     MALIN(
         "Malin", "Le plus fiable en français (Gemma 4 E2B)",
         "unsloth/gemma-4-E2B-it-GGUF", "0314792d7f1f7e229411f620751375812bb9faf2", "gemma-4-E2B-it-Q4_0.gguf",
@@ -35,10 +34,7 @@ enum class Modele(
         695_755_488, "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1", 760_000_000, Dialogue.LFM,
     );
 
-    val adresse get() = "https://huggingface.co/$depot/resolve/$version/$fichier"
-
-    fun dans(dossier: File) = File(dossier, fichier)
-    fun installe(dossier: File) = dans(dossier).length() == taille
+    override val adresse get() = "https://huggingface.co/$depot/resolve/$version/$fichier"
 
     /**
      * Vrai s'il faut ménager la mémoire, sinon Android ferme l'appli. La marge est courte parce que le mode rapide change
