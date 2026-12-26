@@ -8,7 +8,7 @@ internal object MoteurNatif {
         if (essai != null) System.load(essai) else System.loadLibrary("nexuspoche")
     }
 
-    external fun ouvrir(fichier: ByteArray, contexte: Int, fils: Int): Long
+    external fun ouvrir(fichier: ByteArray, contexte: Int, fils: Int, econome: Boolean): Long
     external fun fermer(p: Long)
     external fun lire(p: Long, texte: ByteArray): Int
     external fun suivant(p: Long, etat: IntArray): ByteArray?

@@ -38,11 +38,26 @@ class VraiModeleTest {
         }
     }
 
+    /** Le mode employé quand le téléphone a peu de mémoire libre : il doit répondre, et vraiment en réserver moins. */
+    @Test fun `le mode econome`() {
+        val modele = File(System.getProperty("nexus.modele") ?: "").also { assumeTrue(it.isFile && System.getProperty("nexus.moteur") != null) }
+        val choisi = Modele.entries.first { it.fichier == modele.name }
+        fun reservee() = File("/proc/self/status").readLines().first { it.startsWith("RssAnon") }.filter { it.isDigit() }.toLong() * 1024
+        val avant = reservee()
+        MoteurLlama.ouvrir(modele, 4, econome = true).use { m ->
+            val r = Fil(m, choisi.dialogue, { PocheViewModel.consigne() }).repondre("Quelle est la capitale de la France ?") { true }
+            val prise = reservee() - avant
+            println("${choisi.fichier}, économe : ${r.texte} (${prise / 1_000_000} Mo réservés, contexte ${m.contexte})")
+            assertTrue(r.texte, "Paris" in r.texte)
+            assertTrue("trop de mémoire : $prise", prise < 600_000_000)
+        }
+    }
+
     @Test fun discussion() {
         val modele = System.getProperty("nexus.modele")
         assumeTrue(modele != null && System.getProperty("nexus.moteur") != null)
         val choisi = Modele.entries.first { it.fichier == File(modele!!).name }
-        MoteurLlama.ouvrir(File(modele!!), 4, 900).use { m ->
+        MoteurLlama.ouvrir(File(modele!!), 4, contexte = 900).use { m ->
             println(m.description)
             val f = Fil(m, choisi.dialogue, { PocheViewModel.consigne() }, 250)
             fun dire(q: String) = f.repondre(q) { true }.also {

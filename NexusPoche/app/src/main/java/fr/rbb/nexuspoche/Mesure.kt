@@ -90,10 +90,11 @@ object Mesure {
     private fun un(v: Double) = "%.1f".format(Locale.FRANCE, v)
 
     /** Le texte à envoyer : des mesures et le modèle du téléphone, rien de personnel. */
-    fun rapport(b: Bilan, telephone: String, modele: String, chargementS: Double, chaleur: String?) = buildString {
+    fun rapport(b: Bilan, telephone: String, modele: String, chargementS: Double, chaleur: String?, memoire: String? = null) = buildString {
         appendLine("NEXUS de poche ${BuildConfig.VERSION_NAME}, mesure de vitesse")
         appendLine("Téléphone : $telephone")
         appendLine("Modèle : $modele, chargé en ${un(chargementS)} s")
+        if (memoire != null) appendLine("Mémoire : $memoire")
         appendLine("Lecture : ${un(b.lectureJetonsS)} jetons/s")
         appendLine("Écriture : ${un(b.ecritureJetonsS)} jetons/s, soit ${un(b.motsS)} mots/s")
         appendLine("Fils : " + b.parFils.entries.joinToString { "${it.key} → ${un(it.value)}" } + " (gardé : ${b.fils})")

@@ -77,6 +77,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     @Volatile private var moteur: MoteurLlama? = null
     private var fil: Fil? = null
+    private var econome = false
+    private var memoireAuDepart: String? = null
     @Volatile private var continuer = true
     @Volatile private var recevoir = true
     private var receptionJob: Job? = null
@@ -87,7 +89,17 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     private fun depart(): Etat {
         val conseille = Modele.conseille(memoire().totalMem)
         val choisi = Modele.entries.firstOrNull { it.name == reglages.getString("modele", null) } ?: conseille
-        return Etat(modele = choisi, conseille = conseille, incompatible = !processeur.compatible).avecFichiers()
+        val effort = reglages.getInt(EFFORT, 0)
+        if (effort != 0) {
+            surveiller(false)
+            reglages.edit().putInt(ECONOME, BuildConfig.VERSION_CODE).apply()
+        }
+        return Etat(modele = choisi, conseille = conseille, incompatible = !processeur.compatible, erreur = when (effort) {
+            0 -> null
+            1 -> "La dernière fois, l'appli s'est fermée en plein calcul, sans doute faute de mémoire. Elle en utilisera moins : réessaie."
+            else -> "L'appli s'est encore fermée en plein calcul, même en ménageant la mémoire. " +
+                if (choisi == Modele.MALIN) "Essaie le modèle Léger." else "Ferme les autres applis avant de réessayer."
+        }).avecFichiers()
     }
 
     private fun Etat.avecFichiers(): Etat {
@@ -165,28 +177,33 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(calcul) {
             fermer()
             val libre = memoire().availMem
-            if (libre < m.memoire) {
-                _etat.update {
-                    it.copy(chargement = false, erreur = "Il ne reste que ${Telechargement.enGo(libre)} de mémoire libre. " +
-                        "Ferme les autres applis, puis réessaie.")
-                }
-                return@launch
-            }
+            // On essaie toujours : c'est Android qui sait ce qu'il peut libérer, pas nous.
+            econome = m.econome(libre) || reglages.getInt(ECONOME, 0) == BuildConfig.VERSION_CODE
+            memoireAuDepart = "${Telechargement.enGo(libre)} libres au départ, " + if (econome) "mode économe" else "mode rapide"
+            surveiller(true)
             val debut = System.nanoTime()
             try {
-                val nouveau = MoteurLlama.ouvrir(m.dans(dossier), fils())
+                val nouveau = MoteurLlama.ouvrir(m.dans(dossier), fils(), econome)
                 moteur = nouveau
                 fil = Fil(nouveau, m.dialogue, { consigne() })
+                surveiller(false)
                 _etat.update {
                     it.copy(chargement = false, pret = m, page = page, messages = emptyList(), bilan = null, rapport = null,
                         chargementS = (System.nanoTime() - debut) / 1e9)
                 }
             } catch (e: Throwable) {
                 // Error compris : une bibliothèque absente ou une mémoire refusée ne doit pas fermer l'appli sans un mot.
+                surveiller(false)
                 _etat.update { it.copy(chargement = false, erreur = e.message ?: "Le modèle n'a pas pu être chargé.") }
             }
         }
     }
+
+    /**
+     * Quand la mémoire manque, Android ferme l'appli d'un coup, sans prévenir. On note donc le mode employé (1 rapide,
+     * 2 économe) avant un gros effort, et on l'efface après : s'il est encore là au démarrage, l'effort a mal fini.
+     */
+    private fun surveiller(effort: Boolean) { reglages.edit().putInt(EFFORT, if (!effort) 0 else if (econome) 2 else 1).commit() }
 
     private fun fils() = reglages.getInt("fils", processeur.rapides)
 
@@ -209,6 +226,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             while (true) { delay(200); _etat.update { if (it.lecture != null) it.copy(lecture = m.avancement) else it } }
         }
         viewModelScope.launch(calcul) {
+            surveiller(true)
             try {
                 val r = f.repondre(q) { texte -> derniere(Message(false, texte)); continuer }
                 derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, when (r.fin) {
@@ -223,6 +241,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
                 _etat.update { it.copy(messages = it.messages.dropLast(1), erreur = e.message) }
             } finally {
                 suivi.cancel()
+                surveiller(false)
                 _etat.update { it.copy(repond = false, lecture = null) }
             }
         }
@@ -247,6 +266,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         continuer = true
         _etat.update { it.copy(mesure = 0 to "Préparation", bilan = null, rapport = null, erreur = null) }
         viewModelScope.launch(calcul) {
+            surveiller(true)
             try {
                 val dialogue = _etat.value.pret!!.dialogue
                 val avant = chaleur()
@@ -256,7 +276,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
                     reglages.edit().putInt("fils", b.fils).apply()
                     val chaleur = if (avant != null && apres != null) "%.1f °C puis %.1f °C".format(Locale.FRANCE, avant, apres) else null
                     val e = _etat.value
-                    _etat.update { it.copy(bilan = b, rapport = Mesure.rapport(b, telephone(), e.pret?.fichier ?: "", e.chargementS, chaleur)) }
+                    _etat.update { it.copy(bilan = b, rapport = Mesure.rapport(b, telephone(), e.pret?.fichier ?: "", e.chargementS, chaleur, memoireAuDepart)) }
                 } else if (continuer) {
                     _etat.update { it.copy(erreur = "La mesure n'a pas abouti : relance-la.") }
                 }
@@ -265,6 +285,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 _etat.update { it.copy(erreur = e.message) }
             } finally {
+                surveiller(false)
                 // La mesure a vidé la mémoire du modèle : le fil relira ce dont il a besoin.
                 fil?.relire()
                 _etat.update { it.copy(mesure = null) }
@@ -292,6 +313,9 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val EFFORT = "effort"
+        private const val ECONOME = "econome"
+
         /** La même règle que NEXUS sur PC : il ne prétend jamais avoir agi. */
         fun consigne(maintenant: LocalDateTime = LocalDateTime.now()): String =
             "Tu es NEXUS, l'assistant de ce téléphone, sans Internet. Réponds en français, simplement et brièvement. " +

@@ -6,12 +6,15 @@ namespace poche {
 // Un lot court : l'arrêt demandé pendant une longue lecture est pris en compte sans attendre.
 static constexpr int LOT = 128;
 
-Moteur * Moteur::ouvrir(const std::string & fichier, int contexte, int fils) {
+Moteur * Moteur::ouvrir(const std::string & fichier, int contexte, int fils, bool econome) {
     static const bool pret = [] { llama_backend_init(); return true; }();
     (void) pret;
     auto * m = new Moteur();
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
+    // Par défaut, le moteur garde une copie des poids rangée pour aller plus vite : plus d'un gigaoctet que le téléphone
+    // ne peut pas reprendre. En économe, il lit le fichier directement, et le système libère ces pages au besoin.
+    mp.use_extra_bufts = !econome;
     m->modele = llama_model_load_from_file(fichier.c_str(), mp);
     if (!m->modele) { delete m; return nullptr; }
 

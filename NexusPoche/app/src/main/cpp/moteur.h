@@ -13,7 +13,7 @@ enum Resultat { FAIT = 0, ARRETE = -1, PLEIN = -2, ERREUR = -3 };
 class Moteur {
 public:
     /** nullptr si le fichier n'est pas un modèle lisible ou si la mémoire manque. */
-    static Moteur * ouvrir(const std::string & fichier, int contexte, int fils);
+    static Moteur * ouvrir(const std::string & fichier, int contexte, int fils, bool econome);
     ~Moteur();
 
     /** Fait lire un texte au modèle, à la suite du fil. Renvoie le nombre de jetons lus, ou un Resultat négatif. */

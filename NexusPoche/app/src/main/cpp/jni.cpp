@@ -30,9 +30,9 @@ static jbyteArray octets(JNIEnv * env, const std::string & s) {
     return a;
 }
 
-NATIF(jlong, ouvrir)(JNIEnv * env, jobject, jbyteArray fichier, jint contexte, jint fils) {
+NATIF(jlong, ouvrir)(JNIEnv * env, jobject, jbyteArray fichier, jint contexte, jint fils, jboolean econome) {
     llama_log_set(journal, nullptr);
-    try { return reinterpret_cast<jlong>(Moteur::ouvrir(texte(env, fichier), contexte, fils)); } catch (...) { return 0; }
+    try { return reinterpret_cast<jlong>(Moteur::ouvrir(texte(env, fichier), contexte, fils, econome)); } catch (...) { return 0; }
 }
 NATIF(void, fermer)(JNIEnv *, jobject, jlong p) { delete M(p); }
 NATIF(jint, lire)(JNIEnv * env, jobject, jlong p, jbyteArray t) {

@@ -15,7 +15,7 @@ enum class Modele(
     val fichier: String,
     val taille: Long,
     val sha256: String,
-    /** Mémoire vive occupée une fois chargé, mesurée sur un PC. Le reste du fichier est relu au besoin sur le stockage. */
+    /** Mémoire réservée une fois chargé sans économie, mesurée sur un PC. */
     val memoire: Long,
     val dialogue: Dialogue,
 ) {
@@ -34,6 +34,9 @@ enum class Modele(
 
     fun dans(dossier: File) = File(dossier, fichier)
     fun installe(dossier: File) = dans(dossier).length() == taille
+
+    /** Vrai s'il faut ménager la mémoire : le téléphone doit garder de l'air, sinon Android ferme l'appli. */
+    fun econome(libre: Long) = libre < memoire * 3 / 2
 
     companion object {
         /** Le grand demande un téléphone d'au moins 6 Go (Android en annonce toujours un peu moins). */

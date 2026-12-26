@@ -69,8 +69,9 @@ class MoteurLlama private constructor(private var p: Long) : Moteur {
         /** Mémoire de la discussion, en jetons (environ 2 500 mots français). */
         const val CONTEXTE = 4096
 
-        fun ouvrir(fichier: File, fils: Int, contexte: Int = CONTEXTE): MoteurLlama {
-            val p = MoteurNatif.ouvrir(fichier.absolutePath.encodeToByteArray(), contexte, fils)
+        /** [econome] : cinq à huit fois moins de mémoire réservée, mais une lecture à peu près deux fois plus lente. */
+        fun ouvrir(fichier: File, fils: Int, econome: Boolean = false, contexte: Int = if (econome) CONTEXTE / 2 else CONTEXTE): MoteurLlama {
+            val p = MoteurNatif.ouvrir(fichier.absolutePath.encodeToByteArray(), contexte, fils, econome)
             if (p == 0L) throw IOException("Le modèle n'a pas pu être chargé : mémoire insuffisante ou fichier abîmé.")
             return MoteurLlama(p)
         }

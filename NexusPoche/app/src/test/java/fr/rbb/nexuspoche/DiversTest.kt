@@ -43,6 +43,10 @@ class DiversTest {
     @Test fun `le modele conseille depend de la memoire`() {
         assertEquals(Modele.MALIN, Modele.conseille(5_600_000_000))
         assertEquals(Modele.LEGER, Modele.conseille(3_700_000_000))
+        for (m in Modele.entries) {
+            assertTrue(m.econome(2_000_000_000))
+            assertFalse(m.econome(3_000_000_000))
+        }
         for (m in Modele.entries) assertTrue(m.sha256.length == 64 && m.version.length == 40)
     }
 

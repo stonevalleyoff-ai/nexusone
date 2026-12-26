@@ -12,10 +12,10 @@ Prendre `nexus-de-poche.apk` dans la version « NEXUS de poche » la plus récen
 
 ## Les deux modèles
 
-| Dans l'appli | Modèle | À télécharger | Mémoire vive |
-| --- | --- | --- | --- |
-| Malin (conseillé dès 6 Go) | Gemma 4 E2B, Q4_0 | 3,0 Go | 1,4 Go |
-| Léger | Qwen3 1.7B, Q4_0 | 1,1 Go | 1,5 Go |
+| Dans l'appli | Modèle | À télécharger | Mémoire réservée | En mode économe |
+| --- | --- | --- | --- | --- |
+| Malin (conseillé dès 6 Go) | Gemma 4 E2B, Q4_0 | 3,0 Go | 1,4 Go | 0,2 Go |
+| Léger | Qwen3 1.7B, Q4_0 | 1,1 Go | 1,5 Go | 0,3 Go |
 
 Choisis en comparant six modèles récents sur huit demandes courantes en français (SMS, date, panne, capitale, pourcentage, résumé, question sans réponse possible), une seule fois chacun : c'est un tri, pas une note. Écartés : Qwen3.5 0.8B et 2B sans leur phase de réflexion, LFM2.5 1.2B, Gemma 3 1B. Même Gemma 4 s'est trompé sur « 17 % de 2480 € », et il lui arrive d'accepter un rappel qu'il ne peut pas créer.
 
@@ -23,6 +23,7 @@ Choisis en comparant six modèles récents sur huit demandes courantes en franç
 
 - **Moteur** : llama.cpp (MIT) à une version désignée par son empreinte, compilé par `app/src/main/cpp`. Calcul sur le processeur, avec autant de fils que de cœurs rapides.
 - **Le modèle ne relit pas la discussion** : il garde en mémoire ce qu'il a lu, et ne lit que la nouvelle question (`moteur/Fil.kt`). Mémoire pleine : il repart avec les derniers échanges.
+- **Mode économe** : choisi seul quand la mémoire libre est inférieure à une fois et demie ce qu'il faudrait réserver. Le moteur lit alors les poids directement dans le fichier, que le système peut libérer et relire, au lieu d'en garder une copie accélérée. Sur PC, la lecture est au moins deux fois plus lente et l'écriture ralentit d'environ 40 % (Qwen3). L'appli ne refuse jamais d'essayer ; si Android la ferme en plein calcul, elle le remarque au démarrage suivant et passe en économe.
 - **Téléchargement** (`modele/Telechargement.kt`) : adresse figée, reprise après coupure, empreinte SHA-256 vérifiée avant usage. Un fichier différent est supprimé.
 - **Un message ne peut pas se faire passer pour la consigne** : les marques de tour de parole y sont neutralisées.
 
