@@ -77,6 +77,9 @@ def follow(sound: bytes, **options) -> tuple[Detector, str, float]:
 
 
 class SpokenTextTest(unittest.TestCase):
+    def test_nexus_says_its_own_name_in_full(self):
+        self.assertEqual(spoken('Je suis NEXUS. Nexus est prêt.'), 'Je suis Nexusse. Nexusse est prêt.')      # Piper disait « nexu »
+
     def test_formatting_units_and_addresses_become_words(self):
         for written, said in (
                 ('Il reste **12 500 Mo** (3.5 Go) sur `/home`.', 'Il reste 12500 mégaoctets (3,5 gigaoctets) sur /home.'),

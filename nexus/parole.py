@@ -222,7 +222,7 @@ def spoken(text: str) -> str:
     text = UNIT_RE.sub(lambda m: f'{m[1]} {UNIT_NAMES[m[2]]}', text)
     text = re.sub(r'\bn°\s?', 'numéro ', text, flags=re.I)
     text = re.sub(r'(?<=[\w-])\.(?=(?:py|txt|pdf|json|html?|md|csv|sh|js|odt|ods|docx?|xlsx?|png|jpe?g)\b)', ' point ', text)
-    text = re.sub(r'\bNEXUS\b', 'Nexus', text)
+    text = re.sub(r'\bnexus\b', 'Nexusse', text, flags=re.I)                     # Piper lit « Nexus » comme « nexu »
     text = re.sub(r'[«»"“”|\\{}<>\[\]]', ' ', text).replace(' / ', ', ')
     text = ' '.join(text.split())
     text = re.sub(r'\s+([,.;:!?…])', r'\1', text)
