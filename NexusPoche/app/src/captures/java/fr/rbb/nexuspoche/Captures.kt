@@ -2,6 +2,7 @@ package fr.rbb.nexuspoche
 
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import fr.rbb.nexuspoche.memoire.Souvenir
 import fr.rbb.nexuspoche.modele.Modele
 import fr.rbb.nexuspoche.moteur.Chrono
 import fr.rbb.nexuspoche.ui.Actions
@@ -44,5 +45,16 @@ class Captures {
         image("e-parole", parle.copy(messages = dialogue.dropLast(1).map { if (it.deMoi) it else it.copy(voixS = 2.4) }, voix = Voix(true, moment = Moment.PAROLE)))
         image("f-discussion-parler", parle.copy(messages = dialogue.take(2)))
         image("g-voix-installee", pret.copy(voix = Voix(installee = true)))
+        val s = Souvenirs(faits = listOf(Souvenir(3, "Je suis allergique aux noix", 0), Souvenir(2, "Ma sœur s'appelle Léa", 0), Souvenir(1, "J'habite à Dijon", 0)),
+            passees = listOf(Passee(9, "Une idée de goûter rapide pour des enfants ?", "aujourd'hui", 3), Passee(8, "Explique-moi simplement comment marche une pompe à chaleur", "hier", 1), Passee(7, "Écris un message pour ma sœur", "le 12 décembre", 2)), enCours = 9)
+        image("h-souvenirs", pret.copy(page = Page.SOUVENIRS, souvenirs = s))
+        image("i-souvenirs-vides", pret.copy(page = Page.SOUVENIRS, souvenirs = Souvenirs(actifs = false)))
+        image("j-reprendre", parle.copy(souvenirs = s))
+        image("k-souvenirs-dans-la-discussion", parle.copy(souvenirs = s, messages = listOf(
+            Message(true, "J'habite à Lyon maintenant.", retenus = listOf(Souvenir(4, "J'habite à Lyon maintenant", 0) to Souvenir(1, "J'habite à Dijon", 0))),
+            Message(false, "C'est noté, bienvenue à Lyon !"),
+            Message(true, "Comment s'appelle ma sœur ?"), Message(false, "Tu m'as dit : « Ma sœur s'appelle Léa »."),
+            Message(true, "Une idée de goûter rapide ?"), Message(false, "Des tartines au beurre avec une pomme, sans aucune noix.", "Vérifie toi-même les ingrédients : je peux me tromper sur une allergie.", source = "Ce que tu m'as dit : Je suis allergique aux noix", chrono = Chrono(40, 1900, 90, 11_000, 48)))))
+        image("l-accueil-souvenirs", pret.copy(voix = Voix(installee = true), souvenirs = s))
     }
 }

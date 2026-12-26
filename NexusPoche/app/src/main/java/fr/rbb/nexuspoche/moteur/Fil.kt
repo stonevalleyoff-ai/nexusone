@@ -36,7 +36,7 @@ enum class Dialogue(val debut: String, val fin: String, val modele: String, val 
 /**
  * Le fil de la discussion. Le modèle garde en mémoire ce qu'il a déjà lu : à chaque question, il ne lit que la
  * question, pas toute la discussion (sur un téléphone, relire coûte plus cher qu'écrire). Quand la mémoire est
- * pleine, le fil repart avec les derniers échanges seulement.
+ * pleine, ou quand on [reprendre] une ancienne discussion, le fil repart avec les derniers échanges seulement.
  *
  * La consigne est la même à chaque fois : le modèle la lit une fois, d'avance si on appelle [preparer], et la retient
  * dans [reserve] pour les ouvertures suivantes.
@@ -49,41 +49,65 @@ class Fil(
     private val reserve: File? = null,
     /** Ce dont dépend la consigne lue, en plus de son texte : le modèle, le mode, la version de l'appli. */
     private val cle: String = "",
+    /** Jetons d'échanges passés que le modèle relit au plus : à 7 jetons par seconde, 450 prennent déjà une minute. */
+    private val relecture: Int = 450,
     private val horloge: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val echanges = mutableListOf<Echange>()
     private var aRelire = true      // la mémoire du modèle ne correspond plus au fil (nouveau, arrêté, plein)
     private var jointure = ""       // ce qui sépare la mémoire du modèle de la prochaine question
+    private var ajout = false       // la jointure contient des échanges que le modèle n'a pas encore lus
     private var teteLue: String? = null
 
     val historique: List<Echange> get() = echanges
-    val aPreparer get() = aRelire && echanges.isEmpty()
+    val aPreparer get() = aRelire || ajout
 
-    fun recommencer() {
+    fun recommencer() = reprendre(emptyList())
+
+    /** Repart d'une discussion déjà eue. */
+    fun reprendre(passes: List<Echange>) {
         echanges.clear()
+        echanges += passes
         aRelire = true
     }
+
+    /** Ajoute au fil un échange que le modèle n'a pas écrit : une réponse du code, ou un ancien échange. Il le lira avec la suite. */
+    fun ajouter(e: Echange) {
+        echanges += e
+        if (aRelire) return
+        jointure += bloc(e)
+        ajout = true
+    }
+
+    /** Remet un ancien échange dans la discussion, s'il n'y est pas déjà. */
+    fun rappeler(e: Echange) { if (e !in echanges) ajouter(e) }
 
     /** À appeler quand autre chose s'est servi du modèle : le fil relira ce dont il a besoin à la prochaine question. */
     fun relire() { aRelire = true }
 
-    /** Lit la consigne avant la première question, pour que la réponse n'ait plus à l'attendre. */
+    /** Lit d'avance tout ce qui précède la prochaine question, pour que la réponse n'ait plus à l'attendre. */
     fun preparer() {
         if (!aPreparer) return
-        lireTete()
-        jointure = ""
-        aRelire = false
+        val suite = if (aRelire) recents(0) else jointure
+        val tout = aRelire
+        aRelire = true                  // interrompu, le modèle n'aurait lu qu'un morceau
+        if (tout) lireTete()
+        if (suite.isNotEmpty()) moteur.lire(suite)
+        lu()
     }
+
+    private fun lu() { jointure = ""; ajout = false; aRelire = false }
 
     /**
      * Pose [question] et rend la réponse complète. [surTexte] reçoit la réponse au fur et à mesure et renvoie false
      * pour l'arrêter. Une question dont la lecture est arrêtée ([LectureArretee]) est oubliée.
+     * [rappel] : quelques mots donnés au modèle après cette question, et qu'il n'aura pas à relire plus tard.
      * [debut] : l'instant où la personne a envoyé sa question, si elle a dû attendre avant d'arriver ici.
      */
-    fun repondre(question: String, debut: Long = horloge(), surTexte: (String) -> Boolean): Reponse {
-        val tour = tour(question)
+    fun repondre(question: String, debut: Long = horloge(), rappel: String? = null, surTexte: (String) -> Boolean): Reponse {
+        val tour = tour(if (rappel == null) question else "$question\n($rappel)")
         val besoin = moteur.compter(tour) + reponseMax
-        if (!aRelire && moteur.occupe + besoin >= moteur.contexte) aRelire = true
+        if (!aRelire && moteur.occupe + besoin + (if (ajout) moteur.compter(jointure) else 0) >= moteur.contexte) aRelire = true
         val lus: Int
         try {
             lus = if (aRelire) {
@@ -96,7 +120,7 @@ class Fil(
             aRelire = true
             throw e
         }
-        aRelire = false
+        lu()
         val lu = horloge()
 
         val flux = Utf8()
@@ -144,20 +168,23 @@ class Fil(
         return lus
     }
 
-    /** Autant d'échanges récents que la moitié de la mémoire peut en contenir, une fois la consigne lue. */
+    /** Les derniers échanges, une fois la consigne lue : le tout dernier s'il tient dans la moitié de la mémoire, et ceux d'avant sans dépasser [relecture]. */
     private fun recents(besoin: Int): String {
         var libre = moteur.contexte - moteur.compter(tete()) - besoin - 8
         if (libre < 0) throw QuestionTropLongue()
         libre = minOf(libre, moteur.contexte / 2)
         val gardes = ArrayDeque<String>()
+        var pris = 0
         for (e in echanges.asReversed()) {
-            val bloc = "${tour(e.question)}${e.reponse}${dialogue.fin}\n"
-            libre -= moteur.compter(bloc)
-            if (libre < 0) break
+            val bloc = bloc(e)
+            pris += moteur.compter(bloc)
+            if (pris > if (gardes.isEmpty()) libre else minOf(libre, relecture)) break
             gardes.addFirst(bloc)
         }
         return gardes.joinToString("")
     }
+
+    private fun bloc(e: Echange) = "${tour(e.question)}${neutre(e.reponse)}${dialogue.fin}\n"
 
     private fun tour(question: String) = dialogue.question(neutre(question))
 

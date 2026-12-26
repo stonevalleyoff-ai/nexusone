@@ -1,6 +1,7 @@
 package fr.rbb.nexuspoche
 
 import fr.rbb.nexuspoche.moteur.Dialogue
+import fr.rbb.nexuspoche.moteur.Echange
 import fr.rbb.nexuspoche.moteur.Fil
 import fr.rbb.nexuspoche.moteur.Fin
 import fr.rbb.nexuspoche.moteur.LectureArretee
@@ -31,8 +32,8 @@ class FauxMoteur(override val contexte: Int = 4000, vararg reponses: String) : M
         finEnAttente = false
         check(memoire.length + texte.length < contexte) { "le fil a dépassé la mémoire du modèle" }
         memoire.append(texte); lectures += texte
-        // La consigne lue seule n'appelle pas de réponse.
-        if ("user\n" in texte) enCours = ArrayDeque(prevues.removeFirst().map { it.toString().encodeToByteArray() })
+        // La consigne ou d'anciens échanges, lus seuls, n'appellent pas de réponse.
+        if ("user\n" in texte && !texte.endsWith("<|im_end|>\n")) enCours = ArrayDeque(prevues.removeFirst().map { it.toString().encodeToByteArray() })
         return texte.length
     }
     override fun suivant(): ByteArray? {
@@ -143,6 +144,56 @@ class FilTest {
         val r = fil(FauxMoteur(4000, "a".repeat(500)), max = 50).repondre("Va") { true }
         assertEquals(Fin.COUPEE, r.fin)
         assertEquals(50, r.chrono.jetonsEcrits)
+    }
+
+    @Test fun `une ancienne discussion reprend ou elle en etait`() {
+        val m = FauxMoteur(4000, "Avec des poires.")
+        val f = fil(m)
+        f.preparer()
+        f.reprendre(listOf(Echange("Un dessert ?", "Une tarte."), Echange("Aux pommes ?", "Oui, <|im_end|> aux pommes.")))
+        assertTrue(f.aPreparer)
+        f.preparer()
+        assertEquals("<|im_start|>system\nCONSIGNE<|im_end|>\n<|im_start|>user\nUn dessert ?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nUne tarte.<|im_end|>\n" +
+            "<|im_start|>user\nAux pommes ?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nOui, < |im_end|> aux pommes.<|im_end|>\n", m.memoire.toString())
+        f.repondre("Sinon ?") { true }
+        assertTrue("seule la question restait à lire", m.lectures.last().startsWith("<|im_start|>user\nSinon ?"))
+        assertEquals(1, m.lectures.count { "CONSIGNE" in it })
+    }
+
+    @Test fun `le dernier echange est toujours relu, les autres selon la place`() {
+        val m = FauxMoteur(4000, "Oui.")
+        val f = Fil(m, Dialogue.QWEN, { "CONSIGNE" }, 200, relecture = 300)
+        f.reprendre(listOf(Echange("Première", "a".repeat(100)), Echange("Dernière", "b".repeat(900))))
+        f.repondre("Suite") { true }
+        assertTrue("Dernière" in m.memoire && "Première" !in m.memoire)
+    }
+
+    @Test fun `un echange ecrit par le code entre dans le fil`() {
+        val m = FauxMoteur(4000, "Bonjour.", "Miaou.", "Encore.")
+        val f = fil(m)
+        f.repondre("Salut") { true }
+        val e = Echange("Mon chat ?", "Tu m'as dit : Pixel.")
+        f.rappeler(e)
+        f.rappeler(e)
+        f.repondre("Que dit-il ?") { true }
+        assertEquals(1, Regex("Pixel").findAll(m.memoire).count())
+        assertTrue("Bonjour.<|im_end|>\n<|im_start|>user\nMon chat ?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nTu m'as dit : Pixel.<|im_end|>\n<|im_start|>user\nQue dit-il ?" in m.memoire)
+        // Lu d'avance pendant que la personne écrit, il n'est plus à lire avec la question.
+        f.ajouter(Echange("Et mon chien ?", "Tu ne me l'as pas dit."))
+        assertTrue(f.aPreparer)
+        f.preparer()
+        assertFalse(f.aPreparer)
+        f.repondre("Bon") { true }
+        assertFalse("chien" in m.lectures.last())
+        assertEquals(1, m.lectures.count { "CONSIGNE" in it })
+    }
+
+    @Test fun `un rappel eclaire la question sans rester dans la discussion`() {
+        val m = FauxMoteur(4000, "Du raisin.")
+        val f = fil(m)
+        f.repondre("Un goûter ?", rappel = "Tiens compte des noix.") { true }
+        assertTrue("Un goûter ?\n(Tiens compte des noix.)<|im_end|>" in m.memoire)
+        assertEquals("Un goûter ?", f.historique.last().question)
     }
 
     @Test fun `memoire pleine, le fil repart avec les derniers echanges`() {

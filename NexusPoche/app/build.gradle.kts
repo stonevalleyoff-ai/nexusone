@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation("k2fsa:sherpa-onnx:1.12.21@aar")
     testImplementation(libs.junit)
+    testImplementation(libs.json)                   // le vrai org.json : celui du kit Android n'est qu'une coquille hors d'un téléphone
 }
 
 // Rien de cette bibliothèque n'est compilé si ce n'est pas exactement celle qui a été essayée.

@@ -10,17 +10,22 @@ import android.os.BatteryManager
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import fr.rbb.nexuspoche.memoire.Memoire
+import fr.rbb.nexuspoche.memoire.Souvenir
+import fr.rbb.nexuspoche.memoire.Trouvaille
 import fr.rbb.nexuspoche.modele.Annule
 import fr.rbb.nexuspoche.modele.Distant
 import fr.rbb.nexuspoche.modele.FichierVoix
 import fr.rbb.nexuspoche.modele.Modele
 import fr.rbb.nexuspoche.modele.Telechargement
 import fr.rbb.nexuspoche.moteur.Chrono
+import fr.rbb.nexuspoche.moteur.Echange
 import fr.rbb.nexuspoche.moteur.Fil
 import fr.rbb.nexuspoche.moteur.Fin
 import fr.rbb.nexuspoche.moteur.LectureArretee
 import fr.rbb.nexuspoche.moteur.MoteurLlama
 import fr.rbb.nexuspoche.moteur.Processeur
+import fr.rbb.nexuspoche.voix.Bouche
 import fr.rbb.nexuspoche.voix.Conversation
 import fr.rbb.nexuspoche.voix.Dire
 import fr.rbb.nexuspoche.voix.Phrases
@@ -41,9 +46,27 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
 
-enum class Page { ACCUEIL, DISCUSSION, MESURE, APROPOS }
+enum class Page { ACCUEIL, DISCUSSION, MESURE, APROPOS, SOUVENIRS }
 
-data class Message(val deMoi: Boolean, val texte: String, val note: String? = null, val chrono: Chrono? = null, val voixS: Double? = null)
+data class Message(
+    val deMoi: Boolean, val texte: String, val note: String? = null, val chrono: Chrono? = null, val voixS: Double? = null,
+    /** D'où vient ce que NEXUS sait pour répondre. */
+    val source: String? = null,
+    /** Ce que NEXUS a retenu de ce message, avec ce que ça remplace. */
+    val retenus: List<Pair<Souvenir, Souvenir?>> = emptyList(),
+)
+
+/** Une discussion gardée, telle que la liste la montre. */
+data class Passee(val id: Long, val titre: String, val quand: String, val questions: Int)
+
+data class Souvenirs(
+    val actifs: Boolean = true,
+    val faits: List<Souvenir> = emptyList(),
+    /** De la plus récente à la plus ancienne. */
+    val passees: List<Passee> = emptyList(),
+    /** La discussion à l'écran. */
+    val enCours: Long? = null,
+)
 
 sealed interface Reception {
     data class EnCours(val recu: Long, val octetsS: Long) : Reception
@@ -76,6 +99,9 @@ data class Etat(
     /** Le téléchargement en cours est celui de la voix, pas du modèle. */
     val recoitVoix: Boolean = false,
     val voix: Voix = Voix(),
+    val souvenirs: Souvenirs = Souvenirs(),
+    /** L'écran d'où l'on a ouvert les souvenirs. */
+    val avant: Page = Page.ACCUEIL,
     val chargement: Boolean = false,
     /** Le modèle en mémoire, prêt à répondre. */
     val pret: Modele? = null,
@@ -108,6 +134,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     private val dossierVoix = app.noBackupFilesDir.resolve("voix")
     private val conversation = Conversation(dossierVoix)
     private val prise = PriseDeParole(app) { arreter() }
+    private val souvenirs = Memoire(app.noBackupFilesDir.resolve("memoire"))
 
     @Volatile private var moteur: MoteurLlama? = null
     private var fil: Fil? = null
@@ -121,6 +148,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _etat = MutableStateFlow(depart())
     val etat: StateFlow<Etat> = _etat.asStateFlow()
+
+    init { viewModelScope.launch(Dispatchers.IO) { montrerSouvenirs() } }
 
     private fun depart(): Etat {
         val conseille = Modele.conseille(memoire().totalMem)
@@ -154,9 +183,11 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun aller(page: Page) {
         if (page != Page.DISCUSSION) quitterVoix()
-        _etat.update { it.copy(page = page, erreur = null) }
+        _etat.update { it.copy(page = page, erreur = null, avant = if (page != Page.SOUVENIRS) it.avant else if (it.page == Page.DISCUSSION) it.page else Page.ACCUEIL) }
         if (page == Page.DISCUSSION) { preparer(); preparerVoix() }
     }
+
+    fun retour() = aller(if (_etat.value.page == Page.SOUVENIRS) _etat.value.avant else Page.ACCUEIL)
     fun dire(souci: String) = _etat.update { it.copy(erreur = souci) }
 
     fun choisir(m: Modele) {
@@ -233,11 +264,12 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Charge le modèle choisi s'il ne l'est pas déjà, puis ouvre [page]. */
-    fun ouvrir(page: Page) {
+    /** Charge le modèle choisi s'il ne l'est pas déjà, puis ouvre [page], avec l'ancienne discussion [reprise] s'il y en a une. */
+    fun ouvrir(page: Page, reprise: Long? = null) {
         val m = _etat.value.modele
         if (_etat.value.chargement) return
-        if (_etat.value.pret == m) { aller(page); return }
+        if (_etat.value.pret == m) { if (reprise != null) remettre(reprise); aller(page); return }
+        if (m !in _etat.value.installes) { dire("Télécharge d'abord un modèle : c'est lui qui répond."); return }
         interrompre()
         _etat.update { it.copy(chargement = true, erreur = null) }
         viewModelScope.launch(calcul) {
@@ -256,9 +288,9 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
                     cle = "${m.sha256} $econome ${BuildConfig.VERSION_CODE}")
                 surveiller(false)
                 _etat.update {
-                    it.copy(chargement = false, pret = m, page = page, messages = emptyList(), bilan = null, rapport = null,
-                        chargementS = (System.nanoTime() - debut) / 1e9)
+                    it.copy(chargement = false, pret = m, page = page, bilan = null, rapport = null, chargementS = (System.nanoTime() - debut) / 1e9)
                 }
+                remettre(reprise)
                 if (page == Page.DISCUSSION) { preparer(); preparerVoix() }
             } catch (e: Throwable) {
                 // Error compris : une bibliothèque absente ou une mémoire refusée ne doit pas fermer l'appli sans un mot.
@@ -381,6 +413,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         val m = moteur ?: return
         if (q.isEmpty() || _etat.value.occupe) return
         continuer = true
+        val id = souvenirs.enCours ?: souvenirs.nouvelle().also { souvenirs.enCours = it }
         val envoi = System.nanoTime() / 1_000_000
         _etat.update { it.copy(messages = it.messages + Message(true, q) + Message(false, ""), repond = true, lecture = 0, erreur = null) }
         reglages.edit().putBoolean(PARLE, aVoixHaute).apply()
@@ -388,32 +421,26 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         val suivi = viewModelScope.launch {
             while (true) { delay(200); _etat.update { if (it.lecture != null) it.copy(lecture = m.avancement) else it } }
         }
-        val reponse = viewModelScope.launch(calcul) {
-            surveiller(true)
-            val phrases = Phrases()
-            var dit = 0
+        val reponse = viewModelScope.launch(Dispatchers.IO) {
             try {
-                if (!continuer) throw LectureArretee()
-                m.reglerFils(if (aVoixHaute) processeur.enParlant(fils()) else fils())
-                val r = f.repondre(q, envoi) { texte ->
-                    derniere(Message(false, texte))
-                    if (bouche != null && texte.length > dit) { phrases.ajouter(texte.substring(dit)).forEach(bouche::dire); dit = texte.length }
-                    continuer
+                val retenus = souvenirs.reperer(q)
+                if (retenus.isNotEmpty()) _etat.update { it.copy(messages = it.messages.dropLast(2) + it.messages[it.messages.size - 2].copy(retenus = retenus) + it.messages.last()) }
+                // Ce que le code sait répondre part tout de suite, sans attendre que le modèle ait fini de lire ses consignes.
+                when (val trouve = souvenirs.chercher(q)) {
+                    is Trouvaille.Reponse -> repondreDeMemoire(f, id, q, trouve.texte, bouche)
+                    is Trouvaille.Aide -> repondre(f, m, id, q, trouve, envoi, bouche)
+                    null -> repondre(f, m, id, q, null, envoi, bouche)
                 }
-                if (r.fin != Fin.ARRETEE) phrases.finir().forEach { bouche?.dire(it) }
-                derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, when (r.fin) {
-                    Fin.TERMINEE -> null
-                    Fin.ARRETEE -> "Arrêtée à ta demande."
-                    Fin.COUPEE -> "Réponse coupée : elle devenait trop longue. Dis « continue » pour la suite."
-                    Fin.REPETEE -> "Arrêtée : le modèle se répétait."
-                }, r.chrono))
             } catch (e: LectureArretee) {
+                // La question est retirée : ce qu'elle avait appris à NEXUS aussi.
+                val retires = _etat.value.messages.takeLast(2).flatMap { it.retenus }
                 _etat.update { it.copy(messages = it.messages.dropLast(2)) }
+                for ((s, ancien) in retires) { souvenirs.oublier(s.id); if (ancien != null) souvenirs.retenir(ancien.texte) }
             } catch (e: Exception) {
                 _etat.update { it.copy(messages = it.messages.dropLast(1), erreur = e.message) }
             } finally {
                 suivi.cancel()
-                surveiller(false)
+                montrerSouvenirs()
                 _etat.update { it.copy(repond = false, lecture = null) }
             }
         }
@@ -428,6 +455,103 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             else prise.rendre()
         }
     }
+
+    /** La mémoire répond elle-même, mot pour mot. Le modèle lira l'échange avant la question suivante, pour garder le fil. */
+    private fun repondreDeMemoire(f: Fil, id: Long, q: String, texte: String, bouche: Bouche?) {
+        derniere(Message(false, texte))
+        if (bouche != null) Phrases().let { it.ajouter(texte) + it.finir() }.forEach(bouche::dire)
+        if (!noter(id, q, texte, parCode = true)) return
+        viewModelScope.launch(calcul) { f.ajouter(Echange(q, texte)) }
+        preparer()
+    }
+
+    private suspend fun repondre(f: Fil, m: MoteurLlama, id: Long, q: String, aide: Trouvaille.Aide?, envoi: Long, bouche: Bouche?) =
+        withContext(calcul) {
+            surveiller(true)
+            val phrases = Phrases()
+            var dit = 0
+            try {
+                if (!continuer) throw LectureArretee()
+                m.reglerFils(if (bouche != null) processeur.enParlant(fils()) else fils())
+                aide?.echange?.let(f::rappeler)
+                val r = f.repondre(q, envoi, aide?.rappel) { texte ->
+                    derniere(Message(false, texte))
+                    if (bouche != null && texte.length > dit) { phrases.ajouter(texte.substring(dit)).forEach(bouche::dire); dit = texte.length }
+                    continuer
+                }
+                if (r.fin != Fin.ARRETEE) { phrases.finir().forEach { bouche?.dire(it) }; aide?.prudence?.let { bouche?.dire(it) } }
+                derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, listOfNotNull(aide?.prudence, when (r.fin) {
+                    Fin.TERMINEE -> null
+                    Fin.ARRETEE -> "Arrêtée à ta demande."
+                    Fin.COUPEE -> "Réponse coupée : elle devenait trop longue. Dis « continue » pour la suite."
+                    Fin.REPETEE -> "Arrêtée : le modèle se répétait."
+                }).joinToString("\n").ifEmpty { null }, r.chrono, source = aide?.origine))
+                if (r.texte.isNotEmpty()) noter(id, q, r.texte)
+            } finally {
+                surveiller(false)
+            }
+        }
+
+    /** Garde l'échange dans le téléphone. Un message qui donne un code ou un mot de passe ne l'est jamais, et l'écran le dit. */
+    private fun noter(id: Long, q: String, r: String, parCode: Boolean = false): Boolean {
+        val garde = try { souvenirs.noter(id, q, r, parCode) } catch (e: java.io.IOException) {
+            dire("Cet échange n'a pas pu être gardé : ${e.message}")
+            return true
+        }
+        if (!garde && souvenirs.active) _etat.update {
+            val m = it.messages.last()
+            it.copy(messages = it.messages.dropLast(1) + m.copy(note = listOfNotNull(m.note, "Cet échange contient un code ou un mot de passe : il ne sera pas gardé.").joinToString(" ")))
+        }
+        return garde
+    }
+
+    private fun montrerSouvenirs() {
+        val s = Souvenirs(souvenirs.active, souvenirs.faits().asReversed(), souvenirs.discussions().map { Passee(it.id, it.titre, souvenirs.quand(it.derniere), it.tours.size) }, souvenirs.enCours)
+        _etat.update { it.copy(souvenirs = s) }
+    }
+
+    /** Remet à l'écran, et dans la tête du modèle, une discussion gardée ; ou en commence une nouvelle. */
+    private fun remettre(id: Long?) {
+        if (id != null && id == souvenirs.enCours && _etat.value.messages.isNotEmpty()) return       // elle y est déjà
+        val tours = id?.let(souvenirs::discussion)?.tours ?: emptyList()
+        souvenirs.enCours = id.takeIf { tours.isNotEmpty() }
+        _etat.update { it.copy(messages = tours.flatMap { t -> listOf(Message(true, t.question), Message(false, t.reponse)) }, erreur = null) }
+        viewModelScope.launch(calcul) { fil?.reprendre(tours.map { Echange(it.question, it.reponse) }) }
+        viewModelScope.launch(Dispatchers.IO) { montrerSouvenirs() }
+    }
+
+    fun reprendre(id: Long) { if (!_etat.value.occupe) { interrompre(); ouvrir(Page.DISCUSSION, id) } }
+
+    private fun changerSouvenirs(quoi: () -> Unit) {
+        if (_etat.value.occupe) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val souci = try { quoi(); null } catch (e: java.io.IOException) { "La mémoire n'a pas pu être enregistrée : ${e.message}" }
+            montrerSouvenirs()
+            _etat.update { it.copy(erreur = souci ?: it.erreur) }
+        }
+    }
+
+    fun seSouvenir(oui: Boolean) = changerSouvenirs { souvenirs.active = oui }
+
+    /** Oublie un souvenir ; [remettre] rend celui qu'il venait de remplacer. */
+    fun oublier(id: Long, remettre: String? = null) = changerSouvenirs {
+        souvenirs.oublier(id)
+        if (remettre != null) souvenirs.retenir(remettre)
+        _etat.update { e -> e.copy(messages = e.messages.map { m -> if (m.retenus.any { it.first.id == id }) m.copy(retenus = m.retenus.filter { it.first.id != id }) else m }) }
+    }
+
+    /** Corrige le souvenir [id], ou en ajoute un. */
+    fun ecrireSouvenir(id: Long?, texte: String) = changerSouvenirs {
+        val fait = if (id != null) souvenirs.corriger(id, texte) else souvenirs.retenir(texte) != null
+        _etat.update { it.copy(erreur = if (fait) null else "Je n'ai pas retenu ce texte. Je ne garde ni mot de passe, ni code, ni numéro de carte ou de compte.") }
+    }
+
+    fun supprimerDiscussion(id: Long) = changerSouvenirs {
+        souvenirs.supprimer(id)
+        if (id == souvenirs.enCours) remettre(null)
+    }
+
+    fun toutOublier() = changerSouvenirs { souvenirs.toutOublier(); remettre(null) }
 
     private fun premierSon(envoi: Long) {
         val s = (System.nanoTime() / 1_000_000 - envoi) / 1000.0
@@ -446,8 +570,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun nouvelleDiscussion() {
         if (_etat.value.occupe) return
-        _etat.update { it.copy(messages = emptyList(), erreur = null) }
-        viewModelScope.launch(calcul) { fil?.recommencer() }
+        remettre(null)
         preparer()
     }
 

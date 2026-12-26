@@ -1,7 +1,10 @@
 package fr.rbb.nexuspoche
 
+import fr.rbb.nexuspoche.memoire.Memoire
+import fr.rbb.nexuspoche.memoire.Trouvaille
 import fr.rbb.nexuspoche.modele.Modele
 import fr.rbb.nexuspoche.modele.Telechargement
+import fr.rbb.nexuspoche.moteur.Echange
 import fr.rbb.nexuspoche.moteur.Fil
 import fr.rbb.nexuspoche.moteur.Fin
 import fr.rbb.nexuspoche.moteur.MoteurLlama
@@ -50,6 +53,47 @@ class VraiModeleTest {
             println("${choisi.fichier}, économe : ${r.texte} (${prise / 1_000_000} Mo réservés, contexte ${m.contexte})")
             assertTrue(r.texte, "Paris" in r.texte)
             assertTrue("trop de mémoire : $prise", prise < 600_000_000)
+        }
+    }
+
+    /** La mémoire et le modèle ensemble : ce qui est rappelé doit servir à la réponse. */
+    @Test fun `la memoire eclaire le modele`() {
+        val modele = File(System.getProperty("nexus.modele") ?: "").also { assumeTrue(it.isFile && System.getProperty("nexus.moteur") != null) }
+        val choisi = Modele.entries.first { it.fichier == modele.name }
+        val dossier = java.nio.file.Files.createTempDirectory("memoire").toFile()
+        try {
+            val s = Memoire(dossier)
+            s.nouvelle().let { s.noter(it, "Propose un menu simple pour samedi soir", "Entrée : salade de tomates. Plat : poulet rôti et haricots verts.") }
+            MoteurLlama.ouvrir(modele, 4, econome = false).use { m ->
+                val f = Fil(m, choisi.dialogue, { PocheViewModel.consigne() })
+                fun dire(q: String): String {
+                    s.reperer(q)
+                    val trouve = s.chercher(q)
+                    val r = if (trouve is Trouvaille.Reponse) trouve.texte.also { f.ajouter(Echange(q, it)) } else {
+                        val aide = trouve as Trouvaille.Aide?
+                        aide?.echange?.let(f::rappeler)
+                        f.repondre(q, rappel = aide?.rappel) { true }.texte
+                    }
+                    println("${choisi.fichier} · $q → $r")
+                    return r
+                }
+                dire("Je m'appelle Camille. Mon chat s'appelle Pixel. Je suis allergique aux noix.")
+                assertEquals(3, s.faits().size)
+                f.recommencer()
+                assertEquals("Tu m'as dit : « Mon chat s'appelle Pixel ».", dire("Comment s'appelle mon chat ?"))
+                assertTrue("Pixel" in dire("Écris une phrase gentille pour lui, avec son nom."))
+                f.recommencer()
+                assertTrue("Camille" in dire("Écris un court mail pour annuler un rendez-vous, signé de mon prénom."))
+                f.recommencer()
+                assertTrue(Regex("poulet|tomate").containsMatchIn(dire("Reprends le menu de la dernière fois et ajoute un dessert").lowercase()))
+                f.reprendre(listOf(Echange("Quel animal est le plus rapide ?", "Le guépard, à plus de 100 km/h.")))
+                f.preparer()
+                assertTrue("guépard" in dire("Redonne-moi seulement son nom.").lowercase())
+                f.recommencer()
+                dire("Propose-moi un goûter rapide pour cet après-midi.")
+            }
+        } finally {
+            dossier.deleteRecursively()
         }
     }
 

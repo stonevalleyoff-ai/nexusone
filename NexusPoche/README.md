@@ -5,7 +5,8 @@ Une appli Android d'essai : NEXUS dans le téléphone, sans PC et sans Internet 
 - **Discuter** : questions, explications, rédaction. Sous chaque réponse, l'attente avant le premier mot et la vitesse.
 - **Parler** : la question à la voix, la réponse dite par Piper, puis NEXUS réécoute (« mains libres », débrayable). Sans Internet non plus.
 - **Mesurer la vitesse** : lecture, meilleur nombre de cœurs, écriture longue, ralentissement quand le téléphone chauffe. Le résultat ne part que si on l'envoie.
-- Elle ne voit ni agenda, ni fichiers, et ne peut rien faire dans le téléphone. La discussion s'efface quand l'appli se ferme.
+- **Se souvenir** : les discussions sont gardées dans le téléphone et se reprennent, et NEXUS retient ce qu'on lui dit de soi. Tout se lit, se corrige et s'efface dans « Souvenirs ».
+- Elle ne voit ni agenda, ni fichiers, et ne peut rien faire dans le téléphone.
 
 ## Installer
 
@@ -48,10 +49,24 @@ Sur un Galaxy A17 (4 Go), la version 0.1.3 a mesuré Léger en économe à 7,5 j
 - **La réponse est dite phrase par phrase** pendant qu'elle s'écrit. Le code et les tableaux restent à l'écran (`voix/Dire.kt`, les mêmes règles que `nexus/parole.py`).
 - **Rien n'est enregistré**, et le micro n'est ouvert que lorsque l'écran affiche « J'écoute ». Quitter la discussion ou l'appli coupe le micro et la voix, et rend leur mémoire (environ 0,3 Go).
 
+## La mémoire
+
+Gardée dans l'espace privé de l'appli, sans copie ailleurs ; désinstaller l'appli l'efface. Le code est dans `memoire/`, les mêmes principes que `nexus/souvenirs.py` :
+
+- **Un souvenir ne vient que de la personne**, avec ses mots. Les phrases durables (« j'habite à… », « mon chat s'appelle… », « je suis allergique… ») sont retenues et aussitôt montrées sous le message, avec « Oublier ». Une nouvelle adresse remplace l'ancienne. « Retiens que… » et « oublie que… » marchent aussi.
+- **Jamais un secret** : un mot de passe, un code, un numéro de carte ou un IBAN n'est pas retenu, et l'échange où il est donné n'est pas écrit.
+- **Le code répond lui-même aux questions sur ce qu'on lui a dit** (« comment s'appelle mon chat ? », « de quoi on a parlé hier ? », « tu m'avais conseillé quoi pour la chaudière ? ») : tout de suite, en citant, et en disant quand il ne sait pas. Interrogés, les petits modèles répondaient parfois à la place de la personne ou inventaient.
+- **Pour le reste, le modèle ne reçoit que le souvenir utile**, rappelé après la question et affiché sous la réponse. Un ancien échange lui est rendu comme un vrai tour de la discussion : cité dans la question, Vif niait s'en souvenir.
+- **Une allergie rappelée vient toujours avec une mise en garde**, écrite et dite par le code : malgré le rappel, Malin a proposé des amandes à une personne allergique aux noix.
+- **Aucun résumé écrit par le modèle** : il pourrait se tromper, et il coûterait de la batterie. La recherche se fait par les mots et une vingtaine de thèmes (`memoire/Mots.kt`).
+- `memoire/Source.kt` décrit ce qu'est une source : la mémoire est la première, d'autres pourront s'ajouter derrière elle.
+
+Mesuré sur des phrases écrites par un autre modèle ou venues de FLEURS : rien de retenu dans 27 phrases sur un souci du moment, ni dans 332 phrases de texte général. Les règles sont étroites : 8 phrases durables sur 27 sont retenues d'elles-mêmes, le reste demande « retiens que… ».
+
 ## Comment c'est fait
 
 - **Moteur** : llama.cpp (MIT) à une version désignée par son empreinte, compilé par `app/src/main/cpp`. Calcul sur le processeur, avec autant de fils que de cœurs rapides, ou le nombre que la mesure a trouvé meilleur (2 à 8). Pendant une conversation à la voix, l'IA laisse deux cœurs à Piper si le téléphone en a six ou plus.
-- **Le modèle ne relit pas la discussion** : il garde en mémoire ce qu'il a lu, et ne lit que la nouvelle question (`moteur/Fil.kt`). Mémoire pleine : il repart avec les derniers échanges.
+- **Le modèle ne relit pas la discussion** : il garde en mémoire ce qu'il a lu, et ne lit que la nouvelle question (`moteur/Fil.kt`). Mémoire pleine, ou ancienne discussion reprise : il repart avec les derniers échanges (450 jetons environ, une minute de lecture sur un petit téléphone), lus pendant que la personne écrit.
 - **Les consignes sont lues d'avance** : dès que la discussion s'ouvre, pendant que la personne écrit. L'état du modèle juste après est gardé dans le cache de l'appli, et sert toute la journée (la date en fait partie) : une fraction de seconde au lieu d'une relecture.
 - **Mode économe** : choisi seul quand la mémoire libre ne dépasse pas d'au moins 15 % ce qu'il faudrait réserver. Le moteur lit alors les poids directement dans le fichier, que le système peut libérer et relire, au lieu d'en garder une copie accélérée. Sur PC, la lecture est au moins deux fois plus lente et l'écriture ralentit d'environ 40 % (Qwen3). L'appli ne refuse jamais d'essayer ; si Android la ferme en plein calcul, elle le remarque au démarrage suivant et passe en économe.
 - **Téléchargement** (`modele/Telechargement.kt`) : adresse figée, reprise après coupure, empreinte SHA-256 vérifiée avant usage. Un fichier différent est supprimé.

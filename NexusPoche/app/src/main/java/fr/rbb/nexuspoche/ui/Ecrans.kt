@@ -80,6 +80,13 @@ class Actions(
     val proposerVoix: (Boolean) -> Unit = {},
     val telechargerVoix: () -> Unit = {},
     val supprimerVoix: () -> Unit = {},
+    val retour: () -> Unit = {},
+    val reprendre: (Long) -> Unit = {},
+    val supprimerDiscussion: (Long) -> Unit = {},
+    val seSouvenir: (Boolean) -> Unit = {},
+    val oublier: (Long, String?) -> Unit = { _, _ -> },
+    val ecrireSouvenir: (Long?, String) -> Unit = { _, _ -> },
+    val toutOublier: () -> Unit = {},
 )
 
 private fun un(v: Double) = "%.1f".format(Locale.FRANCE, v)
@@ -92,12 +99,13 @@ fun Appli(etat: Etat, actions: Actions) = ThemePoche {
             Page.DISCUSSION -> Discussion(etat, actions)
             Page.MESURE -> PageMesure(etat, actions)
             Page.APROPOS -> APropos(actions)
+            Page.SOUVENIRS -> PageSouvenirs(etat, actions)
         }
     }
 }
 
 @Composable
-private fun Entete(titre: String, retour: (() -> Unit)?, action: (@Composable () -> Unit)? = null) {
+internal fun Entete(titre: String, retour: (() -> Unit)?, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().background(Teintes.Panneau).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (retour != null) TextButton(retour) { Text("‹ Retour", color = Teintes.Accent, fontSize = 16.sp) } else Spacer(Modifier.padding(6.dp))
@@ -107,7 +115,7 @@ private fun Entete(titre: String, retour: (() -> Unit)?, action: (@Composable ()
 }
 
 @Composable
-private fun Erreur(texte: String?) {
+internal fun Erreur(texte: String?) {
     if (texte != null) Text(texte, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF3A1A1A)).padding(12.dp),
         color = Teintes.Mauvais, fontSize = 15.sp)
 }
@@ -146,6 +154,9 @@ private fun Accueil(etat: Etat, a: Actions) {
             }
         }
         if (etat.installes.isNotEmpty()) CarteVoix(etat, libre, a)
+        if (etat.installes.isNotEmpty() || etat.souvenirs.passees.isNotEmpty()) OutlinedButton({ a.aller(Page.SOUVENIRS) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            Text("Souvenirs", color = Teintes.Encre, fontSize = 17.sp)
+        }
         TextButton({ a.aller(Page.APROPOS) }, Modifier.align(Alignment.CenterHorizontally)) { Text("À propos", color = Teintes.Doux, fontSize = 15.sp) }
     }
 }
@@ -230,6 +241,7 @@ private fun CarteModele(etat: Etat, m: Modele, libre: Boolean, a: Actions) {
 private fun Discussion(etat: Etat, a: Actions) {
     Column(Modifier.fillMaxSize()) {
         Entete("NEXUS", { a.aller(Page.ACCUEIL) }) {
+            TextButton({ a.aller(Page.SOUVENIRS) }, enabled = !etat.occupe) { Text("Souvenirs", color = if (etat.occupe) Teintes.Trait else Teintes.Accent, fontSize = 16.sp) }
             TextButton(a.nouvelle, enabled = !etat.occupe && etat.messages.isNotEmpty()) {
                 Text("Nouvelle", color = if (etat.occupe || etat.messages.isEmpty()) Teintes.Trait else Teintes.Accent, fontSize = 16.sp)
             }
@@ -243,15 +255,22 @@ private fun Discussion(etat: Etat, a: Actions) {
             if (etat.messages.isEmpty()) item {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Pose-moi une question. Je peux expliquer, rédiger, résumer ou t'aider à réfléchir.", color = Teintes.Encre, fontSize = 17.sp)
-                    Text("Je suis un petit modèle : je me trompe, surtout sur les faits précis et les calculs. Je ne vois ni ton agenda ni tes fichiers, " +
-                        "et la discussion s'efface quand l'appli se ferme.", color = Teintes.Doux, fontSize = 15.sp)
+                    Text("Je suis un petit modèle : je me trompe, surtout sur les faits précis et les calculs. Je ne vois ni ton agenda ni tes fichiers. " +
+                        if (etat.souvenirs.actifs) "Je me souviens de nos discussions et de ce que tu me dis de toi, dans ce téléphone seulement." else "Ma mémoire est en pause : la discussion s'efface quand l'appli se ferme.", color = Teintes.Doux, fontSize = 15.sp)
                     if (etat.prepare) Text("Je lis mes consignes, tu peux déjà écrire.", color = Teintes.Accent, fontSize = 15.sp)
+                    etat.souvenirs.passees.firstOrNull()?.let { p ->
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Teintes.Panneau).border(1.dp, Teintes.Trait, RoundedCornerShape(12.dp))
+                            .clickable(enabled = !etat.occupe) { a.reprendre(p.id) }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Reprendre notre dernière discussion", color = Teintes.Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("${p.titre} · ${p.quand}", color = Teintes.Doux, fontSize = 14.sp)
+                        }
+                    }
                     for (idee in listOf("Écris un message pour souhaiter un bon anniversaire à un collègue", "Explique-moi simplement comment marche une pompe à chaleur"))
                         Text(idee, Modifier.clip(RoundedCornerShape(12.dp)).background(Teintes.Champ).clickable(enabled = !etat.occupe) { a.demander(idee) }.padding(12.dp),
                             color = Teintes.Accent, fontSize = 15.sp)
                 }
             }
-            items(etat.messages) { Bulle(it, etat) }
+            items(etat.messages) { Bulle(it, etat, a) }
             item { Erreur(etat.erreur); Spacer(Modifier.padding(2.dp)) }
         }
         var saisie by rememberSaveable { mutableStateOf("") }
@@ -302,17 +321,22 @@ private fun PanneauEcoute(v: Voix, a: Actions) {
 }
 
 @Composable
-private fun Bulle(m: Message, etat: Etat) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (m.deMoi) Alignment.CenterEnd else Alignment.CenterStart) {
+private fun Bulle(m: Message, etat: Etat, a: Actions) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.deMoi) Alignment.End else Alignment.Start) {
         Column(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(14.dp)).background(if (m.deMoi) Teintes.Bouton else Teintes.Panneau).padding(12.dp)) {
             if (m.texte.isEmpty()) {
                 val part = etat.lecture ?: 0
                 Text(if (part in 1..99) "Je lis… $part %" else "Je réfléchis…", color = Teintes.Doux, fontSize = 16.sp)
             } else SelectionContainer { Text(misEnForme(m.texte), color = Teintes.Encre, fontSize = 16.sp) }
+            m.source?.let { Text(it, Modifier.padding(top = 6.dp), color = Teintes.Accent, fontSize = 13.sp) }
             m.note?.let { Text(it, Modifier.padding(top = 6.dp), color = Teintes.Attention, fontSize = 13.sp) }
             m.chrono?.let {
                 Text("Premier mot après ${un(it.attenteS)} s · ${un(it.motsParSeconde)} mots/s" + (m.voixS?.let { s -> " · voix après ${un(s)} s" } ?: ""), Modifier.padding(top = 6.dp), color = Teintes.Doux, fontSize = 12.sp)
             }
+        }
+        for ((s, ancien) in m.retenus) Row(Modifier.widthIn(max = 340.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Retenu\u00a0: ${s.texte}" + if (ancien != null) " (à la place de\u00a0: ${ancien.texte})" else "", Modifier.weight(1f, fill = false), color = Teintes.Bon, fontSize = 13.sp)
+            TextButton({ a.oublier(s.id, ancien?.texte) }, enabled = !etat.occupe) { Text("Oublier", color = Teintes.Doux, fontSize = 13.sp) }
         }
     }
 }
@@ -350,12 +374,13 @@ private fun PageMesure(etat: Etat, a: Actions) {
 @Composable
 private fun APropos(a: Actions) {
     Column(Modifier.fillMaxSize()) {
-        Entete("À propos", { a.aller(Page.ACCUEIL) })
+        Entete("À propos", a.retour)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (t in listOf(
                 "Une appli d'essai, pour savoir si NEXUS peut vivre dans un téléphone. Elle ne remplace pas NEXUS sur PC et n'est pas reliée à Tableau de bord.",
                 "Internet ne sert qu'à télécharger les modèles depuis Hugging Face. Ni ta voix, ni tes messages, ni tes mesures ne sont envoyés : le résultat d'une mesure ne part que si tu l'envoies toi-même.",
                 "Le micro n'est ouvert que lorsque l'écran affiche « J'écoute ». Le son est transformé en texte au fur et à mesure et n'est jamais enregistré.",
+                "Tes discussions et ce que NEXUS retient de toi sont gardés dans ce téléphone seulement, sans copie ailleurs. Tu peux tout lire, corriger et effacer dans « Souvenirs ». Désinstaller l'appli efface tout.",
                 "Cette appli est un logiciel libre, sous licence GPL 3.0. Son code : github.com/stonevalleyoff-ai/nexusone, dossier NexusPoche.",
                 "Moteur : llama.cpp, licence MIT, © les auteurs de ggml.",
                 "Modèles : Gemma 4 E2B de Google et Qwen3 1.7B d'Alibaba Cloud, licence Apache 2.0, convertis par Unsloth ; " +

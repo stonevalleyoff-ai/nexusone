@@ -32,9 +32,11 @@ class MainActivity : ComponentActivity() {
         val actions = Actions(
             aller = vm::aller, choisir = vm::choisir, telecharger = { enWifi(vm::telecharger) }, arreterTelechargement = vm::arreterTelechargement,
             supprimer = vm::supprimer, ouvrir = vm::ouvrir, demander = vm::demander, arreter = vm::arreter,
-            nouvelle = vm::nouvelleDiscussion, mesurer = vm::mesurer, partager = ::partager,
+            nouvelle = vm::nouvelleDiscussion, retour = vm::retour, mesurer = vm::mesurer, partager = ::partager,
             parler = ::parler, conclure = vm::conclure, mainsLibres = vm::mainsLibres, proposerVoix = vm::proposerVoix,
             telechargerVoix = { enWifi(vm::telechargerVoix) }, supprimerVoix = vm::supprimerVoix,
+            reprendre = vm::reprendre, supprimerDiscussion = vm::supprimerDiscussion, seSouvenir = vm::seSouvenir,
+            oublier = vm::oublier, ecrireSouvenir = vm::ecrireSouvenir, toutOublier = vm::toutOublier,
         )
         setContent {
             val etat by vm.etat.collectAsStateWithLifecycle()
@@ -44,7 +46,7 @@ class MainActivity : ComponentActivity() {
                 if (veille) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            BackHandler(enabled = etat.page != Page.ACCUEIL) { vm.aller(Page.ACCUEIL) }
+            BackHandler(enabled = etat.page != Page.ACCUEIL) { vm.retour() }
             Appli(etat, actions)
         }
     }
