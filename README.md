@@ -19,7 +19,7 @@ En session Live, **tout se passe en mémoire vive** : le système, les fichiers 
 
 ## 0. Télécharger l'ISO toute prête
 
-L'image toute prête n'est pas distribuée publiquement : son auteur la garde dans un dépôt privé. Si tu y as accès, prendre `nexus-live-amd64.iso`, vérifier son empreinte avec `nexus-live-amd64.iso.sha256`, puis passer directement à l'étape 3. Sinon, la construire (étape 1). Cette image est celle de la version 0.29 (code `5e1c6fd`, Ollama 0.40.19, `qwen3:1.7b`) ; pour un mini-PC, suivre plutôt « NEXUS démarre avec le PC ».
+L'image toute prête n'est pas distribuée publiquement : son auteur la garde dans un dépôt privé. Si tu y as accès, prendre `nexus-live-amd64.iso`, vérifier son empreinte avec `nexus-live-amd64.iso.sha256`, puis passer directement à l'étape 3. Sinon, la construire (étape 1). Cette image est celle de la version 0.39 (code `b99db5c`, Ollama 0.40.19, `qwen3:1.7b`) ; pour un mini-PC, suivre plutôt « NEXUS démarre avec le PC ».
 
 ## 1. Construire l'ISO
 
