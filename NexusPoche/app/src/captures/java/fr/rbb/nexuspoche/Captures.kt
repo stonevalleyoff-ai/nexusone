@@ -1,0 +1,39 @@
+package fr.rbb.nexuspoche
+
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import fr.rbb.nexuspoche.modele.Modele
+import fr.rbb.nexuspoche.moteur.Chrono
+import fr.rbb.nexuspoche.ui.Actions
+import fr.rbb.nexuspoche.ui.Appli
+import org.junit.Rule
+import org.junit.Test
+
+/** ./gradlew recordPaparazziDebug -Pcaptures : une image de chaque écran, sans téléphone. */
+class Captures {
+    @get:Rule val p = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(softButtons = false))
+
+    private fun image(nom: String, etat: Etat) = p.snapshot(nom) { Appli(etat, Actions()) }
+
+    private val dialogue = listOf(
+        Message(true, "Explique-moi simplement comment marche une pompe à chaleur"),
+        Message(false, "Une **pompe à chaleur** prend la chaleur de l'air dehors, même quand il fait froid, et la fait entrer dans la maison.\n\n" +
+            "- Un liquide capte la chaleur en s'évaporant.\n- Le compresseur la rend plus chaude.\n- Le radiateur la rend à la pièce.",
+            chrono = Chrono(40, 1900, 90, 11_000, 48)),
+        Message(true, "Et ça consomme beaucoup ?"),
+    )
+
+    @Test fun ecrans() {
+        val base = Etat()
+        image("1-accueil", base)
+        image("2-telechargement", base.copy(reception = Reception.EnCours(430_000_000, 6_000_000)))
+        image("3-reprendre", base.copy(commences = mapOf(Modele.MALIN to 430_000_000L), erreur = "Connexion perdue. Ce qui est déjà téléchargé est gardé : touche « Reprendre »."))
+        val pret = base.copy(installes = setOf(Modele.MALIN), pret = Modele.MALIN)
+        image("4-pret", pret)
+        image("5-discussion-vide", pret.copy(page = Page.DISCUSSION))
+        image("6-discussion", pret.copy(page = Page.DISCUSSION, messages = dialogue + Message(false, ""), repond = true, lecture = 40))
+        val b = Bilan(42.0, mapOf(4 to 7.9, 6 to 6.1), 4, 7.6, 4.1, 88)
+        image("7-mesure", pret.copy(page = Page.MESURE, bilan = b, rapport = Mesure.rapport(b, "Samsung SM-A366B, Android 16, puce QTI SM6475, 8 cœurs, 5,6 Go de mémoire", "gemma-4-E2B-it-Q4_0.gguf", 4.2, "28,1 °C puis 30,4 °C")))
+        image("8-apropos", base.copy(page = Page.APROPOS))
+    }
+}

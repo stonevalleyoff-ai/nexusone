@@ -1023,6 +1023,8 @@ nexus maison commander light.salon eteindre     # toi, au clavier : fait tout de
 
 **Sur le téléphone : l'appli « Tableau de bord »** (dossier `TableauDeBord/` de ce dépôt), onglet **Maison**. Elle garde tout ce qu'elle fait déjà (Drive, tris de Claude, finance) et parle en plus à NEXUS, sur le réseau de la maison ou par le tunnel privé : état de la maison, interrupteurs, consignes, choix des appareils que NEXUS peut commander, et les propositions de NEXUS à valider (« Oui, fais-le » / « Non »). L'appairage est celui de l'appli web : `nexus serveur appairer` affiche un code et l'empreinte de l'autorité de la maison ; l'appli montre l'empreinte qu'elle a reçue, tu compares, puis tu saisis le code. Ensuite l'appli ne fait confiance qu'à cette autorité pour parler à NEXUS, et sa clé d'appareil est chiffrée dans le coffre du téléphone.
 
+**Sans PC : « NEXUS de poche »** (dossier [`NexusPoche/`](NexusPoche/README.md)), une appli Android d'essai, séparée de la précédente. Le modèle tourne dans le téléphone, sans Internet une fois téléchargé. Elle sait seulement discuter et rédiger, et mesure sa vitesse : c'est ce qui dira si l'idée mérite d'aller plus loin.
+
 **Commander, trois portes :**
 
 | Qui demande | Ce qui se passe |

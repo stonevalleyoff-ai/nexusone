@@ -1,0 +1,39 @@
+package fr.rbb.nexuspoche
+
+import fr.rbb.nexuspoche.modele.Modele
+import fr.rbb.nexuspoche.moteur.Fil
+import fr.rbb.nexuspoche.moteur.Fin
+import fr.rbb.nexuspoche.moteur.MoteurLlama
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+/** Avec le vrai moteur et un vrai modèle, sur un PC. Ignoré si on ne donne pas leurs chemins (voir README.md). */
+class VraiModeleTest {
+    @Test fun discussion() {
+        val modele = System.getProperty("nexus.modele")
+        assumeTrue(modele != null && System.getProperty("nexus.moteur") != null)
+        val choisi = Modele.entries.first { it.fichier == File(modele!!).name }
+        MoteurLlama.ouvrir(File(modele!!), 4, 900).use { m ->
+            println(m.description)
+            val f = Fil(m, choisi.dialogue, { PocheViewModel.consigne() }, 250)
+            fun dire(q: String) = f.repondre(q) { true }.also {
+                println("> $q\n${it.texte}\n  [${it.fin}, ${it.chrono.jetonsLus} lus en ${it.chrono.lectureMs} ms, ${it.chrono.jetonsEcrits} écrits en ${it.chrono.ecritureMs} ms, mémoire ${m.occupe}]")
+            }
+            assertTrue(dire("Je m'appelle Camille et j'ai un chat nommé Pixel 🐈. Réponds en une phrase.").texte.isNotBlank())
+            val r = dire("Comment s'appelle mon chat ?")
+            assertTrue("se souvient : ${r.texte}", "Pixel" in r.texte)
+            assertTrue("ne relit pas tout : ${r.chrono.jetonsLus}", r.chrono.jetonsLus < 40)
+            assertEquals(Fin.ARRETEE, f.repondre("Écris un long poème sur la mer.") { it.length < 60 }.fin)
+            // Assez d'échanges pour dépasser la mémoire : le fil doit repartir sans erreur.
+            for (sujet in listOf("le pain", "la pluie", "les trains", "le café", "la lune", "le vélo")) dire("Explique en cinq phrases : $sujet.")
+            assertTrue(m.occupe < m.contexte)
+            val b = Mesure.lancer(m, choisi.dialogue, listOf(4, 2), { true }, { _, _ -> })!!
+            println(Mesure.rapport(b, "ce PC", m.description, 0.0, null))
+            f.relire()
+            assertTrue(dire("Dis bonjour.").texte.isNotBlank())
+        }
+    }
+}
