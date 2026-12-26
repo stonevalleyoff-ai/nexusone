@@ -1,5 +1,9 @@
 #include "moteur.h"
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 
 namespace poche {
 
@@ -73,7 +77,7 @@ int Moteur::lire(const std::string & texte) {
     lecture = 0;
     std::vector<llama_token> jetons;
     if (attente >= 0) jetons.push_back(attente);
-    else if (position == 0 && llama_vocab_get_add_bos(mots)) jetons.push_back(llama_vocab_bos(mots));   // Gemma en a besoin, pas Qwen
+    else if (position == 0 && llama_vocab_get_add_bos(mots)) jetons.push_back(llama_vocab_bos(mots));   // Gemma et LFM en ont besoin, pas Qwen
     for (llama_token j : decouper(texte)) jetons.push_back(j);
     if (jetons.empty()) return 0;
     const int total = (int) jetons.size();
@@ -111,6 +115,44 @@ void Moteur::vider() {
     llama_sampler_reset(choix);
     position = 0;
     attente = -1;
+}
+
+bool Moteur::garder(const std::string & fichier) {
+    repere.clear();
+    const size_t n = llama_state_seq_get_size(ctx, 0);
+    if (attente >= 0 || position == 0 || n == 0) return false;
+    const int32_t p = position;
+    repere.resize(sizeof p + n);
+    std::memcpy(repere.data(), &p, sizeof p);
+    if (llama_state_seq_get_data(ctx, repere.data() + sizeof p, n, 0) != n) { repere.clear(); return false; }
+    if (!fichier.empty()) {
+        // Un nom provisoire : une appli fermée au mauvais moment ne laisse pas un fichier à moitié écrit.
+        const std::string provisoire = fichier + ".partiel";
+        std::ofstream sortie(provisoire, std::ios::binary | std::ios::trunc);
+        sortie.write(reinterpret_cast<const char *>(repere.data()), (std::streamsize) repere.size());
+        sortie.close();
+        if (!sortie || std::rename(provisoire.c_str(), fichier.c_str()) != 0) std::remove(provisoire.c_str());
+    }
+    return true;
+}
+
+bool Moteur::revenir(const std::string & fichier) {
+    if (!fichier.empty()) {
+        std::ifstream entree(fichier, std::ios::binary);
+        repere.assign(std::istreambuf_iterator<char>(entree), std::istreambuf_iterator<char>());
+    }
+    vider();
+    int32_t p = 0;
+    if (repere.size() <= sizeof p) return false;
+    std::memcpy(&p, repere.data(), sizeof p);
+    const size_t n = repere.size() - sizeof p;
+    if (p <= 0 || p >= contexte() || llama_state_seq_set_data(ctx, repere.data() + sizeof p, n, 0) != n) {
+        repere.clear();
+        vider();
+        return false;
+    }
+    position = p;
+    return true;
 }
 
 std::string Moteur::description() const {

@@ -31,7 +31,8 @@ class FauxMoteur(override val contexte: Int = 4000, vararg reponses: String) : M
         finEnAttente = false
         check(memoire.length + texte.length < contexte) { "le fil a dépassé la mémoire du modèle" }
         memoire.append(texte); lectures += texte
-        enCours = ArrayDeque(prevues.removeFirst().map { it.toString().encodeToByteArray() })
+        // La consigne lue seule n'appelle pas de réponse.
+        if ("user\n" in texte) enCours = ArrayDeque(prevues.removeFirst().map { it.toString().encodeToByteArray() })
         return texte.length
     }
     override fun suivant(): ByteArray? {
@@ -40,6 +41,15 @@ class FauxMoteur(override val contexte: Int = 4000, vararg reponses: String) : M
         return o
     }
     override fun vider() { memoire.clear(); finEnAttente = false }
+    private var garde: String? = null
+    var retours = 0
+    override fun garder(fichier: java.io.File?): Boolean { garde = memoire.toString(); fichier?.writeText(garde!!); return true }
+    override fun revenir(fichier: java.io.File?): Boolean {
+        vider()
+        memoire.append((if (fichier != null) fichier.readText() else garde) ?: return false)
+        retours++
+        return true
+    }
     override fun reglerFils(fils: Int) = Unit
     override fun demanderArret() = Unit
     override fun close() = Unit
@@ -53,8 +63,8 @@ class FilTest {
         val f = fil(m)
         assertEquals("Bonjour.", f.repondre("Salut") { true }.texte)
         f.repondre("Et toi ?") { true }
-        assertTrue(m.lectures[0].startsWith("<|im_start|>system\nCONSIGNE<|im_end|>\n<|im_start|>user\nSalut<|im_end|>"))
-        assertEquals("\n<|im_start|>user\nEt toi ?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", m.lectures[1])
+        assertTrue(m.memoire.startsWith("<|im_start|>system\nCONSIGNE<|im_end|>\n<|im_start|>user\nSalut<|im_end|>"))
+        assertEquals("\n<|im_start|>user\nEt toi ?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", m.lectures.last())
         assertTrue("le fil vu par le modèle est bien formé", "Bonjour.<|im_end|>\n<|im_start|>user\nEt toi ?" in m.memoire)
     }
 
@@ -66,6 +76,67 @@ class FilTest {
         assertEquals("Une t", r.texte)
         f.repondre("Ok") { true }
         assertTrue("Une t<|im_end|>\n<|im_start|>user\nOk" in m.memoire)
+    }
+
+    @Test fun `la consigne lue d'avance n'est plus a lire`() {
+        val m = FauxMoteur(4000, "Bonjour !", "Oui.")
+        val f = fil(m)
+        f.preparer()
+        assertEquals("<|im_start|>system\nCONSIGNE<|im_end|>\n", m.memoire.toString())
+        assertFalse(f.aPreparer)
+        val r = f.repondre("Salut") { true }
+        assertEquals(2, m.lectures.size)
+        assertEquals(m.lectures[1].length, r.chrono.jetonsLus)
+        assertFalse("CONSIGNE" in m.lectures[1])
+        // Le même texte, exactement, que sans préparation.
+        val temoin = FauxMoteur(4000, "Bonjour !")
+        fil(temoin).repondre("Salut") { true }
+        assertEquals(temoin.memoire.toString(), m.memoire.toString())
+    }
+
+    @Test fun `une nouvelle discussion revient a la consigne sans la relire`() {
+        val m = FauxMoteur(4000, "Un.", "Deux.")
+        val f = fil(m)
+        f.repondre("Premier") { true }
+        f.recommencer()
+        f.preparer()
+        f.repondre("Second") { true }
+        assertEquals(1, m.lectures.count { "CONSIGNE" in it })
+        assertEquals(1, m.retours)
+        assertFalse("Premier" in m.memoire)
+        assertTrue(m.memoire.startsWith("<|im_start|>system\nCONSIGNE"))
+    }
+
+    @Test fun `la consigne est retenue d'une ouverture a l'autre, pas d'un jour ou d'un modele a l'autre`() {
+        val dossier = java.nio.file.Files.createTempDirectory("consignes").toFile()
+        fun lectures(consigne: String, cle: String): Int {
+            val m = FauxMoteur(4000, "Oui.")
+            Fil(m, Dialogue.QWEN, { consigne }, 200, dossier, cle).preparer()
+            assertTrue(consigne in m.memoire)
+            return m.lectures.size
+        }
+        assertEquals(1, lectures("LUNDI", "leger"))
+        assertEquals(0, lectures("LUNDI", "leger"))
+        assertEquals(1, lectures("MARDI", "leger"))
+        assertEquals(1, lectures("MARDI", "malin"))
+        assertEquals(1, dossier.listFiles()!!.size)
+        dossier.deleteRecursively()
+    }
+
+    @Test fun `une preparation interrompue ne laisse rien de faux`() {
+        val m = FauxMoteur(4000, "Oui.")
+        val f = fil(m)
+        m.arreter = true
+        assertThrows(LectureArretee::class.java) { f.preparer() }
+        assertTrue(f.aPreparer)
+        f.repondre("Salut") { true }
+        assertEquals(1, Regex("CONSIGNE").findAll(m.memoire).count())
+    }
+
+    @Test fun `l'attente affichee part du moment ou la question est envoyee`() {
+        var t = 1000L
+        val f = Fil(FauxMoteur(4000, "Oui."), Dialogue.QWEN, { "CONSIGNE" }, horloge = { t })
+        assertEquals(700L, f.repondre("Salut", debut = 300L) { true }.chrono.lectureMs)
     }
 
     @Test fun `une reponse trop longue est coupee`() {

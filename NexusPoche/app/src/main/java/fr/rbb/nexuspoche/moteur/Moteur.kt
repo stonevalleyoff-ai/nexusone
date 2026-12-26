@@ -23,6 +23,13 @@ interface Moteur : Closeable {
     fun suivant(): ByteArray?
 
     fun vider()
+
+    /** Retient ce qui vient d'être lu, pour y [revenir] sans le relire ; [fichier] le garde d'une ouverture à l'autre. */
+    fun garder(fichier: File?): Boolean
+
+    /** Remet le modèle juste après ce que [garder] a retenu (ou enregistré dans [fichier]) ; false si c'est impossible. */
+    fun revenir(fichier: File?): Boolean
+
     fun reglerFils(fils: Int)
 
     /** Interrompt une lecture en cours, depuis un autre fil d'exécution. */
@@ -58,6 +65,9 @@ class MoteurLlama private constructor(private var p: Long) : Moteur {
     }
 
     override fun vider() = MoteurNatif.vider(p)
+    override fun garder(fichier: File?) = MoteurNatif.garder(p, chemin(fichier))
+    override fun revenir(fichier: File?) = MoteurNatif.revenir(p, chemin(fichier))
+    private fun chemin(f: File?) = (f?.absolutePath ?: "").encodeToByteArray()
     override fun reglerFils(fils: Int) = MoteurNatif.reglerFils(p, fils)
     override fun demanderArret() { if (p != 0L) MoteurNatif.demanderArret(p) }
     override fun close() { val q = p; p = 0L; if (q != 0L) MoteurNatif.fermer(q) }

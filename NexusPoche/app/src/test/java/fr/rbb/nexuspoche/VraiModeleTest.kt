@@ -53,6 +53,39 @@ class VraiModeleTest {
         }
     }
 
+    /** Les consignes lues hier soir servent encore après une fermeture, dans les deux modes, et la réponse reste juste. */
+    @Test fun `les consignes retenues`() {
+        val modele = File(System.getProperty("nexus.modele") ?: "").also { assumeTrue(it.isFile && System.getProperty("nexus.moteur") != null) }
+        val choisi = Modele.entries.first { it.fichier == modele.name }
+        val dossier = java.nio.file.Files.createTempDirectory("consignes").toFile()
+        try {
+            for (econome in listOf(true, false)) {
+                var pleine = 0
+                for (fois in 1..2) MoteurLlama.ouvrir(modele, 4, econome = econome).use { m ->
+                    val f = Fil(m, choisi.dialogue, { PocheViewModel.consigne() }, 60, dossier, "$econome")
+                    val t = System.nanoTime()
+                    f.preparer()
+                    val ms = (System.nanoTime() - t) / 1_000_000
+                    if (fois == 1) pleine = m.occupe else assertEquals("le modèle retrouve sa place", pleine, m.occupe)
+                    val r = f.repondre("Quelle est la capitale de la France ?") { true }
+                    println("${choisi.fichier}, économe $econome, ouverture $fois : consignes en $ms ms (${m.occupe} jetons, " +
+                        "${dossier.listFiles()!!.sumOf { it.length() } / 1000} ko), ${r.chrono.jetonsLus} lus en ${r.chrono.lectureMs} ms : ${r.texte}")
+                    assertTrue(r.texte, "Paris" in r.texte)
+                    assertTrue("les consignes ne sont pas relues : ${r.chrono.jetonsLus}", r.chrono.jetonsLus < 40)
+                    if (fois == 2) {
+                        f.recommencer()
+                        f.preparer()
+                        assertEquals(pleine, m.occupe)
+                        val s = f.repondre("Quelle est la capitale de l'Italie ?") { true }.texte
+                        assertTrue(s, "Rome" in s)
+                    }
+                }
+            }
+        } finally {
+            dossier.deleteRecursively()
+        }
+    }
+
     @Test fun discussion() {
         val modele = System.getProperty("nexus.modele")
         assumeTrue(modele != null && System.getProperty("nexus.moteur") != null)

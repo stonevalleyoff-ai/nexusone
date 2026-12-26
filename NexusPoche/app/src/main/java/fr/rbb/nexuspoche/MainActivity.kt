@@ -42,6 +42,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() { super.onStart(); vm.affichee(true) }
+    override fun onStop() { vm.affichee(false); super.onStop() }
+
     private fun telecharger() {
         if (!vm.connexionComptee()) return vm.telecharger()
         AlertDialog.Builder(this)

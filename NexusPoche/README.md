@@ -10,20 +10,33 @@ Une appli Android d'essai : NEXUS dans le téléphone, sans PC et sans Internet 
 
 Prendre `nexus-de-poche.apk` dans la version « NEXUS de poche » la plus récente des [Releases](../../../releases), l'ouvrir sur le téléphone, et accepter l'installation d'une source inconnue. Il faut Android 8, une puce 64 bits de 2018 ou après, et 6 Go de mémoire de préférence.
 
-## Les deux modèles
+## Les trois modèles
 
 | Dans l'appli | Modèle | À télécharger | Mémoire réservée | En mode économe |
 | --- | --- | --- | --- | --- |
 | Malin (conseillé dès 6 Go) | Gemma 4 E2B, Q4_0 | 3,0 Go | 1,4 Go | 0,2 Go |
-| Léger | Qwen3 1.7B, Q4_0 | 1,1 Go | 1,5 Go | 0,3 Go |
+| Léger (conseillé en dessous) | Qwen3 1.7B, Q4_0 | 1,1 Go | 1,5 Go | 0,3 Go |
+| Vif | LFM2.5 1.2B, QAD Q4_0 | 0,7 Go | 0,75 Go | 0,1 Go |
 
-Choisis en comparant six modèles récents sur huit demandes courantes en français (SMS, date, panne, capitale, pourcentage, résumé, question sans réponse possible), une seule fois chacun : c'est un tri, pas une note. Écartés : Qwen3.5 0.8B et 2B sans leur phase de réflexion, LFM2.5 1.2B, Gemma 3 1B. Même Gemma 4 s'est trompé sur « 17 % de 2480 € », et il lui arrive d'accepter un rappel qu'il ne peut pas créer.
+Malin et Léger sont sous licence Apache 2.0. Vif est sous [licence LFM 1.0](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE) : gratuit, sauf pour un usage commercial par une entreprise de plus de 10 millions de dollars de chiffre d'affaires. L'appli ne distribue aucun modèle, elle les télécharge chez leurs auteurs.
+
+Choisis en comparant six modèles récents sur huit demandes courantes en français (SMS, date, panne, capitale, pourcentage, résumé, question sans réponse possible), une seule fois chacun : c'est un tri, pas une note. Écartés : Qwen3.5 0.8B et 2B sans leur phase de réflexion, Gemma 3 1B. Même Gemma 4 s'est trompé sur « 17 % de 2480 € », et il lui arrive d'accepter un rappel qu'il ne peut pas créer.
+
+Vif est venu ensuite, pour les téléphones de 4 Go. Sur quinze demandes en français notées automatiquement, trois passages : Léger 12, 12 et 12 sur 15 ; Vif 9, 10 et 10 (il rate les calculs, et refuse parfois de reformuler) ; Luth 2 0.8B, spécialisé en français, 7 à 8 même peu compressé, donc écarté. Sur un PC, avec quatre fils :
+
+| | Léger, rapide | Léger, économe | Vif, rapide | Vif, économe |
+| --- | --- | --- | --- | --- |
+| Lecture (jetons/s) | 170 | 61 | 352 | 90 |
+| Écriture (jetons/s) | 17,9 | 10,8 | 41,4 | 16,4 |
+
+Sur un Galaxy A17 (4 Go), la version 0.1.3 a mesuré Léger en économe à 7,5 jetons/s en lecture et 4,8 en écriture, soit 2,4 mots/s.
 
 ## Comment c'est fait
 
-- **Moteur** : llama.cpp (MIT) à une version désignée par son empreinte, compilé par `app/src/main/cpp`. Calcul sur le processeur, avec autant de fils que de cœurs rapides.
+- **Moteur** : llama.cpp (MIT) à une version désignée par son empreinte, compilé par `app/src/main/cpp`. Calcul sur le processeur, avec autant de fils que de cœurs rapides, ou le nombre que la mesure a trouvé meilleur (2 à 8).
 - **Le modèle ne relit pas la discussion** : il garde en mémoire ce qu'il a lu, et ne lit que la nouvelle question (`moteur/Fil.kt`). Mémoire pleine : il repart avec les derniers échanges.
-- **Mode économe** : choisi seul quand la mémoire libre est inférieure à une fois et demie ce qu'il faudrait réserver. Le moteur lit alors les poids directement dans le fichier, que le système peut libérer et relire, au lieu d'en garder une copie accélérée. Sur PC, la lecture est au moins deux fois plus lente et l'écriture ralentit d'environ 40 % (Qwen3). L'appli ne refuse jamais d'essayer ; si Android la ferme en plein calcul, elle le remarque au démarrage suivant et passe en économe.
+- **Les consignes sont lues d'avance** : dès que la discussion s'ouvre, pendant que la personne écrit. L'état du modèle juste après est gardé dans le cache de l'appli, et sert toute la journée (la date en fait partie) : une fraction de seconde au lieu d'une relecture.
+- **Mode économe** : choisi seul quand la mémoire libre ne dépasse pas d'au moins 15 % ce qu'il faudrait réserver. Le moteur lit alors les poids directement dans le fichier, que le système peut libérer et relire, au lieu d'en garder une copie accélérée. Sur PC, la lecture est au moins deux fois plus lente et l'écriture ralentit d'environ 40 % (Qwen3). L'appli ne refuse jamais d'essayer ; si Android la ferme en plein calcul, elle le remarque au démarrage suivant et passe en économe.
 - **Téléchargement** (`modele/Telechargement.kt`) : adresse figée, reprise après coupure, empreinte SHA-256 vérifiée avant usage. Un fichier différent est supprimé.
 - **Un message ne peut pas se faire passer pour la consigne** : les marques de tour de parole y sont neutralisées.
 

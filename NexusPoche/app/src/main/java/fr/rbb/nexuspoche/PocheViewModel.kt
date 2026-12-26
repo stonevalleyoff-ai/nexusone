@@ -54,6 +54,8 @@ data class Etat(
     /** Le modèle en mémoire, prêt à répondre. */
     val pret: Modele? = null,
     val chargementS: Double = 0.0,
+    /** Le modèle lit ses consignes ; on peut déjà lui écrire. */
+    val prepare: Boolean = false,
     val messages: List<Message> = emptyList(),
     val repond: Boolean = false,
     /** Part de la question déjà lue, tant que la réponse n'a pas commencé. */
@@ -81,6 +83,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     private var memoireAuDepart: String? = null
     @Volatile private var continuer = true
     @Volatile private var recevoir = true
+    private var enEffort = false
+    private var aLEcran = true
     private var receptionJob: Job? = null
 
     private val _etat = MutableStateFlow(depart())
@@ -98,7 +102,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             0 -> null
             1 -> "La dernière fois, l'appli s'est fermée en plein calcul, sans doute faute de mémoire. Elle en utilisera moins : réessaie."
             else -> "L'appli s'est encore fermée en plein calcul, même en ménageant la mémoire. " +
-                if (choisi == Modele.MALIN) "Essaie le modèle Léger." else "Ferme les autres applis avant de réessayer."
+                if (choisi != Modele.VIF) "Essaie un modèle plus petit." else "Ferme les autres applis avant de réessayer."
         }).avecFichiers()
     }
 
@@ -114,7 +118,10 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         (getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }
 
-    fun aller(page: Page) = _etat.update { it.copy(page = page, erreur = null) }
+    fun aller(page: Page) {
+        _etat.update { it.copy(page = page, erreur = null) }
+        if (page == Page.DISCUSSION) preparer()
+    }
     fun oublierErreur() = _etat.update { it.copy(erreur = null) }
 
     fun choisir(m: Modele) {
@@ -160,6 +167,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun supprimer(m: Modele) {
         if (_etat.value.occupe || _etat.value.reception != null) return
+        interrompre()
         viewModelScope.launch(calcul) {
             if (_etat.value.pret == m) fermer()
             m.dans(dossier).delete()
@@ -173,6 +181,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         val m = _etat.value.modele
         if (_etat.value.chargement) return
         if (_etat.value.pret == m) { aller(page); return }
+        interrompre()
         _etat.update { it.copy(chargement = true, erreur = null) }
         viewModelScope.launch(calcul) {
             fermer()
@@ -185,12 +194,14 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val nouveau = MoteurLlama.ouvrir(m.dans(dossier), fils(), econome)
                 moteur = nouveau
-                fil = Fil(nouveau, m.dialogue, { consigne() })
+                fil = Fil(nouveau, m.dialogue, { consigne() }, reserve = getApplication<Application>().cacheDir.resolve("consignes"),
+                    cle = "${m.sha256} $econome ${BuildConfig.VERSION_CODE}")
                 surveiller(false)
                 _etat.update {
                     it.copy(chargement = false, pret = m, page = page, messages = emptyList(), bilan = null, rapport = null,
                         chargementS = (System.nanoTime() - debut) / 1e9)
                 }
+                if (page == Page.DISCUSSION) preparer()
             } catch (e: Throwable) {
                 // Error compris : une bibliothèque absente ou une mémoire refusée ne doit pas fermer l'appli sans un mot.
                 surveiller(false)
@@ -199,11 +210,40 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Le modèle lit ses consignes pendant que la personne écrit sa question, qui n'aura plus à les attendre. */
+    private fun preparer() {
+        viewModelScope.launch(calcul) {
+            val f = fil ?: return@launch
+            if (!f.aPreparer) return@launch
+            _etat.update { it.copy(prepare = true) }
+            surveiller(true)
+            try {
+                f.preparer()
+            } catch (e: Exception) {
+                // Interrompu ou raté : la première question lira les consignes elle-même.
+            } finally {
+                surveiller(false)
+                _etat.update { it.copy(prepare = false) }
+            }
+        }
+    }
+
+    private fun interrompre() { if (_etat.value.prepare) moteur?.demanderArret() }
+
     /**
      * Quand la mémoire manque, Android ferme l'appli d'un coup, sans prévenir. On note donc le mode employé (1 rapide,
      * 2 économe) avant un gros effort, et on l'efface après : s'il est encore là au démarrage, l'effort a mal fini.
+     * Seulement quand l'appli est à l'écran : la quitter en plein calcul n'est pas une panne.
      */
-    private fun surveiller(effort: Boolean) { reglages.edit().putInt(EFFORT, if (!effort) 0 else if (econome) 2 else 1).commit() }
+    @Synchronized private fun surveiller(effort: Boolean) {
+        enEffort = effort
+        reglages.edit().putInt(EFFORT, if (!effort || !aLEcran) 0 else if (econome) 2 else 1).commit()
+    }
+
+    @Synchronized fun affichee(oui: Boolean) {
+        aLEcran = oui
+        if (enEffort) surveiller(true)
+    }
 
     private fun fils() = reglages.getInt("fils", processeur.rapides)
 
@@ -221,6 +261,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         val m = moteur ?: return
         if (q.isEmpty() || _etat.value.occupe) return
         continuer = true
+        val envoi = System.nanoTime() / 1_000_000
         _etat.update { it.copy(messages = it.messages + Message(true, q) + Message(false, ""), repond = true, lecture = 0, erreur = null) }
         val suivi = viewModelScope.launch {
             while (true) { delay(200); _etat.update { if (it.lecture != null) it.copy(lecture = m.avancement) else it } }
@@ -228,7 +269,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(calcul) {
             surveiller(true)
             try {
-                val r = f.repondre(q) { texte -> derniere(Message(false, texte)); continuer }
+                if (!continuer) throw LectureArretee()
+                val r = f.repondre(q, envoi) { texte -> derniere(Message(false, texte)); continuer }
                 derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, when (r.fin) {
                     Fin.TERMINEE -> null
                     Fin.ARRETEE -> "Arrêtée à ta demande."
@@ -256,13 +298,15 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun nouvelleDiscussion() {
         if (_etat.value.occupe) return
-        fil?.recommencer()
         _etat.update { it.copy(messages = emptyList(), erreur = null) }
+        viewModelScope.launch(calcul) { fil?.recommencer() }
+        preparer()
     }
 
     fun mesurer() {
         val m = moteur ?: return
         if (_etat.value.occupe) return
+        interrompre()
         continuer = true
         _etat.update { it.copy(mesure = 0 to "Préparation", bilan = null, rapport = null, erreur = null) }
         viewModelScope.launch(calcul) {
@@ -316,12 +360,11 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         private const val EFFORT = "effort"
         private const val ECONOME = "econome"
 
-        /** La même règle que NEXUS sur PC : il ne prétend jamais avoir agi. */
+        /** La même règle que NEXUS sur PC : il ne prétend jamais avoir agi. Sans l'heure : le texte sert toute la journée. */
         fun consigne(maintenant: LocalDateTime = LocalDateTime.now()): String =
             "Tu es NEXUS, l'assistant de ce téléphone, sans Internet. Réponds en français, simplement et brièvement. " +
                 "Tu sais discuter, expliquer et rédiger des textes, mais tu ne peux rien faire dans le téléphone : ni rappel, ni message, ni appel. " +
                 "Si on te le demande, dis-le. Si tu ne sais pas, dis-le. " +
-                "Nous sommes le ${maintenant.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE))}, " +
-                "il est ${maintenant.format(DateTimeFormatter.ofPattern("H 'h' mm", Locale.FRANCE))}."
+                "Nous sommes le ${maintenant.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE))}."
     }
 }

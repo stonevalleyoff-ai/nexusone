@@ -51,6 +51,12 @@ NATIF(jint, occupe)(JNIEnv *, jobject, jlong p) { return M(p)->occupe(); }
 NATIF(jint, contexte)(JNIEnv *, jobject, jlong p) { return M(p)->contexte(); }
 NATIF(jint, avancement)(JNIEnv *, jobject, jlong p) { return M(p)->avancement(); }
 NATIF(void, vider)(JNIEnv *, jobject, jlong p) { M(p)->vider(); }
+NATIF(jboolean, garder)(JNIEnv * env, jobject, jlong p, jbyteArray f) {
+    try { return M(p)->garder(texte(env, f)); } catch (...) { return false; }
+}
+NATIF(jboolean, revenir)(JNIEnv * env, jobject, jlong p, jbyteArray f) {
+    try { return M(p)->revenir(texte(env, f)); } catch (...) { M(p)->vider(); return false; }
+}
 NATIF(void, reglerFils)(JNIEnv *, jobject, jlong p, jint fils) { M(p)->regler_fils(fils); }
 NATIF(void, demanderArret)(JNIEnv *, jobject, jlong p) { M(p)->demander_arret(); }
 NATIF(jbyteArray, description)(JNIEnv * env, jobject, jlong p) { return octets(env, M(p)->description()); }

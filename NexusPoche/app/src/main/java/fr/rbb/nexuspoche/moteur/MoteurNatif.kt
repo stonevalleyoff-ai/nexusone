@@ -17,6 +17,8 @@ internal object MoteurNatif {
     external fun contexte(p: Long): Int
     external fun avancement(p: Long): Int
     external fun vider(p: Long)
+    external fun garder(p: Long, fichier: ByteArray): Boolean
+    external fun revenir(p: Long, fichier: ByteArray): Boolean
     external fun reglerFils(p: Long, fils: Int)
     external fun demanderArret(p: Long)
     external fun description(p: Long): ByteArray

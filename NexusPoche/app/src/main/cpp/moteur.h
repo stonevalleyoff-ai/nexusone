@@ -25,6 +25,13 @@ public:
     int occupe() const { return position + (attente >= 0 ? 1 : 0); }
     int contexte() const { return (int) llama_n_ctx(ctx); }
     void vider();
+    /**
+     * Retient ce qui vient d'être lu (les consignes), pour y revenir sans le relire ; aussi dans `fichier` s'il est
+     * donné, pour la prochaine ouverture de l'appli.
+     */
+    bool garder(const std::string & fichier);
+    /** Remet le modèle juste après ce que `garder` a retenu, ou ce que contient `fichier` s'il est donné. */
+    bool revenir(const std::string & fichier);
     void regler_fils(int fils) { llama_set_n_threads(ctx, fils, fils); }
     void demander_arret() { arret = true; }
     /** Part du texte en cours déjà lue, de 0 à 100. */
@@ -41,6 +48,7 @@ private:
     const llama_vocab * mots = nullptr;
     llama_batch_ext * lot = nullptr;
     llama_sampler * choix = nullptr;
+    std::vector<uint8_t> repere;    // ce que `garder` a retenu : la position (4 octets), puis l'état du modèle
     int position = 0;               // jetons déjà dans la mémoire du modèle
     llama_token attente = -1;       // dernier jeton choisi, pas encore relu par le modèle
     std::atomic<bool> arret{false};

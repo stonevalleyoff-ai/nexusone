@@ -1,5 +1,8 @@
 package fr.rbb.nexuspoche.moteur
 
+import java.io.File
+import java.security.MessageDigest
+
 /** Une question et sa réponse. */
 data class Echange(val question: String, val reponse: String)
 
@@ -23,25 +26,38 @@ enum class Dialogue(val debut: String, val fin: String, val modele: String, val 
 
     /** Qwen réfléchit par écrit avant de répondre ; sur un téléphone, l'attente serait trop longue : on saute cette étape. */
     QWEN("<|im_start|>", "<|im_end|>", "assistant", "<think>\n\n</think>\n\n"),
+
+    LFM("<|im_start|>", "<|im_end|>", "assistant", "");
+
+    /** Une question telle que le modèle l'attend, prête à recevoir sa réponse. */
+    fun question(texte: String) = "${debut}user\n$texte$fin\n$debut$modele\n$amorce"
 }
 
 /**
  * Le fil de la discussion. Le modèle garde en mémoire ce qu'il a déjà lu : à chaque question, il ne lit que la
  * question, pas toute la discussion (sur un téléphone, relire coûte plus cher qu'écrire). Quand la mémoire est
  * pleine, le fil repart avec les derniers échanges seulement.
+ *
+ * La consigne est la même à chaque fois : le modèle la lit une fois, d'avance si on appelle [preparer], et la retient
+ * dans [reserve] pour les ouvertures suivantes.
  */
 class Fil(
     private val moteur: Moteur,
     private val dialogue: Dialogue,
     private val consigne: () -> String,
     private val reponseMax: Int = 700,
+    private val reserve: File? = null,
+    /** Ce dont dépend la consigne lue, en plus de son texte : le modèle, le mode, la version de l'appli. */
+    private val cle: String = "",
     private val horloge: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val echanges = mutableListOf<Echange>()
     private var aRelire = true      // la mémoire du modèle ne correspond plus au fil (nouveau, arrêté, plein)
-    private var ouvert = false      // la dernière réponse a été interrompue : il faut la refermer
+    private var jointure = ""       // ce qui sépare la mémoire du modèle de la prochaine question
+    private var teteLue: String? = null
 
     val historique: List<Echange> get() = echanges
+    val aPreparer get() = aRelire && echanges.isEmpty()
 
     fun recommencer() {
         echanges.clear()
@@ -51,23 +67,30 @@ class Fil(
     /** À appeler quand autre chose s'est servi du modèle : le fil relira ce dont il a besoin à la prochaine question. */
     fun relire() { aRelire = true }
 
+    /** Lit la consigne avant la première question, pour que la réponse n'ait plus à l'attendre. */
+    fun preparer() {
+        if (!aPreparer) return
+        lireTete()
+        jointure = ""
+        aRelire = false
+    }
+
     /**
      * Pose [question] et rend la réponse complète. [surTexte] reçoit la réponse au fur et à mesure et renvoie false
      * pour l'arrêter. Une question dont la lecture est arrêtée ([LectureArretee]) est oubliée.
+     * [debut] : l'instant où la personne a envoyé sa question, si elle a dû attendre avant d'arriver ici.
      */
-    fun repondre(question: String, surTexte: (String) -> Boolean): Reponse {
+    fun repondre(question: String, debut: Long = horloge(), surTexte: (String) -> Boolean): Reponse {
         val tour = tour(question)
         val besoin = moteur.compter(tour) + reponseMax
         if (!aRelire && moteur.occupe + besoin >= moteur.contexte) aRelire = true
-        val debut = horloge()
         val lus: Int
         try {
             lus = if (aRelire) {
-                val depart = depart(besoin)
-                moteur.vider()
-                moteur.lire(depart + tour)
+                val suite = recents(besoin) + tour
+                lireTete() + moteur.lire(suite)
             } else {
-                moteur.lire((if (ouvert) "${dialogue.fin}\n" else "\n") + tour)
+                moteur.lire(jointure + tour)
             }
         } catch (e: Exception) {
             aRelire = true
@@ -95,16 +118,35 @@ class Fil(
             aRelire = true
             throw e
         }
-        ouvert = fin != Fin.TERMINEE
+        jointure = if (fin == Fin.TERMINEE) "\n" else "${dialogue.fin}\n"
         val propre = texte.toString().trim()
         echanges += Echange(question, propre)
         return Reponse(propre, fin, Chrono(lus, lu - debut, ecrits, horloge() - lu, compterMots(propre)))
     }
 
-    /** La consigne, puis autant d'échanges récents que la moitié de la mémoire peut en contenir. */
-    private fun depart(besoin: Int): String {
-        val tete = "${dialogue.debut}system\n${consigne()}${dialogue.fin}\n"
-        var libre = moteur.contexte - moteur.compter(tete) - besoin - 8
+    private fun tete() = "${dialogue.debut}system\n${consigne()}${dialogue.fin}\n"
+
+    /** Met la consigne, et elle seule, dans la mémoire du modèle. Renvoie le nombre de jetons qu'il a fallu lire. */
+    private fun lireTete(): Int {
+        val tete = tete()
+        val fichier = reserve?.let { File(it, "consigne-" + empreinte(cle + "\n" + tete) + ".etat") }
+        val dejaLue = if (tete == teteLue) moteur.revenir(null) else fichier?.isFile == true && moteur.revenir(fichier)
+        teteLue = null
+        var lus = 0
+        if (!dejaLue) {
+            reserve?.listFiles()?.forEach { it.delete() }         // celles d'hier, ou d'une autre version
+            reserve?.mkdirs()
+            moteur.vider()
+            lus = moteur.lire(tete)
+            if (!moteur.garder(fichier)) return lus
+        }
+        teteLue = tete
+        return lus
+    }
+
+    /** Autant d'échanges récents que la moitié de la mémoire peut en contenir, une fois la consigne lue. */
+    private fun recents(besoin: Int): String {
+        var libre = moteur.contexte - moteur.compter(tete()) - besoin - 8
         if (libre < 0) throw QuestionTropLongue()
         libre = minOf(libre, moteur.contexte / 2)
         val gardes = ArrayDeque<String>()
@@ -114,12 +156,15 @@ class Fil(
             if (libre < 0) break
             gardes.addFirst(bloc)
         }
-        return tete + gardes.joinToString("")
+        return gardes.joinToString("")
     }
 
-    private fun tour(question: String) = with(dialogue) { "${debut}user\n${neutre(question)}$fin\n$debut$modele\n$amorce" }
+    private fun tour(question: String) = dialogue.question(neutre(question))
 
     companion object {
+        private fun empreinte(texte: String) = MessageDigest.getInstance("SHA-256").digest(texte.encodeToByteArray())
+            .joinToString("") { "%02x".format(it) }.take(24)
+
         private val MARQUE = Regex("<(?=[^\\s<>]{1,40}>)")
 
         /** Un message ne peut pas se faire passer pour la consigne : les marques du modèle perdent leur sens. */

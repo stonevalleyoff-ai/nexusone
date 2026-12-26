@@ -29,7 +29,9 @@ class DiversTest {
         val a36 = processeur(List(4) { 1_804_800 } + List(4) { 2_400_000 })
         assertEquals(8, a36.coeurs)
         assertEquals(4, a36.rapides)
-        assertEquals(listOf(4, 6), a36.candidats)
+        assertEquals(listOf(2, 4, 6, 8), a36.candidats)
+        assertEquals("deux gros et six petits à fréquences proches", listOf(2, 4, 6, 8), processeur(List(6) { 2_000_000 } + List(2) { 2_200_000 }).candidats)
+        assertEquals(listOf(1), processeur(listOf(2_000_000)).candidats)
         assertEquals("deux cœurs rapides seulement", 2, processeur(List(6) { 2_000_000 } + List(2) { 2_400_000 }).rapides)
         assertEquals("un très rapide et trois rapides", 4, processeur(List(4) { 1_800_000 } + List(3) { 2_400_000 } + 2_900_000).rapides)
         assertEquals("tous pareils", 4, processeur(List(8) { 2_000_000 }).rapides)
@@ -44,9 +46,11 @@ class DiversTest {
         assertEquals(Modele.MALIN, Modele.conseille(5_600_000_000))
         assertEquals(Modele.LEGER, Modele.conseille(3_700_000_000))
         for (m in Modele.entries) {
-            assertTrue(m.econome(2_000_000_000))
-            assertFalse(m.econome(3_000_000_000))
+            assertTrue(m.econome(m.memoire))
+            assertFalse(m.econome(m.memoire * 2))
         }
+        assertFalse("le plus petit tient en rapide avec 0,9 Go libres", Modele.VIF.econome(900_000_000))
+        assertTrue(Modele.LEGER.econome(900_000_000))
         for (m in Modele.entries) assertTrue(m.sha256.length == 64 && m.version.length == 40)
     }
 
@@ -56,7 +60,7 @@ class DiversTest {
 
     @Test fun `la consigne donne la date`() {
         val c = PocheViewModel.consigne(LocalDateTime.of(2026, 12, 26, 9, 5))
-        assertTrue(c, "samedi 26 décembre 2026, il est 9 h 05" in c)
+        assertTrue(c, "samedi 26 décembre 2026." in c)
     }
 
     @Test fun `la mesure garde le meilleur reglage et voit le ralentissement`() {
@@ -71,6 +75,8 @@ class DiversTest {
             override fun lire(texte: String): Int { maintenant += 10L * texte.length / 5; return texte.length / 5 }
             override fun suivant(): ByteArray { ecrits++; maintenant += if (fils == 4) (if (ecrits > 140) 200 else 100) else 150; return "mot ".toByteArray() }
             override fun vider() = Unit
+            override fun garder(fichier: java.io.File?) = true
+            override fun revenir(fichier: java.io.File?) = false
             override fun reglerFils(fils2: Int) { fils = fils2 }
             override fun demanderArret() = Unit
             override fun close() = Unit

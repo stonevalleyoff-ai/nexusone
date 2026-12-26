@@ -30,7 +30,7 @@ class Captures {
         image("3-reprendre", base.copy(commences = mapOf(Modele.MALIN to 430_000_000L), erreur = "Connexion perdue. Ce qui est déjà téléchargé est gardé : touche « Reprendre »."))
         val pret = base.copy(installes = setOf(Modele.MALIN), pret = Modele.MALIN)
         image("4-pret", pret)
-        image("5-discussion-vide", pret.copy(page = Page.DISCUSSION))
+        image("5-discussion-vide", pret.copy(page = Page.DISCUSSION, prepare = true))
         image("6-discussion", pret.copy(page = Page.DISCUSSION, messages = dialogue + Message(false, ""), repond = true, lecture = 40))
         val b = Bilan(42.0, mapOf(4 to 7.9, 6 to 6.1), 4, 7.6, 4.1, 88)
         image("7-mesure", pret.copy(page = Page.MESURE, bilan = b, rapport = Mesure.rapport(b, "Samsung SM-A366B, Android 16, puce QTI SM6475, 8 cœurs, 5,6 Go de mémoire", "gemma-4-E2B-it-Q4_0.gguf", 4.2, "28,1 °C puis 30,4 °C")))

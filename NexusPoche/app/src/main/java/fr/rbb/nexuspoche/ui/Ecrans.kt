@@ -192,6 +192,7 @@ private fun Discussion(etat: Etat, a: Actions) {
                     Text("Pose-moi une question. Je peux expliquer, rédiger, résumer ou t'aider à réfléchir.", color = Teintes.Encre, fontSize = 17.sp)
                     Text("Je suis un petit modèle : je me trompe, surtout sur les faits précis et les calculs. Je ne vois ni ton agenda ni tes fichiers, " +
                         "et la discussion s'efface quand l'appli se ferme.", color = Teintes.Doux, fontSize = 15.sp)
+                    if (etat.prepare) Text("Je lis mes consignes, tu peux déjà écrire.", color = Teintes.Accent, fontSize = 15.sp)
                     for (idee in listOf("Écris un message pour souhaiter un bon anniversaire à un collègue", "Explique-moi simplement comment marche une pompe à chaleur"))
                         Text(idee, Modifier.clip(RoundedCornerShape(12.dp)).background(Teintes.Champ).clickable(enabled = !etat.occupe) { a.demander(idee) }.padding(12.dp),
                             color = Teintes.Accent, fontSize = 15.sp)
@@ -264,7 +265,8 @@ private fun APropos(a: Actions) {
                 "Une appli d'essai, pour savoir si NEXUS peut vivre dans un téléphone. Elle ne remplace pas NEXUS sur PC et n'est pas reliée à Tableau de bord.",
                 "Internet ne sert qu'à télécharger le modèle depuis Hugging Face. Ni tes messages ni tes mesures ne sont envoyés : le résultat d'une mesure ne part que si tu l'envoies toi-même.",
                 "Moteur : llama.cpp, licence MIT, © les auteurs de ggml.",
-                "Modèles : Gemma 4 E2B de Google et Qwen3 1.7B d'Alibaba Cloud, licence Apache 2.0, convertis par Unsloth.",
+                "Modèles : Gemma 4 E2B de Google et Qwen3 1.7B d'Alibaba Cloud, licence Apache 2.0, convertis par Unsloth ; " +
+                    "LFM2.5 1.2B de Liquid AI, licence LFM 1.0.",
             )) Text(t, color = Teintes.Encre, fontSize = 16.sp)
         }
     }

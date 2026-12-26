@@ -23,8 +23,11 @@ class Processeur(private val racine: File = File("/")) {
         return vitesses.count { it > seuil }.coerceIn(1, 6)
     }
 
-    /** Les nombres de fils à départager par la mesure. */
-    val candidats: List<Int> get() = listOf(rapides, (rapides + 2).coerceAtMost(coeurs)).distinct()
+    /**
+     * Les nombres de fils à départager par la mesure. La vitesse annoncée ne suffit pas à choisir : certaines puces ont
+     * deux gros cœurs et six petits à des fréquences presque égales.
+     */
+    val candidats: List<Int> get() = listOf(2, rapides, rapides + 2, coeurs).map { it.coerceIn(1, minOf(coeurs, 8)) }.distinct().sorted()
 
     /** Le moteur est compilé pour les puces 64 bits qui ont ces instructions (depuis 2018 environ). */
     val compatible: Boolean get() {

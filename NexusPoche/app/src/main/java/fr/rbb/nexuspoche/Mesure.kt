@@ -41,21 +41,15 @@ object Mesure {
     ): Bilan? {
         fun duree(debut: Long) = (horloge() - debut).coerceAtLeast(1)
 
-        surEtape(1, "Lecture d'un texte")
+        surEtape(1, "Recherche du meilleur réglage")
         moteur.reglerFils(candidats.first())
         moteur.vider()
-        moteur.lire("${dialogue.debut}user\n")                    // le premier passage charge le modèle : il ne compte pas
-        var t = horloge()
-        val lus = moteur.lire(TEXTE + TEXTE)
-        val lecture = lus * 1000.0 / duree(t)
-        moteur.lire("\nRaconte la suite de ce texte, saison après saison, en détail.${dialogue.fin}\n${dialogue.debut}${dialogue.modele}\n${dialogue.amorce}")
-
-        surEtape(2, "Recherche du meilleur réglage")
+        moteur.lire(dialogue.question("Raconte en détail une journée à la campagne."))
         val parFils = linkedMapOf<Int, Double>()
         for (n in candidats) {
             moteur.reglerFils(n)
-            moteur.suivant() ?: break
-            t = horloge()
+            moteur.suivant() ?: break                             // le premier passage prépare les fils : il ne compte pas
+            val t = horloge()
             var faits = 0
             while (faits < 24 && continuer()) { moteur.suivant() ?: break; faits++ }
             if (!continuer()) return null
@@ -63,6 +57,12 @@ object Mesure {
         }
         val fils = parFils.maxByOrNull { it.value }?.key ?: candidats.first()
         moteur.reglerFils(fils)
+
+        surEtape(2, "Lecture d'un texte")
+        val t = horloge()
+        val lus = moteur.lire("${dialogue.fin}\n" + dialogue.question(TEXTE + "\nRaconte la suite de ce texte, saison après saison, en détail."))
+        val lecture = lus * 1000.0 / duree(t)
+        if (!continuer()) return null
 
         surEtape(3, "Écriture d'une longue réponse")
         val flux = Utf8()
