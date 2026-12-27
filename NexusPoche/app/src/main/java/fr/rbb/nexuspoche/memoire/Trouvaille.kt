@@ -18,8 +18,3 @@ sealed interface Trouvaille {
         val prudence: String? = null,
     ) : Trouvaille
 }
-
-/** Un endroit où chercher des faits avant de répondre. La mémoire est la première ; les suivantes s'ajoutent derrière elle. */
-interface Source {
-    fun chercher(question: String): Trouvaille?
-}

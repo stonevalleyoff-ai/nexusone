@@ -1,6 +1,7 @@
 package fr.rbb.nexuspoche.memoire
 
 import fr.rbb.nexuspoche.moteur.Echange
+import fr.rbb.nexuspoche.savoir.Extrait
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,7 +17,18 @@ import kotlin.math.ln
 data class Souvenir(val id: Long, val texte: String, val le: Long)
 
 /** Une question et sa réponse, telles qu'affichées. [parCode] : une réponse de la mémoire elle-même, qu'on ne citera pas à son tour. */
-data class Tour(val question: String, val reponse: String, val le: Long, val parCode: Boolean = false)
+data class Tour(val question: String, val reponse: String, val le: Long, val parCode: Boolean = false, val pages: List<Extrait> = emptyList()) {
+    internal fun json(): JSONObject = JSONObject().put("q", question).put("r", reponse).put("le", le).apply {
+        if (parCode) put("code", true)
+        if (pages.isNotEmpty()) put("pages", JSONArray(pages.map { JSONObject().put("titre", it.titre).put("site", it.site).put("adresse", it.adresse).put("texte", it.texte).put("cle", it.cle).putOpt("date", it.date?.toString()) }))
+    }
+
+    companion object {
+        internal fun lire(o: JSONObject) = Tour(o.getString("q"), o.getString("r"), o.getLong("le"), o.optBoolean("code"), o.optJSONArray("pages")?.let { a ->
+            List(a.length()) { a.getJSONObject(it) }.map { Extrait(it.getString("titre"), it.getString("site"), it.getString("adresse"), it.getString("texte"), it.optString("date").ifEmpty { null }?.let(LocalDate::parse), it.optString("cle")) }
+        } ?: emptyList())
+    }
+}
 
 data class Discussion(val id: Long, val tours: List<Tour>) {
     val derniere get() = tours.last().le
@@ -34,7 +46,7 @@ data class Discussion(val id: Long, val tours: List<Tour>) {
  * Ce que NEXUS retient, dans ce téléphone seulement : les conversations mot pour mot, et ce que la personne dit d'elle.
  * Rien n'est résumé ni deviné par le modèle : ce que NEXUS rappelle a vraiment été dit. Tout se voit et s'efface.
  */
-class Memoire(private val dossier: File, private val zone: ZoneId = ZoneId.systemDefault(), private val horloge: () -> Long = System::currentTimeMillis) : Source {
+class Memoire(private val dossier: File, private val zone: ZoneId = ZoneId.systemDefault(), private val horloge: () -> Long = System::currentTimeMillis) {
     private val conversations = File(dossier, "conversations")
     private val fichierFaits = File(dossier, "souvenirs.json")
     private val temoin = File(dossier, "en-pause")
@@ -64,7 +76,7 @@ class Memoire(private val dossier: File, private val zone: ZoneId = ZoneId.syste
         conversations.listFiles { f -> f.extension == "json" }?.forEach { f ->
             try {
                 val tours = JSONArray(f.readText()).let { a -> List(a.length()) { a.getJSONObject(it) } }
-                    .map { Tour(it.getString("q"), it.getString("r"), it.getLong("le"), it.optBoolean("code")) }
+                    .map(Tour::lire)
                 if (tours.isNotEmpty()) ranger(Discussion(f.nameWithoutExtension.toLong(), tours))
             } catch (_: Exception) { }
         }
@@ -93,14 +105,12 @@ class Memoire(private val dossier: File, private val zone: ZoneId = ZoneId.syste
     // -- Garder ---------------------------------------------------------------------------------------------------------
 
     /** Garde un échange de la discussion [id]. Faux si la mémoire est en pause ou si la question contient un secret. */
-    @Synchronized fun noter(id: Long, question: String, reponse: String, parCode: Boolean = false): Boolean {
+    @Synchronized fun noter(id: Long, question: String, reponse: String, parCode: Boolean = false, pages: List<Extrait> = emptyList()): Boolean {
         ouvrir()
         if (!active || question.isBlank() || Faits.secretDonne(question)) return false
-        val d = Discussion(id, (discussions[id]?.tours ?: emptyList()) + Tour(question, reponse, horloge(), parCode))
+        val d = Discussion(id, (discussions[id]?.tours ?: emptyList()) + Tour(question, reponse, horloge(), parCode, pages))
         ranger(d)
-        ecrire(File(conversations, "$id.json"), JSONArray(d.tours.map {
-            JSONObject().put("q", it.question).put("r", it.reponse).put("le", it.le).apply { if (it.parCode) put("code", true) }
-        }))
+        ecrire(File(conversations, "$id.json"), JSONArray(d.tours.map { it.json() }))
         return true
     }
 
@@ -162,7 +172,7 @@ class Memoire(private val dossier: File, private val zone: ZoneId = ZoneId.syste
 
     // -- Se souvenir ----------------------------------------------------------------------------------------------------
 
-    @Synchronized override fun chercher(question: String): Trouvaille? {
+    @Synchronized fun chercher(question: String): Trouvaille? {
         ouvrir()
         Faits.aRetenir(question)?.let { return Trouvaille.Reponse(repondreRetiens(it)) }
         if (Faits.toutOublier(question)) return Trouvaille.Reponse("Pour tout effacer, ouvre « Souvenirs » et touche « Tout oublier ».")

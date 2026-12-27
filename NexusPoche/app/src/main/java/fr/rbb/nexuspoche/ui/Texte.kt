@@ -6,6 +6,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import fr.rbb.nexuspoche.savoir.Extrait
 
 private val TITRE = Regex("^#{1,6}\\s+")
 private val PUCE = Regex("^(\\s*)[*-]\\s+")
@@ -31,4 +32,11 @@ fun misEnForme(texte: String): AnnotatedString = buildAnnotatedString {
         }
         append(ligne.substring(fin))
     }
+}
+
+/** Un passage cité, avec la phrase qui répond en gras. */
+internal fun passage(e: Extrait): AnnotatedString = buildAnnotatedString {
+    append(e.texte)
+    val i = if (e.cle.isEmpty() || e.cle == e.texte) -1 else e.texte.indexOf(e.cle)
+    if (i >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Bold), i, i + e.cle.length)
 }

@@ -66,7 +66,7 @@ internal fun PageSouvenirs(etat: Etat, a: Actions) {
             }
 
             item { Titre("Ce que je sais de toi") }
-            if (s.faits.isEmpty()) item { Text("Rien pour l'instant. Dis-moi par exemple « j'habite à Dijon » ou « retiens que mon chat s'appelle Pixel ».", color = Teintes.Doux, fontSize = 15.sp) }
+            if (s.faits.isEmpty()) item { Text("Rien pour l'instant. Dis-moi par exemple « j'habite à Rennes » ou « retiens que mon chat s'appelle Pixel ».", color = Teintes.Doux, fontSize = 15.sp) }
             items(s.faits, key = { "f${it.id}" }) { f ->
                 if (ecrit == f.id) Ecrire(f.texte, { ecrit = null }) { a.ecrireSouvenir(f.id, it); ecrit = null }
                 else Carte {

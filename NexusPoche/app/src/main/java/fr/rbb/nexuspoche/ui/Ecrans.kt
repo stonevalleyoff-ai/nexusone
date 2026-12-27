@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.rbb.nexuspoche.Etat
@@ -59,6 +60,12 @@ import fr.rbb.nexuspoche.Voix
 import fr.rbb.nexuspoche.modele.FichierVoix
 import fr.rbb.nexuspoche.modele.Modele
 import fr.rbb.nexuspoche.modele.Telechargement
+import fr.rbb.nexuspoche.PocheViewModel.Companion.ENVOI_INTERNET
+import fr.rbb.nexuspoche.PocheViewModel.Companion.ENVOI_WIKIPEDIA
+import fr.rbb.nexuspoche.savoir.Demande
+import fr.rbb.nexuspoche.savoir.Extrait
+import fr.rbb.nexuspoche.savoir.Ou
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Ce que les écrans demandent à l'appli. */
@@ -87,6 +94,10 @@ class Actions(
     val oublier: (Long, String?) -> Unit = { _, _ -> },
     val ecrireSouvenir: (Long?, String) -> Unit = { _, _ -> },
     val toutOublier: () -> Unit = {},
+    val permettre: (Ou, Boolean) -> Unit = { _, _ -> },
+    val chercher: (Demande, Boolean) -> Unit = { _, _ -> },
+    val expliquer: () -> Unit = {},
+    val ouvrirPage: (String) -> Unit = {},
 )
 
 private fun un(v: Double) = "%.1f".format(Locale.FRANCE, v)
@@ -124,7 +135,8 @@ internal fun Erreur(texte: String?) {
 private fun Accueil(etat: Etat, a: Actions) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("◉ NEXUS de poche", color = Teintes.Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Une IA qui tourne dans ton téléphone. Une fois le modèle téléchargé, elle répond sans Internet, et rien de ce que tu écris ou dis n'en sort.",
+        Text("Une IA qui tourne dans ton téléphone. Une fois le modèle téléchargé, elle répond sans Internet. " +
+            if (etat.savoir.permis.isEmpty()) "Rien de ce que tu écris ou dis n'en sort." else "Seules les questions qu'elle cherche en ligne en sortent, et l'écran te montre lesquelles.",
             color = Teintes.Encre, fontSize = 16.sp)
         if (etat.incompatible) {
             Erreur("Le processeur de ce téléphone est trop ancien pour NEXUS de poche.")
@@ -140,7 +152,7 @@ private fun Accueil(etat: Etat, a: Actions) {
             m !in etat.installes -> {
                 val deja = etat.commences[m] ?: 0
                 Gros(if (deja > 0) "Reprendre (${Telechargement.enGo(m.taille - deja)} restants)" else "Télécharger (${Telechargement.enGo(m.taille)})", etat.reception == null, a.telecharger)
-                Text("À faire en Wi-Fi. C'est le seul moment où l'appli va sur Internet.", color = Teintes.Doux, fontSize = 14.sp)
+                Text("À faire en Wi-Fi, une seule fois.", color = Teintes.Doux, fontSize = 14.sp)
             }
             etat.chargement -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(color = Teintes.Accent)
@@ -153,7 +165,7 @@ private fun Accueil(etat: Etat, a: Actions) {
                 }
             }
         }
-        if (etat.installes.isNotEmpty()) CarteVoix(etat, libre, a)
+        if (etat.installes.isNotEmpty()) { CarteSavoir(etat, a); CarteVoix(etat, libre, a) }
         if (etat.installes.isNotEmpty() || etat.souvenirs.passees.isNotEmpty()) OutlinedButton({ a.aller(Page.SOUVENIRS) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text("Souvenirs", color = Teintes.Encre, fontSize = 17.sp)
         }
@@ -208,6 +220,28 @@ private fun CarteVoix(etat: Etat, libre: Boolean, a: Actions) {
     }
 }
 
+/** Où NEXUS peut chercher des faits, et ce qui part du téléphone dans chaque cas. */
+@Composable
+private fun CarteSavoir(etat: Etat, a: Actions) {
+    val forme = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth().clip(forme).background(Teintes.Panneau).border(1.dp, Teintes.Trait, forme).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Chercher des faits", color = Teintes.Encre, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Pour une question précise, NEXUS cite une page au lieu de répondre de tête.", color = Teintes.Doux, fontSize = 14.sp)
+        for ((ou, quoi) in listOf(Ou.WIKIPEDIA to "Pour les définitions, les dates, les lieux. $ENVOI_WIKIPEDIA", Ou.INTERNET to "Pour les prix, les horaires, l'actualité, les modes d'emploi. $ENVOI_INTERNET"))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(ou.nom, color = Teintes.Encre, fontSize = 16.sp)
+                    Text(quoi, color = Teintes.Doux, fontSize = 13.sp)
+                }
+                Bascule(ou in etat.savoir.permis, !etat.occupe) { a.permettre(ou, it) }
+            }
+    }
+}
+
+@Composable
+private fun Bascule(oui: Boolean, actif: Boolean = true, changer: (Boolean) -> Unit) = Switch(oui, changer, enabled = actif, colors = SwitchDefaults.colors(
+    uncheckedThumbColor = Teintes.Doux, uncheckedTrackColor = Teintes.Champ, uncheckedBorderColor = Teintes.Doux))
+
 @Composable
 private fun Gros(texte: String, actif: Boolean = true, action: () -> Unit) =
     Button(action, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = actif) { Text(texte, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
@@ -255,7 +289,8 @@ private fun Discussion(etat: Etat, a: Actions) {
             if (etat.messages.isEmpty()) item {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Pose-moi une question. Je peux expliquer, rédiger, résumer ou t'aider à réfléchir.", color = Teintes.Encre, fontSize = 17.sp)
-                    Text("Je suis un petit modèle : je me trompe, surtout sur les faits précis et les calculs. Je ne vois ni ton agenda ni tes fichiers. " +
+                    Text("Je suis un petit modèle : je me trompe, surtout sur les faits précis et les calculs. " +
+                        (if (etat.savoir.permis.isEmpty()) "" else "Pour un fait, je cherche sur ${etat.savoir.permis.sorted().joinToString(" et ") { it.nom }} et je cite la page. ") + "Je ne vois ni ton agenda ni tes fichiers. " +
                         if (etat.souvenirs.actifs) "Je me souviens de nos discussions et de ce que tu me dis de toi, dans ce téléphone seulement." else "Ma mémoire est en pause : la discussion s'efface quand l'appli se ferme.", color = Teintes.Doux, fontSize = 15.sp)
                     if (etat.prepare) Text("Je lis mes consignes, tu peux déjà écrire.", color = Teintes.Accent, fontSize = 15.sp)
                     etat.souvenirs.passees.firstOrNull()?.let { p ->
@@ -270,7 +305,7 @@ private fun Discussion(etat: Etat, a: Actions) {
                             color = Teintes.Accent, fontSize = 15.sp)
                 }
             }
-            items(etat.messages) { Bulle(it, etat, a) }
+            itemsIndexed(etat.messages) { i, m -> Bulle(m, i == etat.messages.lastIndex, etat, a) }
             item { Erreur(etat.erreur); Spacer(Modifier.padding(2.dp)) }
         }
         var saisie by rememberSaveable { mutableStateOf("") }
@@ -311,8 +346,7 @@ private fun PanneauEcoute(v: Voix, a: Actions) {
             Text("Mains libres", color = Teintes.Encre, fontSize = 15.sp)
             Text(if (v.mainsLibres) "Je réécoute après chaque réponse. Pour finir\u00a0: «\u00a0merci, c'est tout\u00a0»." else "Touche « Parler » à chaque question.", color = Teintes.Doux, fontSize = 13.sp)
         }
-        Switch(v.mainsLibres, a.mainsLibres, colors = SwitchDefaults.colors(
-            uncheckedThumbColor = Teintes.Doux, uncheckedTrackColor = Teintes.Champ, uncheckedBorderColor = Teintes.Doux))
+        Bascule(v.mainsLibres, changer = a.mainsLibres)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(a.arreter, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Annuler", color = Teintes.Encre, fontSize = 16.sp) }
@@ -321,18 +355,39 @@ private fun PanneauEcoute(v: Voix, a: Actions) {
 }
 
 @Composable
-private fun Bulle(m: Message, etat: Etat, a: Actions) {
+private fun Citation(p: Extrait, a: Actions) {
+    SelectionContainer { Text(passage(p), color = Teintes.Encre, fontSize = 16.sp) }
+    val quand = p.date?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRANCE))
+    Text("${p.site}\u00a0: ${p.titre}", Modifier.clickable { a.ouvrirPage(p.adresse) }.padding(top = 6.dp, bottom = if (quand == null) 8.dp else 0.dp),
+        color = Teintes.Accent, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+    if (quand != null) Text("Page du $quand", Modifier.padding(bottom = 8.dp), color = Teintes.Doux, fontSize = 12.sp)
+}
+
+/** [derniere] : les gestes ne sont proposés que sous la réponse la plus récente. */
+@Composable
+private fun Bulle(m: Message, derniere: Boolean, etat: Etat, a: Actions) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.deMoi) Alignment.End else Alignment.Start) {
         Column(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(14.dp)).background(if (m.deMoi) Teintes.Bouton else Teintes.Panneau).padding(12.dp)) {
             if (m.texte.isEmpty()) {
                 val part = etat.lecture ?: 0
-                Text(if (part in 1..99) "Je lis… $part %" else "Je réfléchis…", color = Teintes.Doux, fontSize = 16.sp)
-            } else SelectionContainer { Text(misEnForme(m.texte), color = Teintes.Encre, fontSize = 16.sp) }
+                Text(etat.savoir.enCours?.let { "Je cherche sur ${it.nom}…" } ?: if (part in 1..99) "Je lis… $part %" else "Je réfléchis…", color = Teintes.Doux, fontSize = 16.sp)
+            } else if (m.pages.isNotEmpty()) for (p in m.pages) Citation(p, a)
+            else SelectionContainer { Text(misEnForme(m.texte), color = Teintes.Encre, fontSize = 16.sp) }
             m.source?.let { Text(it, Modifier.padding(top = 6.dp), color = Teintes.Accent, fontSize = 13.sp) }
+            m.cherche?.let { Text(it, color = Teintes.Doux, fontSize = 12.sp) }
             m.note?.let { Text(it, Modifier.padding(top = 6.dp), color = Teintes.Attention, fontSize = 13.sp) }
             m.chrono?.let {
                 Text("Premier mot après ${un(it.attenteS)} s · ${un(it.motsParSeconde)} mots/s" + (m.voixS?.let { s -> " · voix après ${un(s)} s" } ?: ""), Modifier.padding(top = 6.dp), color = Teintes.Doux, fontSize = 12.sp)
             }
+        }
+        if (derniere && !m.deMoi && !etat.occupe) {
+            m.offre?.let { d ->
+                if (m.accord) OutlinedButton({ a.chercher(d, true) }, Modifier.padding(top = 8.dp)) { Text("Autoriser ${d.ou.nom} et chercher", color = Teintes.Encre, fontSize = 16.sp) }
+                else TextButton({ a.chercher(d, false) }) {
+                    Text(if (m.pages.isEmpty()) "Chercher sur ${d.ou.nom}" else "Chercher aussi sur ${d.ou.nom}", color = Teintes.Accent, fontSize = 15.sp)
+                }
+            }
+            if (m.pages.isNotEmpty()) TextButton(a.expliquer) { Text("Répondre plus simplement", color = Teintes.Accent, fontSize = 15.sp) }
         }
         for ((s, ancien) in m.retenus) Row(Modifier.widthIn(max = 340.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Retenu\u00a0: ${s.texte}" + if (ancien != null) " (à la place de\u00a0: ${ancien.texte})" else "", Modifier.weight(1f, fill = false), color = Teintes.Bon, fontSize = 13.sp)
@@ -378,7 +433,9 @@ private fun APropos(a: Actions) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (t in listOf(
                 "Une appli d'essai, pour savoir si NEXUS peut vivre dans un téléphone. Elle ne remplace pas NEXUS sur PC et n'est pas reliée à Tableau de bord.",
-                "Internet ne sert qu'à télécharger les modèles depuis Hugging Face. Ni ta voix, ni tes messages, ni tes mesures ne sont envoyés : le résultat d'une mesure ne part que si tu l'envoies toi-même.",
+                "Internet sert à télécharger les modèles depuis Hugging Face et, si tu l'autorises à l'accueil, à chercher des faits. Ni ta voix, ni tes souvenirs, ni tes discussions ne sont envoyés, et le résultat d'une mesure ne part que si tu l'envoies toi-même.",
+                "Wikipédia : $ENVOI_WIKIPEDIA Comme tout site, elle voit l'adresse de ta connexion. Ses textes sont sous licence CC BY-SA 4.0 ; le lien sous chaque extrait mène à la page et à ses auteurs.",
+                "Internet : $ENVOI_INTERNET Ce service est gratuit, sans compte et peut être limité ou s'arrêter. Une question qui contient un mot de passe, un code ou un numéro de carte n'est jamais envoyée.",
                 "Le micro n'est ouvert que lorsque l'écran affiche « J'écoute ». Le son est transformé en texte au fur et à mesure et n'est jamais enregistré.",
                 "Tes discussions et ce que NEXUS retient de toi sont gardés dans ce téléphone seulement, sans copie ailleurs. Tu peux tout lire, corriger et effacer dans « Souvenirs ». Désinstaller l'appli efface tout.",
                 "Cette appli est un logiciel libre, sous licence GPL 3.0. Son code : github.com/stonevalleyoff-ai/nexusone, dossier NexusPoche.",

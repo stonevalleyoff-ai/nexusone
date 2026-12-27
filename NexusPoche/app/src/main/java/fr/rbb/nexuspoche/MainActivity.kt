@@ -2,9 +2,11 @@ package fr.rbb.nexuspoche
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
             telechargerVoix = { enWifi(vm::telechargerVoix) }, supprimerVoix = vm::supprimerVoix,
             reprendre = vm::reprendre, supprimerDiscussion = vm::supprimerDiscussion, seSouvenir = vm::seSouvenir,
             oublier = vm::oublier, ecrireSouvenir = vm::ecrireSouvenir, toutOublier = vm::toutOublier,
+            permettre = vm::permettre, chercher = vm::chercher, expliquer = vm::expliquer, ouvrirPage = ::ouvrirPage,
         )
         setContent {
             val etat by vm.etat.collectAsStateWithLifecycle()
@@ -71,6 +74,11 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Continuer") { _, _ -> telecharger() }
             .setNegativeButton("Attendre le Wi-Fi", null)
             .show()
+    }
+
+    private fun ouvrirPage(adresse: String) {
+        if (!adresse.startsWith("https://")) return
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(adresse))) } catch (e: ActivityNotFoundException) { vm.dire("Aucun navigateur pour ouvrir cette page.") }
     }
 
     private fun partager(texte: String) = startActivity(Intent.createChooser(

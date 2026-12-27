@@ -19,7 +19,7 @@ class MemoireTest {
     private fun memoire() = Memoire(dossier, ZoneOffset.UTC) { maintenant }
     @After fun ranger() { dossier.deleteRecursively() }
 
-    private val vie = listOf("Je m'appelle Camille", "Mon chat s'appelle Pixel", "Je suis allergique aux noix", "J'habite à Dijon", "Je suis électricien dans une petite boîte",
+    private val vie = listOf("Je m'appelle Camille", "Mon chat s'appelle Pixel", "Je suis allergique aux noix", "J'habite à Rennes", "Je suis électricien dans une petite boîte",
         "L'anniversaire de ma sœur Léa est le 14 mars", "J'ai une Clio diesel de 2012", "Ma fille Zoé a 6 ans", "Je travaille de nuit", "J'ai 36 ans")
 
     private fun Memoire.dit(q: String) = (chercher(q) as? Trouvaille.Reponse)?.texte
@@ -42,7 +42,7 @@ class MemoireTest {
         val m = memoire()
         vie.forEach { m.retenir(it) }
         for ((q, attendu) in listOf("Comment s'appelle mon chat ?" to "Pixel", "C'est quoi le nom de mon chat déjà ?" to "Pixel", "Tu te souviens de mon prénom ?" to "Camille", "Comment je m'appelle ?" to "Camille",
-            "Quel est mon prénom ?" to "Camille", "J'habite où ?" to "Dijon", "Où est-ce que j'habite ?" to "Dijon", "C'est quand l'anniversaire de ma sœur ?" to "14 mars", "Quelle voiture j'ai ?" to "Clio",
+            "Quel est mon prénom ?" to "Camille", "J'habite où ?" to "Rennes", "Où est-ce que j'habite ?" to "Rennes", "C'est quand l'anniversaire de ma sœur ?" to "14 mars", "Quelle voiture j'ai ?" to "Clio",
             "C'est quoi mon métier ?" to "électricien", "Je fais quoi comme métier ?" to "électricien", "Quel âge j'ai ?" to "36 ans", "Quel âge a ma fille ?" to "6 ans", "Je suis allergique à quoi ?" to "noix")) {
             val r = m.dit(q)
             assertTrue("$q → $r", r != null && r.startsWith("Tu m'as dit : ") && attendu in r)
@@ -120,10 +120,10 @@ class MemoireTest {
         val m = memoire()
         assertEquals("C'est retenu : « Mon médecin est le docteur Martin ».", m.dit("Retiens que mon médecin est le docteur Martin."))
         assertEquals("C'est retenu : « J'habite à Lyon ».", m.dit("N'oublie pas que j'habite à Lyon"))
-        assertEquals("C'est retenu : « J'habite à Dijon ». Ça remplace : « J'habite à Lyon ».", m.dit("retiens que j'habite à Dijon"))
-        assertEquals(listOf("Mon médecin est le docteur Martin", "J'habite à Dijon"), m.faits().map { it.texte })
+        assertEquals("C'est retenu : « J'habite à Rennes ». Ça remplace : « J'habite à Lyon ».", m.dit("retiens que j'habite à Rennes"))
+        assertEquals(listOf("Mon médecin est le docteur Martin", "J'habite à Rennes"), m.faits().map { it.texte })
         assertTrue(m.dit("Retiens que mon mot de passe est azerty12")!!.startsWith("Je ne retiens ni mot de passe"))
-        assertTrue(m.dit("Oublie que j'habite à Dijon")!!.startsWith("C'est oublié : « J'habite à Dijon »."))
+        assertTrue(m.dit("Oublie que j'habite à Rennes")!!.startsWith("C'est oublié : « J'habite à Rennes »."))
         assertEquals(1, m.faits().size)
         assertTrue(m.dit("Oublie que j'ai un cheval")!!.startsWith("Je n'ai pas trouvé"))
         assertTrue("Tout oublier" in m.dit("Oublie tout ce que tu sais sur moi")!!)
@@ -154,7 +154,7 @@ class MemoireTest {
         m.retenir("Je m'appelle Camille")
         m.active = false
         assertFalse(m.noter(5, "Une question", "Une réponse"))
-        assertTrue(m.reperer("J'habite à Dijon.").isEmpty())
+        assertTrue(m.reperer("J'habite à Rennes.").isEmpty())
         assertNull(m.chercher("Comment je m'appelle ?"))
         assertTrue("en pause" in m.dit("Retiens que j'aime le jazz")!!)
         assertFalse(memoire().active)

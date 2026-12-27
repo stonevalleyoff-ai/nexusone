@@ -10,6 +10,7 @@ import android.os.BatteryManager
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import fr.rbb.nexuspoche.memoire.Faits
 import fr.rbb.nexuspoche.memoire.Memoire
 import fr.rbb.nexuspoche.memoire.Souvenir
 import fr.rbb.nexuspoche.memoire.Trouvaille
@@ -25,6 +26,14 @@ import fr.rbb.nexuspoche.moteur.Fin
 import fr.rbb.nexuspoche.moteur.LectureArretee
 import fr.rbb.nexuspoche.moteur.MoteurLlama
 import fr.rbb.nexuspoche.moteur.Processeur
+import fr.rbb.nexuspoche.savoir.Controle
+import fr.rbb.nexuspoche.savoir.Demande
+import fr.rbb.nexuspoche.savoir.Demandes
+import fr.rbb.nexuspoche.savoir.Extrait
+import fr.rbb.nexuspoche.savoir.Ou
+import fr.rbb.nexuspoche.savoir.Recherche
+import fr.rbb.nexuspoche.savoir.SansReponse
+import fr.rbb.nexuspoche.savoir.Trouve
 import fr.rbb.nexuspoche.voix.Bouche
 import fr.rbb.nexuspoche.voix.Conversation
 import fr.rbb.nexuspoche.voix.Dire
@@ -54,6 +63,14 @@ data class Message(
     val source: String? = null,
     /** Ce que NEXUS a retenu de ce message, avec ce que ça remplace. */
     val retenus: List<Pair<Souvenir, Souvenir?>> = emptyList(),
+    /** Les passages cités, quand la réponse vient de pages lues sur Internet. */
+    val pages: List<Extrait> = emptyList(),
+    /** Ce qui est sorti du téléphone pour répondre. */
+    val cherche: String? = null,
+    /** Une recherche que la personne peut lancer d'un geste. */
+    val offre: Demande? = null,
+    /** NEXUS attend un accord avant de lancer [offre]. */
+    val accord: Boolean = false,
 )
 
 /** Une discussion gardée, telle que la liste la montre. */
@@ -67,6 +84,9 @@ data class Souvenirs(
     /** La discussion à l'écran. */
     val enCours: Long? = null,
 )
+
+/** Où la personne permet de chercher. Rien par défaut. */
+data class Savoir(val permis: Set<Ou> = emptySet(), /** La recherche en cours. */ val enCours: Ou? = null)
 
 sealed interface Reception {
     data class EnCours(val recu: Long, val octetsS: Long) : Reception
@@ -100,6 +120,7 @@ data class Etat(
     val recoitVoix: Boolean = false,
     val voix: Voix = Voix(),
     val souvenirs: Souvenirs = Souvenirs(),
+    val savoir: Savoir = Savoir(),
     /** L'écran d'où l'on a ouvert les souvenirs. */
     val avant: Page = Page.ACCUEIL,
     val chargement: Boolean = false,
@@ -135,6 +156,9 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
     private val conversation = Conversation(dossierVoix)
     private val prise = PriseDeParole(app) { arreter() }
     private val souvenirs = Memoire(app.noBackupFilesDir.resolve("memoire"))
+    private val recherche = Recherche()
+    /** De quoi parlait la dernière page citée : « et sa superficie ? » s'y rapporte. */
+    @Volatile private var sujet: String? = null
 
     @Volatile private var moteur: MoteurLlama? = null
     private var fil: Fil? = null
@@ -159,7 +183,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             surveiller(false)
             reglages.edit().putInt(ECONOME, BuildConfig.VERSION_CODE).apply()
         }
-        return Etat(modele = choisi, conseille = conseille, incompatible = !processeur.compatible, erreur = when (effort) {
+        return Etat(modele = choisi, conseille = conseille, savoir = Savoir(Ou.entries.filter { reglages.getBoolean(it.name, false) }.toSet()), incompatible = !processeur.compatible, erreur = when (effort) {
             0 -> null
             1 -> "La dernière fois, l'appli s'est fermée en plein calcul, sans doute faute de mémoire. Elle en utilisera moins : réessaie."
             else -> "L'appli s'est encore fermée en plein calcul, même en ménageant la mémoire. " +
@@ -284,7 +308,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val nouveau = MoteurLlama.ouvrir(m.dans(dossier), fils(), econome)
                 moteur = nouveau
-                fil = Fil(nouveau, m.dialogue, { consigne() }, reserve = getApplication<Application>().cacheDir.resolve("consignes"),
+                fil = Fil(nouveau, m.dialogue, { consigne(internet = _etat.value.savoir.permis.isNotEmpty()) }, reserve = getApplication<Application>().cacheDir.resolve("consignes"),
                     cle = "${m.sha256} $econome ${BuildConfig.VERSION_CODE}")
                 surveiller(false)
                 _etat.update {
@@ -407,11 +431,39 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun demander(question: String) = demander(question, aVoixHaute = false)
 
-    private fun demander(question: String, aVoixHaute: Boolean) {
+    /** Autorise ou coupe un endroit où chercher. */
+    fun permettre(ou: Ou, oui: Boolean) {
+        reglages.edit().putBoolean(ou.name, oui).apply()
+        _etat.update { it.copy(savoir = it.savoir.copy(permis = if (oui) it.savoir.permis + ou else it.savoir.permis - ou)) }
+        viewModelScope.launch(calcul) { fil?.relire() }           // sa consigne dit s'il peut compter sur Internet
+    }
+
+    /** Lance la recherche proposée sous une réponse ; [accorde] : la personne vient de l'autoriser. */
+    fun chercher(d: Demande, accorde: Boolean) = chercher(d, accorde, aVoixHaute = false)
+
+    private fun chercher(d: Demande, accorde: Boolean, aVoixHaute: Boolean) {
+        if (_etat.value.occupe) return
+        if (!accorde) { demander("Cherche sur ${d.ou.nom} : ${d.quoi}", aVoixHaute, d.copy(explicite = true)); return }
+        permettre(d.ou, true)
+        val question = _etat.value.messages.lastOrNull { it.deMoi }?.texte ?: d.quoi
+        // La demande d'accord n'a plus lieu d'être : la réponse prend sa place.
+        _etat.update { if (it.messages.lastOrNull()?.accord == true) it.copy(messages = it.messages.dropLast(2)) else it }
+        demander(question, aVoixHaute, d.copy(explicite = true))
+    }
+
+    /** Demande au modèle de répondre avec ses mots, d'après le dernier passage cité. */
+    fun expliquer() {
+        val pages = _etat.value.messages.lastOrNull()?.pages ?: return
+        if (pages.isNotEmpty()) demander("Avec cet extrait, réponds à ma question en une ou deux phrases simples.", aVoixHaute = false, sur = pages.take(1))
+    }
+
+    private fun demander(question: String, aVoixHaute: Boolean, voulue: Demande? = null, sur: List<Extrait> = emptyList()) {
         val q = question.trim()
         val f = fil ?: return
         val m = moteur ?: return
         if (q.isEmpty() || _etat.value.occupe) return
+        val attend = _etat.value.messages.lastOrNull()?.takeIf { it.accord }?.offre
+        if (attend != null && voulue == null && Demandes.accord(q) == true) { chercher(attend, accorde = true, aVoixHaute); return }
         continuer = true
         val id = souvenirs.enCours ?: souvenirs.nouvelle().also { souvenirs.enCours = it }
         val envoi = System.nanoTime() / 1_000_000
@@ -425,12 +477,19 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val retenus = souvenirs.reperer(q)
                 if (retenus.isNotEmpty()) _etat.update { it.copy(messages = it.messages.dropLast(2) + it.messages[it.messages.size - 2].copy(retenus = retenus) + it.messages.last()) }
+                // Un secret ne sort jamais du téléphone, même quand la personne demande de chercher.
+                if (attend != null && Demandes.accord(q) == false) { repondreDeMemoire(f, id, q, "D'accord, je ne cherche pas.", bouche); return@launch }
+                val lue = if (sur.isNotEmpty()) null else voulue ?: Demandes.lire(q, sujet)
+                val secret = Faits.secretDonne(q)
+                if (secret && lue?.explicite == true) { repondreDeMemoire(f, id, q, "Je n'envoie pas ce message : il contient un code ou un mot de passe.", bouche); return@launch }
+                val d = lue.takeIf { !secret }
+                if (d?.explicite == true) { chercherSurDemande(f, id, q, d, bouche); return@launch }
                 // Ce que le code sait répondre part tout de suite, sans attendre que le modèle ait fini de lire ses consignes.
-                when (val trouve = souvenirs.chercher(q)) {
-                    is Trouvaille.Reponse -> repondreDeMemoire(f, id, q, trouve.texte, bouche)
-                    is Trouvaille.Aide -> repondre(f, m, id, q, trouve, envoi, bouche)
-                    null -> repondre(f, m, id, q, null, envoi, bouche)
-                }
+                val su = if (sur.isEmpty()) souvenirs.chercher(q) else null
+                if (su is Trouvaille.Reponse) { repondreDeMemoire(f, id, q, su.texte, bouche); return@launch }
+                val (trouve, souci) = if (d == null) null to null else chercherDOffice(d)
+                if (trouve != null) citer(f, id, q, trouve, bouche)
+                else repondre(f, m, id, q, su as? Trouvaille.Aide, envoi, bouche, sur, souci, d)
             } catch (e: LectureArretee) {
                 // La question est retirée : ce qu'elle avait appris à NEXUS aussi.
                 val retires = _etat.value.messages.takeLast(2).flatMap { it.retenus }
@@ -456,16 +515,69 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun lire(d: Demande): Trouve? {
+        if (!continuer) throw LectureArretee()
+        if ((getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).activeNetwork == null)
+            throw SansReponse("Pas de connexion à Internet.")
+        _etat.update { it.copy(savoir = it.savoir.copy(enCours = d.ou)) }
+        try {
+            return recherche.chercher(d)
+        } catch (e: java.io.IOException) {
+            if (!continuer) throw LectureArretee()
+            throw e as? SansReponse ?: SansReponse("La connexion à Internet a été coupée.")
+        } finally {
+            _etat.update { it.copy(savoir = it.savoir.copy(enCours = null)) }
+        }
+    }
+
+    /** Une question de fait : NEXUS cherche de lui-même là où la personne l'a permis. Renvoie aussi ce qui a manqué. */
+    private fun chercherDOffice(d: Demande): Pair<Trouve?, String?> {
+        val permis = _etat.value.savoir.permis
+        // Wikipédia répond mal à ce qui change tout le temps ; Internet peut remplacer Wikipédia.
+        val ou = (if (d.ou == Ou.WIKIPEDIA) listOf(Ou.WIKIPEDIA, Ou.INTERNET) else listOf(Ou.INTERNET)).filter { it in permis }
+        if (ou.isEmpty()) return null to null
+        var souci = "Rien trouvé sur ${ou.joinToString(" ni sur ") { it.nom }}."
+        for (o in ou) try { lire(d.copy(ou = o))?.let { return it to null } } catch (e: SansReponse) { souci = e.message!! }
+        return null to "$souci Cette réponse vient du modèle, à vérifier."
+    }
+
+    private fun chercherSurDemande(f: Fil, id: Long, q: String, d: Demande, bouche: Bouche?) {
+        if (d.ou !in _etat.value.savoir.permis) {
+            val texte = if (d.ou == Ou.WIKIPEDIA) ACCORD_WIKIPEDIA else ACCORD_INTERNET
+            derniere(Message(false, texte, offre = d, accord = true))
+            if (bouche != null) dire(texte, bouche)
+            return
+        }
+        val trouve = try { lire(d) } catch (e: SansReponse) { return repondreDeMemoire(f, id, q, "Je n'ai pas pu chercher. ${e.message}", bouche) }
+        if (trouve != null) return citer(f, id, q, trouve, bouche)
+        repondreDeMemoire(f, id, q, "Je n'ai rien trouvé sur ${d.ou.nom} pour « ${d.quoi} ».", bouche)
+        if (d.ou == Ou.WIKIPEDIA) derniere(_etat.value.messages.last().copy(offre = d.copy(ou = Ou.INTERNET)))
+    }
+
+    /** Montre les passages trouvés, mot pour mot, avec leurs pages. Le modèle les lira avant la question suivante. */
+    private fun citer(f: Fil, id: Long, q: String, t: Trouve, bouche: Bouche?) {
+        sujet = if (t.demande.ou == Ou.WIKIPEDIA) t.extraits[0].titre else Demandes.sujet(t.demande.quoi)
+        derniere(Message(false, t.texte, pages = t.extraits, cherche = "Cherché sur ${t.demande.ou.nom} : « ${t.envoye} »",
+            offre = if (t.demande.ou == Ou.WIKIPEDIA) t.demande.copy(ou = Ou.INTERNET) else null))
+        if (bouche != null) dire(t.aVoix, bouche)
+        noter(id, q, t.texte, pages = t.extraits)
+        viewModelScope.launch(calcul) { f.ajouter(Echange(q, t.texte)) }
+        preparer()
+    }
+
+    private fun dire(texte: String, bouche: Bouche) = Phrases().let { it.ajouter(texte) + it.finir() }.forEach(bouche::dire)
+
     /** La mémoire répond elle-même, mot pour mot. Le modèle lira l'échange avant la question suivante, pour garder le fil. */
     private fun repondreDeMemoire(f: Fil, id: Long, q: String, texte: String, bouche: Bouche?) {
         derniere(Message(false, texte))
-        if (bouche != null) Phrases().let { it.ajouter(texte) + it.finir() }.forEach(bouche::dire)
+        if (bouche != null) dire(texte, bouche)
         if (!noter(id, q, texte, parCode = true)) return
         viewModelScope.launch(calcul) { f.ajouter(Echange(q, texte)) }
         preparer()
     }
 
-    private suspend fun repondre(f: Fil, m: MoteurLlama, id: Long, q: String, aide: Trouvaille.Aide?, envoi: Long, bouche: Bouche?) =
+    /** [sur] : les passages que le modèle doit expliquer ; [souci] : pourquoi aucune page ne répond ; [d] : ce qu'on pourrait chercher. */
+    private suspend fun repondre(f: Fil, m: MoteurLlama, id: Long, q: String, aide: Trouvaille.Aide?, envoi: Long, bouche: Bouche?, sur: List<Extrait>, souci: String?, d: Demande?) =
         withContext(calcul) {
             surveiller(true)
             val phrases = Phrases()
@@ -480,12 +592,15 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
                     continuer
                 }
                 if (r.fin != Fin.ARRETEE) { phrases.finir().forEach { bouche?.dire(it) }; aide?.prudence?.let { bouche?.dire(it) } }
-                derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, listOfNotNull(aide?.prudence, when (r.fin) {
+                val verifie = if (sur.isEmpty()) null else Controle.mise(Controle.inconnus(r.texte, sur.joinToString(" ") { "${it.titre} ${it.texte}" }, q))
+                // Une question de fait sans page pour y répondre : la personne peut chercher elle-même.
+                val offre = d?.takeIf { it.ou !in _etat.value.savoir.permis }?.copy(explicite = true)
+                derniere(Message(false, r.texte.ifEmpty { "Je n'ai pas de réponse." }, listOfNotNull(aide?.prudence, souci, verifie, when (r.fin) {
                     Fin.TERMINEE -> null
                     Fin.ARRETEE -> "Arrêtée à ta demande."
                     Fin.COUPEE -> "Réponse coupée : elle devenait trop longue. Dis « continue » pour la suite."
                     Fin.REPETEE -> "Arrêtée : le modèle se répétait."
-                }).joinToString("\n").ifEmpty { null }, r.chrono, source = aide?.origine))
+                }).joinToString("\n").ifEmpty { null }, r.chrono, source = aide?.origine ?: sur.firstOrNull()?.let { "D'après l'extrait de ${it.site}" }, offre = offre))
                 if (r.texte.isNotEmpty()) noter(id, q, r.texte)
             } finally {
                 surveiller(false)
@@ -493,8 +608,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** Garde l'échange dans le téléphone. Un message qui donne un code ou un mot de passe ne l'est jamais, et l'écran le dit. */
-    private fun noter(id: Long, q: String, r: String, parCode: Boolean = false): Boolean {
-        val garde = try { souvenirs.noter(id, q, r, parCode) } catch (e: java.io.IOException) {
+    private fun noter(id: Long, q: String, r: String, parCode: Boolean = false, pages: List<Extrait> = emptyList()): Boolean {
+        val garde = try { souvenirs.noter(id, q, r, parCode, pages) } catch (e: java.io.IOException) {
             dire("Cet échange n'a pas pu être gardé : ${e.message}")
             return true
         }
@@ -515,7 +630,8 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         if (id != null && id == souvenirs.enCours && _etat.value.messages.isNotEmpty()) return       // elle y est déjà
         val tours = id?.let(souvenirs::discussion)?.tours ?: emptyList()
         souvenirs.enCours = id.takeIf { tours.isNotEmpty() }
-        _etat.update { it.copy(messages = tours.flatMap { t -> listOf(Message(true, t.question), Message(false, t.reponse)) }, erreur = null) }
+        sujet = tours.lastOrNull()?.pages?.firstOrNull()?.takeIf { it.site == Ou.WIKIPEDIA.nom }?.titre
+        _etat.update { it.copy(messages = tours.flatMap { t -> listOf(Message(true, t.question), Message(false, t.reponse, pages = t.pages)) }, erreur = null) }
         viewModelScope.launch(calcul) { fil?.reprendre(tours.map { Echange(it.question, it.reponse) }) }
         viewModelScope.launch(Dispatchers.IO) { montrerSouvenirs() }
     }
@@ -563,6 +679,7 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
 
     fun arreter() {
         continuer = false
+        recherche.annuler()
         moteur?.demanderArret()
         conversation.annuler()
         conversation.taire()
@@ -639,9 +756,15 @@ class PocheViewModel(app: Application) : AndroidViewModel(app) {
         /** La voix a servi : il faut lui garder de la mémoire. */
         private const val PARLE = "parle"
 
+        const val ENVOI_WIKIPEDIA = "Seul le sujet de ta question part chez Wikipédia, une encyclopédie sans publicité tenue par une association."
+        const val ENVOI_INTERNET = "Ta question part chez Keenable, un moteur de recherche américain, avec l'adresse de ta connexion. Il la garde et peut s'en servir pour améliorer ses produits, dont son IA."
+        private const val RESTE = "Ni tes souvenirs, ni le reste de la discussion ne partent. Tu pourras le couper à l'accueil. Tu es d'accord ?"
+        private const val ACCORD_WIKIPEDIA = "Il me faut ton accord pour aller sur Wikipédia. $ENVOI_WIKIPEDIA $RESTE"
+        private const val ACCORD_INTERNET = "Il me faut ton accord pour chercher sur Internet. $ENVOI_INTERNET $RESTE"
+
         /** La même règle que NEXUS sur PC : il ne prétend jamais avoir agi. Sans l'heure : le texte sert toute la journée. */
-        fun consigne(maintenant: LocalDateTime = LocalDateTime.now()): String =
-            "Tu es NEXUS, l'assistant de ce téléphone, sans Internet. Réponds en français, simplement et brièvement. " +
+        fun consigne(maintenant: LocalDateTime = LocalDateTime.now(), internet: Boolean = false): String =
+            "Tu es NEXUS, l'assistant de ce téléphone${if (internet) "" else ", sans Internet"}. Réponds en français, simplement et brièvement. " +
                 "Tu sais discuter, expliquer et rédiger des textes, mais tu ne peux rien faire dans le téléphone : ni rappel, ni message, ni appel. " +
                 "Si on te le demande, dis-le. Si tu ne sais pas, dis-le. " +
                 "Nous sommes le ${maintenant.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE))}."

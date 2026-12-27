@@ -6,6 +6,7 @@ Une appli Android d'essai : NEXUS dans le téléphone, sans PC et sans Internet 
 - **Parler** : la question à la voix, la réponse dite par Piper, puis NEXUS réécoute (« mains libres », débrayable). Sans Internet non plus.
 - **Mesurer la vitesse** : lecture, meilleur nombre de cœurs, écriture longue, ralentissement quand le téléphone chauffe. Le résultat ne part que si on l'envoie.
 - **Se souvenir** : les discussions sont gardées dans le téléphone et se reprennent, et NEXUS retient ce qu'on lui dit de soi. Tout se lit, se corrige et s'efface dans « Souvenirs ».
+- **Chercher des faits**, si on l'autorise : une page de Wikipédia ou d'Internet citée mot pour mot, avec son lien. Tout est coupé au départ.
 - Elle ne voit ni agenda, ni fichiers, et ne peut rien faire dans le téléphone.
 
 ## Installer
@@ -59,9 +60,20 @@ Gardée dans l'espace privé de l'appli, sans copie ailleurs ; désinstaller l'a
 - **Pour le reste, le modèle ne reçoit que le souvenir utile**, rappelé après la question et affiché sous la réponse. Un ancien échange lui est rendu comme un vrai tour de la discussion : cité dans la question, Vif niait s'en souvenir.
 - **Une allergie rappelée vient toujours avec une mise en garde**, écrite et dite par le code : malgré le rappel, Malin a proposé des amandes à une personne allergique aux noix.
 - **Aucun résumé écrit par le modèle** : il pourrait se tromper, et il coûterait de la batterie. La recherche se fait par les mots et une vingtaine de thèmes (`memoire/Mots.kt`).
-- `memoire/Source.kt` décrit ce qu'est une source : la mémoire est la première, d'autres pourront s'ajouter derrière elle.
 
 Mesuré sur des phrases écrites par un autre modèle ou venues de FLEURS : rien de retenu dans 27 phrases sur un souci du moment, ni dans 332 phrases de texte général. Les règles sont étroites : 8 phrases durables sur 27 sont retenues d'elles-mêmes, le reste demande « retiens que… ».
+
+## Les faits
+
+Un petit modèle se trompe sur les faits. NEXUS cite donc une page au lieu de répondre de tête, comme `nexus/encyclopedie.py` et `nexus/recherche.py` sur PC. Le code est dans `savoir/` :
+
+- **Deux accords séparés, refusés par défaut.** « Wikipédia » envoie seulement le sujet de la question. « Internet » envoie la question à [Keenable](https://keenable.ai), un moteur de recherche américain, gratuit et sans compte, qui garde les questions et peut s'en servir pour améliorer ses produits. L'écran montre ce qui a été envoyé. Sans accord, NEXUS propose la recherche sous la réponse du modèle et explique ce qui partirait.
+- **Le code reconnaît la question** (`Demande.kt`) : Wikipédia pour ce qui dure, Internet pour ce qui change (prix, horaires, résultats) et les modes d'emploi. Une question sur la personne, une adresse ou un numéro ne part pas d'office ; un mot de passe ou un code, jamais.
+- **Le code répond, pas le modèle** (`Passages.kt`) : il cite le passage qui répond, sa phrase la plus utile en gras, avec le lien et la date de la page. Sur Internet, un des deux extraits montrés répond à 19 des 20 questions courantes qui ont servi au réglage, et à 15 questions nouvelles sur 15. Sur Wikipédia, 28 questions sur 30 ; pour les deux autres, il ne cite rien plutôt qu'une phrase à côté. À partir de deux extraits du même genre, Léger répond juste 19 fois et Vif 13, après une longue lecture.
+- **« Répondre plus simplement »** donne le passage au modèle. Le code signale les nombres et les noms qu'il aurait ajoutés (`Controle.kt`).
+- **Sans réseau, ou si un service refuse**, le modèle répond seul et l'écran le dit. Wikipédia limite les demandes d'une même connexion, surtout en 4G où elle est partagée : si Internet est autorisé, NEXUS y cherche à la place.
+
+Les pages trouvées sont des textes d'inconnus : elles sont affichées et citées, jamais obéies.
 
 ## Comment c'est fait
 
